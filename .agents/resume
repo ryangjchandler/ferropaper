@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Starts MySQL whenever an Amp orb wakes. Amp waits at most 10 seconds for this script.
+set -euo pipefail
+
+name=ferropaper-mysql
+
+sudo systemctl start docker
+
+if sudo docker container inspect "$name" >/dev/null 2>&1; then
+    sudo docker start "$name" >/dev/null
+else
+    # Matches DATABASE_URL in .env.example: root without a password, reachable only from the orb.
+    sudo docker run -d --name "$name" \
+        -e MYSQL_ALLOW_EMPTY_PASSWORD=yes \
+        -e MYSQL_DATABASE=laravel \
+        -p 127.0.0.1:3306:3306 \
+        mysql:8.4 \
+        --skip-log-bin --innodb-flush-log-at-trx-commit=0 >/dev/null
+fi
+
+for _ in $(seq 120); do
+    if sudo docker exec "$name" mysqladmin ping -h 127.0.0.1 --silent >/dev/null 2>&1; then
+        echo "MySQL is ready on 127.0.0.1:3306"
+        exit 0
+    fi
+    sleep 0.5
+done
+
+echo "MySQL did not become ready. Recent logs:" >&2
+sudo docker logs --tail 20 "$name" >&2
+exit 1

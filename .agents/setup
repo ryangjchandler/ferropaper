@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb. Reruns on stale snapshots, so every step must be repeatable.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() { echo "==> [${SECONDS}s] $*"; }
+
+export PATH="$HOME/.laravel/bin:$HOME/.cargo/bin:$PATH"
+
+step "Rust toolchain"
+if ! command -v rustup >/dev/null; then
+    curl --compressed --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+fi
+rustup toolchain install stable --profile minimal --component rustfmt,clippy
+
+step "Laravel CLI"
+if [ ! -x "$HOME/.laravel/bin/laravel" ]; then
+    curl --compressed -fsSL https://laravel.com/install.sh | sh
+fi
+
+# Later shells start from the profile, not from this script's environment.
+path_line='export PATH="$HOME/.laravel/bin:$HOME/.cargo/bin:$PATH"'
+for profile in "$HOME/.profile" "$HOME/.bashrc"; do
+    grep -Fqx "$path_line" "$profile" 2>/dev/null || printf '\n%s\n' "$path_line" >> "$profile"
+done
+
+step "Frontend dependencies"
+npm ci --no-audit --no-fund
+
+step "Environment file"
+[ -f .env ] || cp .env.example .env
+
+step "MySQL"
+.agents/resume
+
+step "Compile the app and tests"
+cargo test --no-run --locked
+
+step "App key and migrations"
+if grep -q '^APP_KEY=$' .env; then
+    laravel key:generate
+fi
+laravel migrate
+
+# Leave the data files consistent for the snapshot. Resume starts MySQL again.
+step "Stop MySQL"
+sudo docker stop ferropaper-mysql >/dev/null
+
+step "Done"
