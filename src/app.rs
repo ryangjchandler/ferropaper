@@ -21,7 +21,12 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            // A dev portal ends HTTPS on this machine. Laravel Cloud trusts its own proxies...
+            if config.app.env.is_local() {
+                middleware.trust_proxies(["127.0.0.1", "::1"]);
+            }
+
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);

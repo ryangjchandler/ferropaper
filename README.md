@@ -39,7 +39,7 @@ Your data lives in Docker volumes. To update, run `git pull` and then `docker co
 
 ## Connecting a TRMNL
 
-In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, and enter your server's address, such as `https://ferropaper.example.com` or `http://192.168.1.10:8000`. The device registers itself and shows its first screen. It can't reach `localhost`, so use an address that works from other machines on your network.
+In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, and enter your server's address, such as `https://ferropaper.example.com` or `http://192.168.1.10:8000`. The device registers itself and shows its first screen. It can't reach `localhost`, so use an address that works from other machines on your network. With Docker, set `APP_URL` to that same address, because the server rejects requests for any other host.
 
 ## License
 
