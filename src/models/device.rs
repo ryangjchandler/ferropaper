@@ -13,7 +13,10 @@ pub struct Device {
     pub model: Option<String>,
     pub width: Option<i32>,
     pub height: Option<i32>,
+    /// The filename of the last screen this device was sent.
     pub last_screen: Option<String>,
+    #[serde(skip)]
+    pub last_image: Option<Vec<u8>>,
     pub last_seen_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -52,13 +55,21 @@ impl Device {
         Ok(device)
     }
 
-    /// Record the panel the device reported and the screen it was just sent.
-    pub async fn check_in(&mut self, request: &Request, screen: &str) -> laravel::Result<()> {
+    /// Record the panel the device reported and the image it's about to be sent.
+    pub async fn check_in(&mut self, request: &Request, image: Vec<u8>) -> laravel::Result<()> {
+        // A device skips downloading a filename it already has, so only a new image gets a new name. The firmware
+        // keeps 31 characters, which must end in a ten-digit timestamp...
+        let screen = match &self.last_screen {
+            Some(screen) if self.last_image.as_ref() == Some(&image) => screen.clone(),
+            _ => format!("screen-{}-{}", self.friendly_id, laravel::now().timestamp().as_second()),
+        };
+
         update!(self {
             model: request.header("model").map(str::to_owned),
             width: request.header("width").and_then(|width| width.parse::<i32>().ok()),
             height: request.header("height").and_then(|height| height.parse::<i32>().ok()),
             last_screen: screen,
+            last_image: image,
             last_seen_at: laravel::now(),
         })
         .await

@@ -6,7 +6,7 @@ pub struct Display {
     #[env("DISPLAY_TIMEZONE", default = "UTC")]
     pub timezone: String,
 
-    /// Send every device the test card instead of the clock.
-    #[env("DISPLAY_TEST_CARD", default = false)]
-    pub test_card: bool,
+    /// The plugin every device shows, named after its file in `plugins/`.
+    #[env("DISPLAY_PLUGIN", default = "clock")]
+    pub plugin: String,
 }

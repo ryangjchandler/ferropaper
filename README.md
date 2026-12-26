@@ -3,7 +3,7 @@
 A self-hosted [TRMNL](https://trmnl.com) server powered by [Laravel Rust](https://laravel.com/rust).
 
 > [!NOTE]
-> Ferropaper is in early development. A TRMNL can connect to it, and every device shows a clock that updates every five minutes.
+> Ferropaper is in early development. A TRMNL can connect to it, and every device shows the same plugin, such as a clock or the weather, updated every five minutes.
 
 ## Hosting on Laravel Cloud
 
@@ -43,7 +43,49 @@ In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, a
 
 Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone such as `Europe/London`.
 
-To see how much detail a screen can hold, set `DISPLAY_TEST_CARD=true`. Every device then shows a test card instead of the clock.
+## Plugins
+
+Each screen is a plugin: one JSX or TSX file in `plugins/`. Set `DISPLAY_PLUGIN` to a file's name, without its extension, to choose what your devices show. Ferropaper comes with three:
+
+- `clock` shows the time and date.
+- `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com). Change the place at the top of `plugins/weather.jsx`.
+- `test-card` shows how much detail a screen can hold.
+
+A plugin exports a `render` function, and can export a `data` function to fetch what it shows:
+
+```jsx
+export const refresh = 15 * 60;
+
+export async function data() {
+    const response = await fetch('https://api.example.com/office');
+    return response.json();
+}
+
+export function render({ temperature }) {
+    return (
+        <Column padding={32} gap={16}>
+            <Text>Office</Text>
+            <Text font="serif" size={200}>
+                {temperature}°
+            </Text>
+        </Column>
+    );
+}
+```
+
+`refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. Both functions also receive the screen's `width`, `height` and `timezone`, as the last argument. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
+
+This is JSX without React. It has these components, and you can write your own:
+
+| Component | Props |
+| --- | --- |
+| `<Row>`, `<Column>` | `width`, `height`, `grow`, `padding`, `gap`, `align`, `justify`, `background`, `border` |
+| `<Text>` | `font` (`sans`, `serif` or `pixel`), `size`, `lineHeight`, `align`, `color`, `width`, `grow` |
+| `<svg>` | Any SVG, with a `width` and `height` in pixels |
+
+Sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
+
+The home page shows what your plugin draws and updates when you save the file, without a rebuild. If a plugin fails, the page shows where, and devices keep their last working screen.
 
 ## License
 

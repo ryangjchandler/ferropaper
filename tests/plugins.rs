@@ -1,0 +1,197 @@
+use app::plugins;
+use laravel::http::client;
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+
+async fn draw(source: &str) -> Result<Vec<u8>, String> {
+    plugins::draw("demo.tsx".to_owned(), source.to_owned()).await.unwrap()
+}
+
+async fn error(source: &str) -> String {
+    draw(source).await.expect_err("the plugin should fail")
+}
+
+/// The smallest box around everything black, as left, top, right and bottom.
+fn ink(png: &[u8]) -> Option<(usize, usize, usize, usize)> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+    let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut bytes).unwrap();
+    assert_eq!((info.width, info.height), (800, 480));
+    assert_eq!(info.bit_depth, png::BitDepth::One);
+
+    (0..800 * 480)
+        .filter(|pixel| bytes[pixel / 8] >> (7 - pixel % 8) & 1 == 0)
+        .map(|pixel| (pixel % 800, pixel / 800))
+        .fold(None, |bounds, (x, y)| {
+            let (left, top, right, bottom) = bounds.unwrap_or((x, y, x, y));
+
+            Some((left.min(x), top.min(y), right.max(x), bottom.max(y)))
+        })
+}
+
+#[laravel::test]
+async fn components_share_out_the_screen(_app: Application) {
+    // Two thirds of the 720 pixels left after padding and the gap, on the right...
+    let screen = draw(
+        "export const render = () => (
+            <Row padding={30} gap={20}>
+                <Column grow={1} />
+                <Column grow={2} background=\"black\" />
+            </Row>
+        );",
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(ink(&screen), Some((290, 30, 769, 449)));
+
+    let screen = draw(
+        "const Bar = ({ percent }: { percent: number }) => (
+            <Column width={200} height={10}>
+                <Column width={`${percent}%`} height={10} background=\"black\" />
+            </Column>
+        );
+        export const render = () => <Column align=\"end\" justify=\"center\"><Bar percent={25} /></Column>;",
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(ink(&screen), Some((600, 235, 649, 244)));
+}
+
+#[laravel::test]
+async fn text_wraps_inside_its_container(_app: Application) {
+    let text = |width: u32| {
+        format!(
+            "export const render = () => (
+                <Row><Column width={{{width}}}><Text size={{20}}>{{'wide '.repeat(12)}}</Text></Column></Row>
+            );"
+        )
+    };
+    let (_, _, right, one_line) = ink(&draw(&text(780)).await.unwrap()).unwrap();
+    assert!(right > 300);
+
+    let (_, _, right, wrapped) = ink(&draw(&text(150)).await.unwrap()).unwrap();
+    assert!((100..150).contains(&right), "text reached {right}");
+    // Three words fit on each line, and lines are 25 pixels apart...
+    assert_eq!(wrapped - one_line, 75);
+}
+
+#[laravel::test]
+async fn markup_in_text_is_escaped(_app: Application) {
+    let screen = draw("export const render = () => <Text>{'Fish & <Chips>'}{false}{null}</Text>;").await;
+
+    assert!(ink(&screen.unwrap()).is_some());
+}
+
+#[laravel::test]
+async fn dates_use_the_display_time_zone(app: Application) {
+    app.travel_to("2026-07-01T23:30:00Z".parse::<Timestamp>().unwrap());
+
+    let shows = |date: &str, pattern: &str| {
+        format!("export function render() {{ throw new Error(date('{date}', '{pattern}')); }}")
+    };
+
+    assert!(error(&shows("now", "%H:%M")).await.ends_with(" 23:30"));
+    assert!(error(&shows("2026-12-27", "%A")).await.ends_with(" Sunday"));
+    assert!(error(&shows("soon", "%A")).await.contains("`soon` is not a date"));
+}
+
+#[laravel::test]
+async fn errors_point_at_the_line_that_was_written(_app: Application) {
+    let message = error(
+        "// A comment\n\ninterface Data { current?: { temperature: number } }\n\nexport function render() {
+    const data: Data = {};
+
+    return (
+        <Column>
+            <Text>Fine</Text>
+            <Text>{data.current.temperature}</Text>
+        </Column>
+    );
+}",
+    )
+    .await;
+    assert!(message.starts_with("demo.tsx:11:"), "{message}");
+    assert!(message.contains("temperature"), "{message}");
+
+    let message = error("export const render = () => (\n    <Column>\n        <Text>Hello</Column>\n);").await;
+    assert!(message.starts_with("demo.tsx:3:"), "{message}");
+}
+
+#[laravel::test]
+async fn mistakes_are_explained(_app: Application) {
+    for (body, expected) in [
+        ("<Column>Loose</Column>", "Put text inside <Text>"),
+        ("<Row gap=\"big\" />", "<Row> has an invalid `gap`"),
+        ("<Row colour=\"black\" />", "<Row> has an invalid `colour`"),
+        ("<Row><rect /></Row>", "Put <rect> inside <svg>"),
+        ("<svg><Text>Hi</Text></svg>", "<Text> can't go inside SVG"),
+        ("null", "nothing to draw"),
+    ] {
+        let message = error(&format!("export const render = () => {body};")).await;
+
+        assert!(message.contains(expected), "{message}");
+    }
+
+    assert!(
+        error("export const data = () => 1;")
+            .await
+            .contains("export a `render`")
+    );
+}
+
+#[laravel::test]
+async fn runaway_plugins_are_stopped(_app: Application) {
+    for body in [
+        "while (true) {}",
+        "while (true) { try { while (true) {} } catch {} }",
+        "/^(a+)+$/.test('a'.repeat(40) + 'b');",
+    ] {
+        let message = error(&format!("export function render() {{ {body} }}")).await;
+
+        assert!(message.contains("ran for more than 1 second"), "{message}");
+    }
+
+    for body in [
+        "const all = []; while (true) all.push('x'.repeat(100000) + all.length);",
+        "const again = () => again() + 1; again();",
+        "let tree = <Row />; for (let i = 0; i < 5000; i++) tree = <Row>{tree}</Row>; return tree;",
+    ] {
+        error(&format!("export function render() {{ {body} }}")).await;
+    }
+}
+
+#[laravel::test]
+async fn data_is_fetched_once_until_it_expires(app: Application) {
+    let http = client::fake().with("example.com/*", json!({ "width": 40 }));
+    let source = "export const refresh = 600;
+        export async function data() {
+            const response = await fetch('https://example.com/size', { headers: { 'X-Key': 'secret' } });
+            return response.json();
+        }
+        export const render = ({ width }) => <Row><Column width={width} background=\"black\" /></Row>;";
+
+    for _ in 0..2 {
+        assert_eq!(ink(&draw(source).await.unwrap()), Some((0, 0, 39, 479)));
+    }
+    http.assert_sent_count(1);
+    http.assert_sent(|request| request.header("X-Key") == Some("secret"));
+
+    app.travel(11.minutes());
+    draw(source).await.unwrap();
+    http.assert_sent_count(2);
+}
+
+#[laravel::test]
+async fn a_failed_request_does_not_reveal_the_address(_app: Application) {
+    let _http = client::fake().with("example.com/*", client::failed_connection());
+    let message = error(
+        "export async function data() { await fetch('https://user:pass@example.com/?key=secret'); }
+        export const render = () => <Row />;",
+    )
+    .await;
+
+    assert!(message.contains("example.com"), "{message}");
+    assert!(!message.contains("secret") && !message.contains("pass"), "{message}");
+}

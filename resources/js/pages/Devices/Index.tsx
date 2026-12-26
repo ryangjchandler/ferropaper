@@ -1,7 +1,9 @@
 import { Head, usePoll } from '@inertiajs/react';
 
 interface Screen {
-    next_url: string;
+    plugin: string;
+    next_url: string | null;
+    error: string | null;
     width: number;
     height: number;
 }
@@ -23,7 +25,7 @@ interface Props {
 }
 
 export default function Index({ devices, screen, refresh_rate, server_url }: Props) {
-    usePoll(10_000);
+    usePoll(3_000);
 
     return (
         <>
@@ -70,6 +72,15 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
                 <Preview label="Last sent" url={device.last_screen_url} screen={screen} />
                 <Preview label="If it checked in now" url={screen.next_url} screen={screen} />
             </div>
+
+            {screen.error && (
+                <div role="alert" className="flex flex-col gap-1 text-sm text-red-700 dark:text-red-400">
+                    <p>
+                        The {screen.plugin} plugin has a problem. Devices keep their last screen until it works again.
+                    </p>
+                    <pre className="font-mono whitespace-pre-wrap">{screen.error}</pre>
+                </div>
+            )}
 
             <p className="text-sm">{describeStatus(device, refreshRate)}</p>
 

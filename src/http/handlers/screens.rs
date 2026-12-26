@@ -1,14 +1,15 @@
-use laravel::config::Section;
 use laravel::prelude::*;
-use laravel::task;
 
-use crate::clock::Clock;
-use crate::config::display::Display;
+use crate::models::Device;
 
-pub async fn show(Params(timestamp): Params<i64>, display: Section<Display>) -> laravel::Result<Response> {
-    let clock = Clock::at(timestamp).or_abort(404)?;
-    let timezone = display.timezone.clone();
-    let image = task::spawn_blocking(move || clock.render(&timezone)).await??;
+/// The last screen a device was sent, exactly as it was sent.
+pub async fn show(Params(filename): Params<String>) -> laravel::Result<Response> {
+    let image = Device::query()
+        .filter(Device::last_screen.eq(filename))
+        .first()
+        .await?
+        .and_then(|device| device.last_image)
+        .or_abort(404)?;
 
     Ok(image.with_header("content-type", "image/png"))
 }

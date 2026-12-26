@@ -12,7 +12,7 @@ services:
             APP_KEY: ${APP_KEY:-}
             APP_URL: ${APP_URL:-http://localhost:8000}
             DISPLAY_TIMEZONE: ${DISPLAY_TIMEZONE:-UTC}
-            DISPLAY_TEST_CARD: ${DISPLAY_TEST_CARD:-false}
+            DISPLAY_PLUGIN: ${DISPLAY_PLUGIN:-clock}
             DB_CONNECTION: mysql
             DATABASE_URL: mysql://ferropaper:ferropaper@mysql/ferropaper
         volumes:

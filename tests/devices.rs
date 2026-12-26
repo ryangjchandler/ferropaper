@@ -1,4 +1,5 @@
 use app::models::Device;
+use laravel::http::client;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
@@ -119,6 +120,18 @@ async fn a_device_can_upload_logs(app: Application) {
         .assert_no_content();
 }
 
+async fn check_in(app: &Application, setup: &Value) -> Value {
+    app.get("/api/display")
+        .header("ID", MAC)
+        .header("Access-Token", setup["api_key"].as_str().unwrap())
+        .header("Model", "x")
+        .header("Width", "1872")
+        .header("Height", "1404")
+        .await
+        .assert_ok()
+        .json()
+}
+
 #[laravel::test]
 async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
     app.travel_to("2026-07-01T17:30:20Z".parse::<Timestamp>().unwrap());
@@ -130,56 +143,78 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
         .component("Devices/Index")
         .equals("devices.0.friendly_id", &setup["friendly_id"])
         .equals("devices.0.last_screen_url", Value::Null)
-        .equals("devices.0.seconds_since_seen", Value::Null);
+        .equals("devices.0.seconds_since_seen", Value::Null)
+        .equals("screen.error", Value::Null);
 
-    app.get("/api/display")
-        .header("ID", MAC)
-        .header("Access-Token", setup["api_key"].as_str().unwrap())
-        .header("Model", "x")
-        .header("Width", "1872")
-        .header("Height", "1404")
-        .await
-        .assert_ok();
+    let display = check_in(&app, &setup).await;
+    let screen = format!("/api/screens/{}", display["filename"].as_str().unwrap());
+    let sent = app.get(&screen).await.assert_ok().bytes().to_vec();
+
     app.travel(5.minutes());
 
     let home = app.get("/").await;
 
     home.assert_inertia()
-        .equals("devices.0.last_screen_url", "/api/screens/1782927000")
-        .equals("screen.next_url", "/api/screens/1782927300")
+        .equals("devices.0.last_screen_url", &screen)
         .equals("devices.0.seconds_since_seen", 300)
         .equals("devices.0.model", "x")
         .equals("devices.0.width", 1872)
         .equals("devices.0.height", 1404);
+
+    // The clock has moved on, but the page still shows what the device was sent...
+    assert_eq!(app.get(&screen).await.bytes().to_vec(), sent);
+    assert_ne!(app.get("/api/previews/clock").await.bytes().to_vec(), sent);
 
     // Either one lets a visitor act as the device...
     assert!(!home.text().contains(MAC));
     assert!(!home.text().contains(setup["api_key"].as_str().unwrap()));
 }
 
-fn with_test_card() -> Application {
-    app::testing::configure().with_env("DISPLAY_TEST_CARD", "true").create()
+#[laravel::test]
+async fn an_unchanged_screen_keeps_its_filename(app: Application) {
+    app.travel_to("2026-07-01T17:30:20Z".parse::<Timestamp>().unwrap());
+
+    let setup = set_up(&app, MAC).await;
+    let first = check_in(&app, &setup).await;
+
+    app.travel(30.seconds());
+    assert_eq!(check_in(&app, &setup).await["filename"], first["filename"]);
+
+    app.travel(30.seconds());
+    assert_ne!(check_in(&app, &setup).await["filename"], first["filename"]);
 }
 
-#[laravel::test(app = with_test_card)]
-async fn the_test_card_replaces_the_clock(app: Application) {
+fn showing_weather() -> Application {
+    app::testing::configure().with_env("DISPLAY_PLUGIN", "weather").create()
+}
+
+#[laravel::test(app = showing_weather)]
+async fn a_device_keeps_its_last_screen_when_a_plugin_fails(app: Application) {
+    let days = |value: Value| json!([value, value, value, value, value]);
+    let forecast = json!({
+        "current": { "temperature_2m": 7.4, "apparent_temperature": 3.1, "weather_code": 2, "wind_speed_10m": 14.0 },
+        "daily": {
+            "time": ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30"],
+            "weather_code": days(json!(61)),
+            "temperature_2m_max": days(json!(12.6)),
+            "temperature_2m_min": days(json!(-6.8)),
+            "precipitation_probability_max": days(Value::Null),
+        },
+    });
     let setup = set_up(&app, MAC).await;
-    let display: Value = app
-        .get("/api/display")
-        .header("ID", MAC)
-        .header("Access-Token", setup["api_key"].as_str().unwrap())
-        .await
-        .assert_ok()
-        .json();
 
-    let image = app.get(display["image_url"].as_str().unwrap()).await;
+    let http = client::fake().with("api.open-meteo.com/*", forecast);
+    let first = check_in(&app, &setup).await;
+    check_in(&app, &setup).await;
+    http.assert_sent_count(1);
+    drop(http);
 
-    image.assert_ok().assert_header("content-type", "image/png");
-    assert!(image.bytes().len() <= 90_000);
+    app.travel(16.minutes());
 
-    app.get("/")
-        .await
-        .assert_inertia()
-        .equals("devices.0.last_screen_url", "/api/screens/test-card")
-        .equals("screen.next_url", "/api/screens/test-card");
+    let _http = client::fake().with("api.open-meteo.com/*", 503);
+    assert_eq!(check_in(&app, &setup).await["filename"], first["filename"]);
+
+    let home = app.get("/").await;
+    home.assert_inertia().equals("screen.next_url", Value::Null);
+    assert!(home.text().contains("status 503"));
 }

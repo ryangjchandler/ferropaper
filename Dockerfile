@@ -24,6 +24,7 @@ WORKDIR /app
 COPY --from=backend /usr/local/bin/ferropaper /usr/local/bin/ferropaper
 COPY --from=frontend /app/public ./public
 COPY resources/views ./resources/views
+COPY plugins ./plugins
 COPY --chown=ferropaper storage ./storage
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
 ENV APP_ENV=production APP_DEBUG=false SERVER_HOST=0.0.0.0 SERVER_PORT=8000
