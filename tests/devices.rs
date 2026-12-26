@@ -117,3 +117,40 @@ async fn a_device_can_upload_logs(app: Application) {
         .await
         .assert_no_content();
 }
+
+#[laravel::test]
+async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
+    app.freeze_time();
+
+    let setup = set_up(&app, MAC).await;
+    let home = app.get("/").await;
+
+    home.assert_inertia()
+        .component("Devices/Index")
+        .equals("devices.0.friendly_id", &setup["friendly_id"])
+        .equals("devices.0.has_current_screen", false)
+        .equals("devices.0.seconds_since_seen", Value::Null);
+
+    app.get("/api/display")
+        .header("ID", MAC)
+        .header("Access-Token", setup["api_key"].as_str().unwrap())
+        .header("Model", "x")
+        .header("Width", "1872")
+        .header("Height", "1404")
+        .await
+        .assert_ok();
+    app.travel(5.minutes());
+
+    let home = app.get("/").await;
+
+    home.assert_inertia()
+        .equals("devices.0.has_current_screen", true)
+        .equals("devices.0.seconds_since_seen", 300)
+        .equals("devices.0.model", "x")
+        .equals("devices.0.width", 1872)
+        .equals("devices.0.height", 1404);
+
+    // Either one lets a visitor act as the device...
+    assert!(!home.text().contains(MAC));
+    assert!(!home.text().contains(setup["api_key"].as_str().unwrap()));
+}

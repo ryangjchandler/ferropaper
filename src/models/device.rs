@@ -1,7 +1,6 @@
 use laravel::http::Request;
-use laravel::model::{create, model};
+use laravel::model::{create, model, update};
 use laravel::prelude::*;
-use laravel::str;
 use laravel::time::Timestamp;
 
 #[model]
@@ -11,6 +10,11 @@ pub struct Device {
     pub friendly_id: String,
     #[serde(skip)]
     pub api_key: String,
+    pub model: Option<String>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub last_screen: Option<String>,
+    pub last_seen_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -23,8 +27,8 @@ impl Device {
         Self::first_or_create(
             Self::mac_address.eq(mac_address),
             create!(Device {
-                friendly_id: str::random(6).to_uppercase(),
-                api_key: str::random(40),
+                friendly_id: laravel::str::random(6).to_uppercase(),
+                api_key: laravel::str::random(40),
                 ..
             }),
         )
@@ -46,6 +50,18 @@ impl Device {
         }
 
         Ok(device)
+    }
+
+    /// Record the panel the device reported and the screen it was just sent.
+    pub async fn check_in(&mut self, request: &Request, screen: &str) -> laravel::Result<()> {
+        update!(self {
+            model: request.header("model").map(str::to_owned),
+            width: request.header("width").and_then(|width| width.parse::<i32>().ok()),
+            height: request.header("height").and_then(|height| height.parse::<i32>().ok()),
+            last_screen: screen,
+            last_seen_at: laravel::now(),
+        })
+        .await
     }
 }
 
