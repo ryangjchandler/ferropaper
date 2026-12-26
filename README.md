@@ -5,6 +5,17 @@ A self-hosted [TRMNL](https://trmnl.com) server powered by [Laravel Rust](https:
 > [!NOTE]
 > Ferropaper is in early development and can't drive a TRMNL device yet.
 
+## Hosting on Laravel Cloud
+
+[Laravel Cloud](https://laravel.com/cloud) detects Ferropaper as a Laravel Rust app and fills in the build and start commands.
+
+1. Fork this repository, then create an application from your fork in Laravel Cloud.
+2. Add a **Laravel MySQL** database to the environment. Ferropaper doesn't support Postgres.
+3. Check that the deploy commands include `ferropaper migrate --force`.
+4. Click **Deploy**.
+
+Cloud sets `APP_KEY`, `APP_URL` and `DATABASE_URL` for you. To hold each release back until it can serve requests, point the environment's health checks at `/up`. The [Laravel Rust deploy guide](https://laravel.com/cloud/docs/deploy-guides/laravel-rust) covers the rest.
+
 ## Self-hosting with Docker
 
 You need [Docker](https://docs.docker.com/get-docker/) with Compose.
@@ -25,17 +36,6 @@ APP_URL=http://192.168.1.10:8080
 ```
 
 Your data lives in Docker volumes. To update, run `git pull` and then `docker compose up -d --build`.
-
-## Hosting on Laravel Cloud
-
-[Laravel Cloud](https://laravel.com/cloud) detects Ferropaper as a Laravel Rust app and fills in the build and start commands.
-
-1. Fork this repository, then create an application from your fork in Laravel Cloud.
-2. Add a **Laravel MySQL** database to the environment. Ferropaper doesn't support Postgres.
-3. Check that the deploy commands include `ferropaper migrate --force`.
-4. Click **Deploy**.
-
-Cloud sets `APP_KEY`, `APP_URL` and `DATABASE_URL` for you. To hold each release back until it can serve requests, point the environment's health checks at `/up`. The [Laravel Rust deploy guide](https://laravel.com/cloud/docs/deploy-guides/laravel-rust) covers the rest.
 
 ## License
 
