@@ -3,7 +3,7 @@
 A self-hosted [TRMNL](https://trmnl.com) server powered by [Laravel Rust](https://laravel.com/rust).
 
 > [!NOTE]
-> Ferropaper is in early development. A TRMNL can connect to it, but every device shows the same fixed screen.
+> Ferropaper is in early development. A TRMNL can connect to it, and every device shows a clock that updates every five minutes.
 
 ## Hosting on Laravel Cloud
 
@@ -40,6 +40,8 @@ Your data lives in Docker volumes. To update, run `git pull` and then `docker co
 ## Connecting a TRMNL
 
 In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, and enter your server's address, such as `https://ferropaper.example.com` or `http://192.168.1.10:8000`. The device registers itself and shows its first screen. It can't reach `localhost`, so use an address that works from other machines on your network. With Docker, set `APP_URL` to that same address, because the server rejects requests for any other host.
+
+Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone such as `Europe/London`.
 
 ## License
 

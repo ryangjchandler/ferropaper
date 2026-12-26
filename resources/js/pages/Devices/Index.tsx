@@ -1,7 +1,7 @@
 import { Head, usePoll } from '@inertiajs/react';
 
 interface Screen {
-    url: string;
+    next_url: string;
     width: number;
     height: number;
 }
@@ -12,7 +12,7 @@ interface Device {
     width: number | null;
     height: number | null;
     seconds_since_seen: number | null;
-    has_current_screen: boolean;
+    last_screen_url: string | null;
 }
 
 interface Props {
@@ -30,7 +30,7 @@ export default function Index({ devices, screen, refresh_rate, server_url }: Pro
             <Head title="Devices" />
 
             <div className="min-h-screen bg-stone-100 px-6 py-10 text-stone-900 sm:py-16 dark:bg-stone-950 dark:text-stone-100">
-                <main className="mx-auto flex max-w-3xl flex-col gap-12">
+                <main className="mx-auto flex max-w-5xl flex-col gap-12">
                     <h1 className="font-serif text-4xl">Ferropaper</h1>
 
                     {devices.length === 0 && <NoDevices serverUrl={server_url} />}
@@ -66,22 +66,12 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
                 )}
             </div>
 
-            <div className="rounded-2xl bg-white p-4 pb-8 shadow-sm ring-1 ring-stone-900/10 sm:p-6 sm:pb-12">
-                <img
-                    src={screen.url}
-                    width={screen.width}
-                    height={screen.height}
-                    alt={`The screen ${device.friendly_id} should be showing`}
-                    className="h-auto w-full ring-1 ring-stone-900/20"
-                />
+            <div className="grid gap-6 md:grid-cols-2">
+                <Preview label="Last sent" url={device.last_screen_url} screen={screen} />
+                <Preview label="If it checked in now" url={screen.next_url} screen={screen} />
             </div>
 
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 text-sm">
-                <p>{describeStatus(device, refreshRate)}</p>
-                <a href={screen.url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-                    Open full size
-                </a>
-            </div>
+            <p className="text-sm">{describeStatus(device, refreshRate)}</p>
 
             {!fitsPanel && (
                 <p className="text-sm text-red-700 dark:text-red-400">
@@ -89,6 +79,39 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
                 </p>
             )}
         </section>
+    );
+}
+
+function Preview({ label, url, screen }: { label: string; url: string | null; screen: Screen }) {
+    return (
+        <figure className="flex flex-col gap-2">
+            <figcaption className="flex items-baseline justify-between gap-4 text-sm">
+                <span className="text-stone-600 dark:text-stone-400">{label}</span>
+                {url && (
+                    <a href={url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                        Open full size
+                    </a>
+                )}
+            </figcaption>
+            <div className="rounded-xl bg-white p-3 pb-6 shadow-sm ring-1 ring-stone-900/10">
+                <div
+                    className="flex items-center justify-center ring-1 ring-stone-900/20"
+                    style={{ aspectRatio: `${screen.width} / ${screen.height}` }}
+                >
+                    {url ? (
+                        <img
+                            src={url}
+                            width={screen.width}
+                            height={screen.height}
+                            alt={label}
+                            className="h-auto w-full"
+                        />
+                    ) : (
+                        <p className="px-4 text-center text-sm text-stone-600">No preview available</p>
+                    )}
+                </div>
+            </div>
+        </figure>
     );
 }
 
@@ -113,14 +136,10 @@ function describeStatus(device: Device, refreshRate: number): string {
     const seen = formatDuration(device.seconds_since_seen);
 
     if (device.seconds_since_seen > refreshRate * 2) {
-        return `Last checked in ${seen} ago, so it may be offline or showing an old screen.`;
+        return `Last checked in ${seen} ago, so it may be offline.`;
     }
 
-    if (!device.has_current_screen) {
-        return 'Still has an older screen. It gets this one at its next check-in.';
-    }
-
-    return `Sent to the device ${seen} ago.`;
+    return `Checked in ${seen} ago.`;
 }
 
 function formatDuration(seconds: number): string {

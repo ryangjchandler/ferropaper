@@ -1,5 +1,6 @@
 use app::models::Device;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::Value;
 
 const MAC: &str = "A4:CF:12:9B:03:7E";
@@ -120,7 +121,7 @@ async fn a_device_can_upload_logs(app: Application) {
 
 #[laravel::test]
 async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
-    app.freeze_time();
+    app.travel_to("2026-07-01T17:30:20Z".parse::<Timestamp>().unwrap());
 
     let setup = set_up(&app, MAC).await;
     let home = app.get("/").await;
@@ -128,7 +129,7 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
     home.assert_inertia()
         .component("Devices/Index")
         .equals("devices.0.friendly_id", &setup["friendly_id"])
-        .equals("devices.0.has_current_screen", false)
+        .equals("devices.0.last_screen_url", Value::Null)
         .equals("devices.0.seconds_since_seen", Value::Null);
 
     app.get("/api/display")
@@ -144,7 +145,8 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
     let home = app.get("/").await;
 
     home.assert_inertia()
-        .equals("devices.0.has_current_screen", true)
+        .equals("devices.0.last_screen_url", "/api/screens/1782927000")
+        .equals("screen.next_url", "/api/screens/1782927300")
         .equals("devices.0.seconds_since_seen", 300)
         .equals("devices.0.model", "x")
         .equals("devices.0.width", 1872)

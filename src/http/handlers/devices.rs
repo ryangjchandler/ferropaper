@@ -4,6 +4,7 @@ use laravel::url;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::clock::{self, Clock};
 use crate::http::handlers::display;
 use crate::models::Device;
 
@@ -15,13 +16,17 @@ struct DeviceSummary {
     width: Option<i32>,
     height: Option<i32>,
     seconds_since_seen: Option<i64>,
-    has_current_screen: bool,
+    last_screen_url: Option<String>,
 }
 
 impl From<Device> for DeviceSummary {
     fn from(device: Device) -> Self {
         Self {
-            has_current_screen: device.last_screen.as_deref() == Some(display::FILENAME),
+            last_screen_url: device
+                .last_screen
+                .as_deref()
+                .and_then(Clock::from_filename)
+                .map(screen_url),
             friendly_id: device.friendly_id,
             model: device.model,
             width: device.width,
@@ -39,17 +44,24 @@ pub async fn index() -> laravel::Result<Page> {
         .into_iter()
         .map(DeviceSummary::from)
         .collect();
-    let (width, height) = display::IMAGE_SIZE;
 
     Ok(inertia::render(
         "Devices/Index",
         props! {
             devices,
-            screen => json!({ "url": display::IMAGE_PATH, "width": width, "height": height }),
+            screen => json!({
+                "next_url": screen_url(Clock::now()),
+                "width": clock::WIDTH,
+                "height": clock::HEIGHT,
+            }),
             refresh_rate => display::REFRESH_RATE_SECONDS,
             server_url => url::to("/"),
         },
     ))
+}
+
+fn screen_url(clock: Clock) -> String {
+    format!("/api/screens/{}", clock.timestamp())
 }
 
 fn seconds_since(time: Timestamp) -> i64 {
