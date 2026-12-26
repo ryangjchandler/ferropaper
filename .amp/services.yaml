@@ -1,11 +1,13 @@
 services:
     ferropaper:
         # Rebuilds on every change. A device can only open this portal while it is public, so keep debug pages off.
+        # With debug off, the server reads the frontend manifest once at startup, so it restarts when that changes.
         command: >-
             export SERVER_PORT="$PORT" APP_URL="$PUBLIC_URL" &&
             cargo run --quiet -- migrate &&
             npx concurrently --kill-others --names server,assets
-            "npm run dev:server" "npx vp build --watch"
+            "npm run dev:server -- --watch public/build --ext rs,sql,toml,lock,env,json"
+            "npx vp build --watch"
         env:
             SERVER_HOST: 0.0.0.0
             APP_DEBUG: 'false'
