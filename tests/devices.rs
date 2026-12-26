@@ -156,3 +156,30 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
     assert!(!home.text().contains(MAC));
     assert!(!home.text().contains(setup["api_key"].as_str().unwrap()));
 }
+
+fn with_test_card() -> Application {
+    app::testing::configure().with_env("DISPLAY_TEST_CARD", "true").create()
+}
+
+#[laravel::test(app = with_test_card)]
+async fn the_test_card_replaces_the_clock(app: Application) {
+    let setup = set_up(&app, MAC).await;
+    let display: Value = app
+        .get("/api/display")
+        .header("ID", MAC)
+        .header("Access-Token", setup["api_key"].as_str().unwrap())
+        .await
+        .assert_ok()
+        .json();
+
+    let image = app.get(display["image_url"].as_str().unwrap()).await;
+
+    image.assert_ok().assert_header("content-type", "image/png");
+    assert!(image.bytes().len() <= 90_000);
+
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.last_screen_url", "/api/screens/test-card")
+        .equals("screen.next_url", "/api/screens/test-card");
+}

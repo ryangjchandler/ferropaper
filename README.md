@@ -43,6 +43,8 @@ In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, a
 
 Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone such as `Europe/London`.
 
+To see how much detail a screen can hold, set `DISPLAY_TEST_CARD=true`. Every device then shows a test card instead of the clock.
+
 ## License
 
 Ferropaper is open-source software licensed under the [MIT license](LICENSE.md).
