@@ -1,0 +1,41 @@
+services:
+    app:
+        build: .
+        image: ferropaper
+        restart: unless-stopped
+        # Longer than the 20 seconds the server gives open requests to finish.
+        stop_grace_period: 30s
+        ports:
+            - '${PORT:-8000}:8000'
+        environment:
+            APP_NAME: Ferropaper
+            APP_KEY: ${APP_KEY:-}
+            APP_URL: ${APP_URL:-http://localhost:8000}
+            DB_CONNECTION: mysql
+            DATABASE_URL: mysql://ferropaper:ferropaper@mysql/ferropaper
+        volumes:
+            - storage:/app/storage
+        depends_on:
+            mysql:
+                condition: service_healthy
+
+    # Only the app can reach MySQL, because it publishes no ports.
+    mysql:
+        image: mysql:8.4
+        restart: unless-stopped
+        environment:
+            MYSQL_DATABASE: ferropaper
+            MYSQL_USER: ferropaper
+            MYSQL_PASSWORD: ferropaper
+            MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        volumes:
+            - mysql:/var/lib/mysql
+        healthcheck:
+            test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-uferropaper', '-pferropaper']
+            interval: 5s
+            timeout: 5s
+            retries: 24
+
+volumes:
+    storage:
+    mysql:

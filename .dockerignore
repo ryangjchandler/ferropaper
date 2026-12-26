@@ -1,0 +1,14 @@
+.agents
+.amp
+.env
+.env.*
+.git
+.github
+bootstrap/ssr
+node_modules
+public/build
+public/hot
+storage/app/*
+storage/logs/*
+!storage/**/.gitignore
+target
