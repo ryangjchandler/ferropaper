@@ -1,5 +1,6 @@
-import { Form, Head, router, usePoll } from '@inertiajs/react';
+import { Form, Head, Link, router, usePoll } from '@inertiajs/react';
 import { useId, useRef, useState } from 'react';
+import { describePlugin, PermissionList, type PermissionRequest } from '@/plugins';
 
 interface Screen {
     width: number;
@@ -35,21 +36,22 @@ interface Device {
     firmware_version: string | null;
 }
 
-interface PermissionRequest {
-    request: string;
-    hosts: { host: string; is_new: boolean }[];
-    secrets: { name: string; host: string; is_new: boolean }[];
-}
-
 interface Approval {
     plugin: string;
     permissions: { hosts: string[]; secrets: Record<string, string> };
+}
+
+interface InstalledPlugin {
+    name: string;
+    version: string;
+    commit: string;
 }
 
 interface Props {
     devices: Device[];
     permission_requests: Record<string, PermissionRequest>;
     approvals: Approval[];
+    installed: InstalledPlugin[];
     screen: Screen;
     plugins: string[];
     timezone: string;
@@ -99,6 +101,7 @@ export default function Index({
     devices,
     permission_requests,
     approvals,
+    installed,
     screen,
     plugins,
     timezone,
@@ -126,6 +129,8 @@ export default function Index({
                             timezone={timezone}
                         />
                     ))}
+
+                    <InstalledPlugins installed={installed} />
 
                     {approvals.length > 0 && <Approvals approvals={approvals} />}
                 </main>
@@ -208,21 +213,7 @@ function PermissionPrompt({ plugin, request }: { plugin: string; request: Permis
                             This device keeps its last screen until you allow the plugin to:
                         </p>
                     </div>
-                    <ul className="flex list-disc flex-col gap-1.5 pl-5 wrap-anywhere">
-                        {request.hosts.map(({ host, is_new }) => (
-                            <li key={host}>
-                                Contact <strong className="font-medium">{host}</strong>
-                                {is_new && <NewBadge />}
-                            </li>
-                        ))}
-                        {request.secrets.map(({ name: secret, host, is_new }) => (
-                            <li key={secret}>
-                                Send your <strong className="font-medium">{secret}</strong> secret to{' '}
-                                <strong className="font-medium">{host}</strong>
-                                {is_new && <NewBadge />}
-                            </li>
-                        ))}
-                    </ul>
+                    <PermissionList {...request} />
                     {errors.request && (
                         <p role="alert" className="text-red-700 dark:text-red-400">
                             {errors.request}
@@ -242,11 +233,58 @@ function PermissionPrompt({ plugin, request }: { plugin: string; request: Permis
     );
 }
 
-function NewBadge() {
+function InstalledPlugins({ installed }: { installed: InstalledPlugin[] }) {
+    function remove(name: string) {
+        if (confirm(`Remove ${name}? This also removes its settings, and devices showing it go back to the default.`)) {
+            router.delete(`/installed-plugins/${name}`, { preserveScroll: true });
+        }
+    }
+
     return (
-        <span className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
-            New
-        </span>
+        <section aria-labelledby="installed" className="flex flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-4">
+                <h2 id="installed" className="text-lg font-medium">
+                    Installed plugins
+                </h2>
+                <Link href="/installed-plugins/create" className="text-sm underline underline-offset-4">
+                    Install a plugin
+                </Link>
+            </div>
+            {installed.length === 0 ? (
+                <p className="text-sm text-stone-600 dark:text-stone-400">
+                    Plugins you install from GitHub appear here.
+                </p>
+            ) : (
+                <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
+                    {installed.map(({ name, version, commit }) => (
+                        <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
+                            <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+                                <span className="font-medium">{name}</span>
+                                <span className="text-stone-600 dark:text-stone-400">
+                                    {version} · Commit {commit.slice(0, 7)}
+                                </span>
+                            </div>
+                            <div className="flex gap-5">
+                                <Link
+                                    href="/installed-plugins/create"
+                                    data={{ source: name }}
+                                    className="underline underline-offset-4"
+                                >
+                                    Check for updates<span className="sr-only"> to {name}</span>
+                                </Link>
+                                <button
+                                    type="button"
+                                    onClick={() => remove(name)}
+                                    className="cursor-pointer underline underline-offset-4"
+                                >
+                                    Remove<span className="sr-only"> {name}</span>
+                                </button>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
     );
 }
 
@@ -552,7 +590,7 @@ function PluginSettings({ id, device, onClose }: { id: string; device: Device; o
     return (
         <Form
             id={id}
-            action={`/devices/${device.friendly_id}/plugins/${device.plugin}/settings`}
+            action={`/devices/${device.friendly_id}/settings/${device.plugin}`}
             method="put"
             options={{ preserveScroll: true }}
             onSuccess={onClose}
@@ -676,7 +714,7 @@ function SettingMenu<Value extends string | number>({
             <select
                 value={saving ?? value}
                 onChange={(event) => save(options[event.target.selectedIndex].value)}
-                className="cursor-pointer rounded-md bg-white px-2 py-1 ring-1 ring-stone-900/20 dark:bg-stone-900 dark:ring-white/20 dark:scheme-dark"
+                className="max-w-56 cursor-pointer rounded-md bg-white px-2 py-1 ring-1 ring-stone-900/20 dark:bg-stone-900 dark:ring-white/20 dark:scheme-dark"
             >
                 {options.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -686,12 +724,6 @@ function SettingMenu<Value extends string | number>({
             </select>
         </label>
     );
-}
-
-function describePlugin(name: string): string {
-    const words = name.replaceAll('-', ' ');
-
-    return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function TimeField({

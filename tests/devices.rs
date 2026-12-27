@@ -362,7 +362,7 @@ async fn set_settings(app: &Application, setup: &Value, plugin: &str, settings: 
         .iter()
         .map(|(name, value)| (format!("settings[{name}]"), *value));
 
-    app.put(format!("/devices/{friendly_id}/plugins/{plugin}/settings"))
+    app.put(format!("/devices/{friendly_id}/settings/{plugin}"))
         .from("/")
         .form(form.collect::<Vec<_>>())
         .await

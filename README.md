@@ -53,11 +53,11 @@ To save battery overnight, select **Set quiet hours** under a device. The times 
 
 Changes apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
-There's no login yet, so anyone who can open the home page can change these and allow plugins.
+There's no login yet, so anyone who can open the home page can change these, and allow, install and remove plugins.
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. A new file appears on the home page without a rebuild, so you can [show it on a device](#device-settings). Ferropaper comes with eight:
+Each screen is a plugin: one TypeScript file, either in `plugins/` or [installed from GitHub](#installing-plugins). Files in `plugins/` end in `.tsx`. A new file appears on the home page without a rebuild, so you can [show it on a device](#device-settings). Ferropaper comes with eight:
 
 - `calendar` shows the month and the next UK bank holiday.
 - `clock` shows the time and date.
@@ -69,6 +69,14 @@ Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. A 
 - `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com).
 
 To change a plugin's place, user or other options, select **Settings** next to **Show**. Each device has its own.
+
+### Installing plugins
+
+To add a plugin someone else made, select **Install a plugin** on the home page and enter its GitHub repository, such as `someone/trains`. You see the latest release's permissions and code before anything is saved. Read both, because installing allows what the plugin asks for.
+
+Ferropaper stores the code in its database with the release, commit and hash, so a plugin keeps working and stays the same whatever happens on GitHub. It checks the hash each time the plugin runs. Plugins never update themselves: select **Check for updates** to see what changed since your version, then choose whether to update. Devices keep their settings.
+
+### Writing a plugin
 
 A plugin exports a `render` function, and can export a `data` function to fetch what it shows:
 
@@ -132,7 +140,7 @@ export const permissions: Permissions = {
 };
 ```
 
-When you first show the plugin on a device, the home page lists what it asks for. The plugin runs once you select **Allow**, and has to wait again if it later asks for more. Approvals cover the request, not the code, so check a plugin before you replace its file. To take one back, select **Remove** under **Allowed plugins**.
+When you first show a plugin from `plugins/` on a device, the home page lists what it asks for. The plugin runs once you select **Allow**, and has to wait again if it later asks for more. Approvals cover the request, not the code, so check a plugin before you replace its file. To take one back, select **Remove** under **Allowed plugins**.
 
 Set each secret's value in an environment variable that starts with `PLUGIN_`, here `PLUGIN_OFFICE_TOKEN`. With Docker, also add that variable to `compose.yaml`. If a host uses an unusual port, include it, as in `192.168.1.10:8123`.
 
@@ -140,7 +148,7 @@ A plugin can reach your own network only when that shows in what you allow: an a
 
 A plugin never sees a secret. `secret('OFFICE_TOKEN')` returns a stand-in to put in a header, and Ferropaper swaps in the real value as it sends the request, only to that host and only over HTTPS. A plugin does see the response, so give each token as few permissions as you can. Anyone who can open your server can see what a plugin draws.
 
-### Writing plugins
+### Checking plugins
 
 The types in `plugins/ferropaper.d.ts` give your editor completion and catch mistakes such as a misspelled prop. Run `npm install` once, then `npm run types:check` to check every plugin. Ferropaper removes types without checking them, so a plugin with a type error still runs. Plain JavaScript works too, in a file ending in `.jsx`.
 
@@ -155,6 +163,12 @@ This is JSX without React. It has these components, and you can write your own:
 Sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
 
 To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Reload after you save the file; there's no need to rebuild. If a device's plugin fails, the home page shows where, and the device keeps its last working screen.
+
+### Publishing a plugin
+
+Put the plugin in a public GitHub repository of its own, as `plugin.tsx` or `plugin.jsx` at the top level, then publish a [release](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository). People install it by the repository's name. Drafts and pre-releases are ignored.
+
+The plugin has to be a single file of up to 256 KB. Keep its code readable, because people review it before they install it. To publish an update, make another release with a new tag.
 
 ## License
 

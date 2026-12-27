@@ -1,7 +1,35 @@
 use std::io;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::sync::{Arc, LazyLock};
 
 use laravel::http::client::reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use laravel::http::client::{self, Client, StreamedResponse, reqwest};
+use laravel::stream::StreamExt;
+
+/// Leaves redirects to whoever sends the request, because each one needs the same checks as the request.
+pub static CLIENT: LazyLock<Client> = LazyLock::new(|| {
+    Client::new().configure_transport(|transport| {
+        transport
+            .redirect(reqwest::redirect::Policy::none())
+            .dns_resolver(Arc::new(Resolver))
+    })
+});
+
+/// Read a response's body, or `None` if it's over a limit in bytes.
+pub async fn read(response: StreamedResponse, limit: usize) -> Result<Option<Vec<u8>>, client::Error> {
+    let mut chunks = response.chunks();
+    let mut body = Vec::new();
+
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk?;
+        if body.len() + chunk.len() > limit {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+
+    Ok(Some(body))
+}
 
 /// Endings that only local networks use.
 const LOCAL_ENDINGS: [&str; 4] = [".local", ".lan", ".home.arpa", ".internal"];
@@ -10,7 +38,7 @@ const LOCAL_ENDINGS: [&str; 4] = [".local", ".lan", ".home.arpa", ".internal"];
 ///
 /// Someone allows a plugin's hosts by their names, and whoever owns a public name can point it anywhere. An address such
 /// as `192.168.1.10`, or a name such as `homeassistant.local`, says what it is.
-pub struct Resolver;
+struct Resolver;
 
 impl Resolve for Resolver {
     fn resolve(&self, name: Name) -> Resolving {

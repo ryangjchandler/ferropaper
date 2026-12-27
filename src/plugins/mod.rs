@@ -1,9 +1,11 @@
 mod access;
 mod compiler;
 mod engine;
+mod github;
 mod layout;
 mod network;
 mod permissions;
+mod review;
 mod settings;
 
 use std::collections::BTreeSet;
@@ -17,11 +19,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 pub use access::{Access, Secret};
+pub use github::Release;
 pub use permissions::Permissions;
+pub use review::Review;
 pub use settings::{SettingSummary, Settings};
 
 use crate::config::display::Display;
-use crate::models::{PluginApproval, PluginSetting};
+use crate::models::{InstalledPlugin, PluginApproval, PluginSetting};
 use crate::screen::{self, HEIGHT, WIDTH};
 
 /// How long to wait before asking for data again after a plugin fails to get it.
@@ -56,37 +60,62 @@ struct RequestedSecret {
     is_new: bool,
 }
 
+impl PermissionRequest {
+    /// Point out what's new, when there's something to compare with.
+    fn new(requested: Permissions, allowed: Option<&Permissions>) -> Self {
+        Self {
+            request: serde_json::to_string(&requested).expect("permissions are always valid JSON"),
+            hosts: requested
+                .hosts
+                .into_iter()
+                .map(|host| RequestedHost {
+                    is_new: allowed.is_some_and(|allowed| !allowed.hosts.contains(&host)),
+                    host,
+                })
+                .collect(),
+            secrets: requested
+                .secrets
+                .into_iter()
+                .map(|(name, host)| RequestedSecret {
+                    is_new: allowed.is_some_and(|allowed| allowed.secrets.get(&name) != Some(&host)),
+                    name,
+                    host,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Run the named plugin with what was chosen for its settings, and draw its screen as a PNG.
 ///
 /// The inner error is the plugin's fault, and is written for whoever is editing it.
 pub async fn render(name: &str, choices: &Value) -> laravel::Result<Result<Vec<u8>, String>> {
-    match read(name).await? {
-        Some((filename, source)) => {
-            let requested = match Permissions::requested(&filename, &source) {
-                Ok(requested) => requested,
-                Err(message) => return Ok(Err(message)),
-            };
-            if !allowed(name).await?.unwrap_or_default().cover(&requested) {
-                return Ok(Err(format!(
-                    "{filename}: Allow this plugin's permissions on the home page"
-                )));
-            }
-
-            let settings = match Settings::declared(&filename, &source) {
-                Ok(settings) => settings.values(choices),
-                Err(message) => return Ok(Err(message)),
-            };
-
-            draw(filename, source, Access::new(requested), settings).await
-        }
-        None => Ok(Err(format!("There is no plugins/{name}.jsx or plugins/{name}.tsx"))),
+    let (filename, source) = match read(name).await? {
+        Ok(plugin) => plugin,
+        Err(message) => return Ok(Err(message)),
+    };
+    let requested = match Permissions::requested(&filename, &source) {
+        Ok(requested) => requested,
+        Err(message) => return Ok(Err(message)),
+    };
+    if !is_installed(name) && !allowed(name).await?.unwrap_or_default().cover(&requested) {
+        return Ok(Err(format!(
+            "{filename}: Allow this plugin's permissions on the home page"
+        )));
     }
+    let settings = match Settings::declared(&filename, &source) {
+        Ok(settings) => settings.values(choices),
+        Err(message) => return Ok(Err(message)),
+    };
+
+    draw(filename, source, Access::new(requested), settings).await
 }
 
 /// The named plugin's settings, or `None` if they can't be read.
 pub async fn settings(name: &str) -> laravel::Result<Option<Settings>> {
     Ok(read(name)
         .await?
+        .ok()
         .and_then(|(filename, source)| Settings::declared(&filename, &source).ok()))
 }
 
@@ -102,6 +131,10 @@ pub async fn choices(device_id: u64, name: &str) -> laravel::Result<Value> {
 
 /// What the named plugin needs permission for before it can run, if anything.
 pub async fn permission_request(name: &str) -> laravel::Result<Option<PermissionRequest>> {
+    // Installing a plugin allows exactly the code that was reviewed, and what it asks for with it...
+    if is_installed(name) {
+        return Ok(None);
+    }
     let Some(requested) = requested(name).await? else {
         return Ok(None);
     };
@@ -110,29 +143,7 @@ pub async fn permission_request(name: &str) -> laravel::Result<Option<Permission
         return Ok(None);
     }
 
-    // Only point out what's new when there's something to compare with...
-    Ok(Some(PermissionRequest {
-        request: serde_json::to_string(&requested)?,
-        hosts: requested
-            .hosts
-            .into_iter()
-            .map(|host| RequestedHost {
-                is_new: allowed.as_ref().is_some_and(|allowed| !allowed.hosts.contains(&host)),
-                host,
-            })
-            .collect(),
-        secrets: requested
-            .secrets
-            .into_iter()
-            .map(|(name, host)| RequestedSecret {
-                is_new: allowed
-                    .as_ref()
-                    .is_some_and(|allowed| allowed.secrets.get(&name) != Some(&host)),
-                name,
-                host,
-            })
-            .collect(),
-    }))
+    Ok(Some(PermissionRequest::new(requested, allowed.as_ref())))
 }
 
 /// Allow what the named plugin asks for, unless that's no longer what `request` says.
@@ -157,6 +168,7 @@ pub async fn approve(name: &str, request: &str) -> laravel::Result<bool> {
 async fn requested(name: &str) -> laravel::Result<Option<Permissions>> {
     Ok(read(name)
         .await?
+        .ok()
         .and_then(|(filename, source)| Permissions::requested(&filename, &source).ok()))
 }
 
@@ -230,9 +242,13 @@ pub async fn draw(
     Ok(image)
 }
 
-/// The names of every plugin in `plugins/`, in alphabetical order.
+/// The names of every plugin in `plugins/` and every installed one, in alphabetical order.
 pub async fn names() -> laravel::Result<BTreeSet<String>> {
-    let mut names = BTreeSet::new();
+    let mut names: BTreeSet<String> = InstalledPlugin::query()
+        .pluck(InstalledPlugin::name)
+        .await?
+        .into_iter()
+        .collect();
     let mut files = tokio::fs::read_dir(laravel::config().app.base_path.join("plugins")).await?;
 
     while let Some(file) = files.next_entry().await? {
@@ -252,21 +268,44 @@ fn is_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-async fn read(name: &str) -> laravel::Result<Option<(String, String)>> {
-    if !is_name(name) {
-        return Ok(None);
+/// Installed plugins are named after their repository, such as `someone/trains`.
+fn is_installed(name: &str) -> bool {
+    name.contains('/')
+}
+
+/// The named plugin's filename and source code, or why there's nothing to run.
+async fn read(name: &str) -> laravel::Result<Result<(String, String), String>> {
+    if is_installed(name) {
+        return read_installed(name).await;
     }
 
-    for extension in ["jsx", "tsx"] {
-        let filename = format!("{name}.{extension}");
-        let path = laravel::config().app.base_path.join("plugins").join(&filename);
+    if is_name(name) {
+        for extension in ["jsx", "tsx"] {
+            let filename = format!("{name}.{extension}");
+            let path = laravel::config().app.base_path.join("plugins").join(&filename);
 
-        match tokio::fs::read_to_string(path).await {
-            Ok(source) => return Ok(Some((filename, source))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
+            match tokio::fs::read_to_string(path).await {
+                Ok(source) => return Ok(Ok((filename, source))),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
         }
     }
 
-    Ok(None)
+    Ok(Err(format!("There is no plugins/{name}.jsx or plugins/{name}.tsx")))
+}
+
+async fn read_installed(name: &str) -> laravel::Result<Result<(String, String), String>> {
+    let plugin = InstalledPlugin::query()
+        .filter(InstalledPlugin::name.eq(name))
+        .first()
+        .await?;
+
+    Ok(match plugin {
+        Some(plugin) if github::sha256(&plugin.code) == plugin.sha256 => Ok((plugin.filename, plugin.code)),
+        Some(_) => Err(format!(
+            "The code of {name} has changed since it was installed. Remove it, then install it again"
+        )),
+        None => Err(format!("{name} isn't installed")),
+    })
 }

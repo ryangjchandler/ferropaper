@@ -14,11 +14,14 @@ laravel-rust = { version = "0.6", features = ["database-mysql", "redis", "sqs"] 
 mimalloc = "0.1"
 oxc = { version = "0.164.0", features = ["transformer", "codegen", "semantic"] }
 oxc_sourcemap = "11.0.0"
+percent-encoding = "2"
 png = "0.18"
 resvg = { version = "0.51", default-features = false, features = ["fontdb"] }
 rquickjs = "0.15.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+similar = "2"
 taffy = "0.17.0"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "time"] }

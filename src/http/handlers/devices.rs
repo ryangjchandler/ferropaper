@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::config::display::Display;
-use crate::models::{Device, PluginApproval};
+use crate::models::{Device, InstalledPlugin, PluginApproval};
 use crate::plugins::{self, PermissionRequest, Permissions, SettingSummary};
 use crate::screen;
 
@@ -46,6 +46,13 @@ struct DeviceSummary {
 struct ApprovalSummary {
     plugin: String,
     permissions: Permissions,
+}
+
+#[derive(Serialize)]
+struct InstalledSummary {
+    name: String,
+    version: String,
+    commit: String,
 }
 
 #[derive(Serialize)]
@@ -155,12 +162,25 @@ pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
         })
         .collect();
 
+    let installed: Vec<InstalledSummary> = InstalledPlugin::query()
+        .order_by(InstalledPlugin::name.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|plugin| InstalledSummary {
+            name: plugin.name,
+            version: plugin.version,
+            commit: plugin.commit,
+        })
+        .collect();
+
     Ok(inertia::render(
         "Devices/Index",
         props! {
             devices,
             permission_requests => requests,
             approvals,
+            installed,
             screen => json!({
                 "width": screen::WIDTH,
                 "height": screen::HEIGHT,
