@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::config::Section;
 use laravel::inertia::{self, Page, props};
 use laravel::time::Timestamp;
@@ -19,6 +21,9 @@ struct DeviceSummary {
     seconds_since_seen: Option<i64>,
     /// Whether it should have checked in again by now.
     is_overdue: bool,
+    plugin: String,
+    /// What went wrong, if its plugin fails.
+    plugin_error: Option<String>,
     /// In seconds.
     refresh_rate: i32,
     quiet_hours: Option<QuietHoursSummary>,
@@ -41,7 +46,7 @@ struct QuietHoursSummary {
 }
 
 impl DeviceSummary {
-    fn new(device: Device, timezone: &str) -> laravel::Result<Self> {
+    fn new(device: Device, plugin: String, plugin_error: Option<String>, timezone: &str) -> laravel::Result<Self> {
         let now = laravel::now().timestamp();
         let upcoming = |time: Option<Timestamp>| -> laravel::Result<Option<String>> {
             match time.filter(|time| *time > now) {
@@ -76,6 +81,8 @@ impl DeviceSummary {
             height: device.height,
             seconds_since_seen: device.last_seen_at.map(seconds_since),
             is_overdue,
+            plugin,
+            plugin_error,
             refresh_rate: device.refresh_rate,
             quiet_hours,
             asleep_until: upcoming(device.asleep_until)?,
@@ -90,27 +97,29 @@ impl DeviceSummary {
 }
 
 pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
-    let devices: Vec<DeviceSummary> = Device::query()
-        .order_by(Device::id.asc())
-        .get()
-        .await?
-        .into_iter()
-        .map(|device| DeviceSummary::new(device, &display.timezone))
-        .collect::<laravel::Result<_>>()?;
+    let mut devices = Vec::new();
+    let mut errors = HashMap::new();
 
-    let plugin = &display.plugin;
-    let error = plugins::render(plugin).await?.err();
+    for device in Device::query().order_by(Device::id.asc()).get().await? {
+        let plugin = device.plugin.clone().unwrap_or_else(|| display.plugin.clone());
+
+        if !errors.contains_key(&plugin) {
+            errors.insert(plugin.clone(), plugins::render(&plugin).await?.err());
+        }
+
+        let error = errors[&plugin].clone();
+        devices.push(DeviceSummary::new(device, plugin, error, &display.timezone)?);
+    }
 
     Ok(inertia::render(
         "Devices/Index",
         props! {
             devices,
             screen => json!({
-                "plugin": plugin,
-                "error": error,
                 "width": screen::WIDTH,
                 "height": screen::HEIGHT,
             }),
+            plugins => plugins::names().await?,
             timezone => display.timezone.clone(),
             server_url => url::to("/"),
         },

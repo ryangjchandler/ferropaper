@@ -3,7 +3,7 @@
 A self-hosted [TRMNL](https://trmnl.com) server powered by [Laravel Rust](https://laravel.com/rust).
 
 > [!NOTE]
-> Ferropaper is in early development. A TRMNL can connect to it, and every device shows the same plugin, such as a clock or the weather.
+> Ferropaper is in early development. A TRMNL can connect to it and show a plugin, such as a clock or the weather.
 
 ## Hosting on Laravel Cloud
 
@@ -43,19 +43,21 @@ In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, a
 
 Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone such as `Europe/London`.
 
-### Refresh rate and quiet hours
+### Device settings
 
-Devices refresh every five minutes. To change that, open the home page and choose another time under **Refresh every**. Refreshing less often makes the battery last longer.
+To choose what a device shows, open the home page and pick a [plugin](#plugins) under **Show**. Devices show the `DISPLAY_PLUGIN` plugin, `clock` unless you change it, until you pick another.
+
+Devices refresh every five minutes. To change that, choose another time under **Refresh every**. Refreshing less often makes the battery last longer.
 
 To save battery overnight, select **Set quiet hours** under a device. The times are in `DISPLAY_TIMEZONE`. The device refreshes once more after quiet hours start, then sleeps with that screen showing until they end.
 
-Both changes apply the next time the device checks in. Press the button on the device to make it check in straight away.
+Changes apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
 There's no login yet, so anyone who can open the home page can change these.
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. Set `DISPLAY_PLUGIN` to a file's name, without its extension, to choose what your devices show. Ferropaper comes with three:
+Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. A new file appears on the home page without a rebuild, so you can [show it on a device](#device-settings). Ferropaper comes with three:
 
 - `clock` shows the time and date.
 - `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com). Change the place at the top of `plugins/weather.tsx`.
@@ -101,7 +103,7 @@ This is JSX without React. It has these components, and you can write your own:
 
 Sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
 
-To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. Reload after you save the file; there's no need to rebuild. If the plugin your devices use fails, the home page shows where, and devices keep their last working screen.
+To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. Reload after you save the file; there's no need to rebuild. If a device's plugin fails, the home page shows where, and the device keeps its last working screen.
 
 ## License
 

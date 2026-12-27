@@ -2,6 +2,7 @@ mod compiler;
 mod engine;
 mod layout;
 
+use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use laravel::prelude::*;
@@ -83,8 +84,30 @@ pub async fn draw(filename: String, source: String) -> laravel::Result<Result<Ve
     Ok(image)
 }
 
+/// The names of every plugin in `plugins/`, in alphabetical order.
+pub async fn names() -> laravel::Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    let mut files = tokio::fs::read_dir(laravel::config().app.base_path.join("plugins")).await?;
+
+    while let Some(file) = files.next_entry().await? {
+        let filename = file.file_name();
+
+        if let Some((name, "jsx" | "tsx")) = filename.to_str().and_then(|filename| filename.rsplit_once('.'))
+            && is_name(name)
+        {
+            names.insert(name.to_owned());
+        }
+    }
+
+    Ok(names)
+}
+
+fn is_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
 async fn read(name: &str) -> laravel::Result<Option<(String, String)>> {
-    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
+    if !is_name(name) {
         return Ok(None);
     }
 

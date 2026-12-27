@@ -6,7 +6,7 @@ pub struct Display {
     #[env("DISPLAY_TIMEZONE", default = "UTC")]
     pub timezone: String,
 
-    /// The plugin every device shows, named after its file in `plugins/`.
+    /// The plugin a device shows until it has one of its own, named after its file in `plugins/`.
     #[env("DISPLAY_PLUGIN", default = "clock")]
     pub plugin: String,
 }

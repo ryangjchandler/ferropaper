@@ -145,7 +145,7 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
         .equals("devices.0.friendly_id", &setup["friendly_id"])
         .equals("devices.0.last_screen_url", Value::Null)
         .equals("devices.0.seconds_since_seen", Value::Null)
-        .equals("screen.error", Value::Null);
+        .equals("devices.0.plugin_error", Value::Null);
 
     let display = check_in(&app, &setup).await;
     let screen = format!("/api/screens/{}", display["filename"].as_str().unwrap());
@@ -270,6 +270,49 @@ async fn each_device_has_its_own_refresh_rate(app: Application) {
     set_refresh_rate(&app, &setup, "86400").await;
     set_quiet_hours(&app, &setup, "14:00", "15:07").await;
     assert_eq!(check_in(&app, &setup).await["refresh_rate"], 3600);
+}
+
+async fn set_plugin(app: &Application, setup: &Value, plugin: &str) -> TestResponse {
+    let friendly_id = setup["friendly_id"].as_str().unwrap();
+
+    app.put(format!("/devices/{friendly_id}/plugin"))
+        .from("/")
+        .form([("plugin", plugin)])
+        .await
+}
+
+#[laravel::test]
+async fn each_device_shows_its_own_plugin(app: Application) {
+    app.travel_to("2026-07-01T17:30:20Z".parse::<Timestamp>().unwrap());
+
+    let setup = set_up(&app, MAC).await;
+    let other = set_up(&app, "A4:CF:12:9B:03:7F").await;
+    set_plugin(&app, &setup, "test-card")
+        .await
+        .assert_redirect_back_without_errors();
+    set_plugin(&app, &other, "weather").await;
+
+    let _http = client::fake().with("api.open-meteo.com/*", 503);
+
+    let display = check_in(&app, &setup).await;
+    let sent = app.get(display["image_url"].as_str().unwrap()).await;
+    let expected = app.get("/api/previews/test-card").await;
+    assert_eq!(sent.bytes().to_vec(), expected.bytes().to_vec());
+
+    // One device's broken plugin doesn't affect the other...
+    let home = app.get("/").await;
+    assert!(home.text().contains("status 503"));
+    home.assert_inertia()
+        .equals("plugins", json!(["clock", "test-card", "weather"]))
+        .equals("devices.0.plugin", "test-card")
+        .equals("devices.0.plugin_error", Value::Null)
+        .equals("devices.1.plugin", "weather");
+
+    for plugin in ["", "nothing", "ferropaper.d", "../plugins/clock"] {
+        set_plugin(&app, &setup, plugin)
+            .await
+            .assert_redirect_back_with_errors(&["plugin"]);
+    }
 }
 
 fn in_london() -> Application {

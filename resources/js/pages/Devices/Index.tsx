@@ -2,8 +2,6 @@ import { Form, Head, router, usePoll } from '@inertiajs/react';
 import { useId, useRef, useState } from 'react';
 
 interface Screen {
-    plugin: string;
-    error: string | null;
     width: number;
     height: number;
 }
@@ -15,6 +13,8 @@ interface Device {
     height: number | null;
     seconds_since_seen: number | null;
     is_overdue: boolean;
+    plugin: string;
+    plugin_error: string | null;
     refresh_rate: number;
     quiet_hours: { from: string; until: string } | null;
     asleep_until: string | null;
@@ -30,6 +30,7 @@ interface Device {
 interface Props {
     devices: Device[];
     screen: Screen;
+    plugins: string[];
     timezone: string;
     server_url: string;
 }
@@ -73,7 +74,7 @@ const modelNames: Record<string, string> = {
     zectrix_note4c: 'Zectrix Note 4C',
 };
 
-export default function Index({ devices, screen, timezone, server_url }: Props) {
+export default function Index({ devices, screen, plugins, timezone, server_url }: Props) {
     usePoll(3_000);
 
     return (
@@ -87,7 +88,13 @@ export default function Index({ devices, screen, timezone, server_url }: Props) 
                     {devices.length === 0 && <NoDevices serverUrl={server_url} />}
 
                     {devices.map((device) => (
-                        <DevicePreview key={device.friendly_id} device={device} screen={screen} timezone={timezone} />
+                        <DevicePreview
+                            key={device.friendly_id}
+                            device={device}
+                            screen={screen}
+                            plugins={plugins}
+                            timezone={timezone}
+                        />
                     ))}
                 </main>
             </div>
@@ -95,7 +102,17 @@ export default function Index({ devices, screen, timezone, server_url }: Props) 
     );
 }
 
-function DevicePreview({ device, screen, timezone }: { device: Device; screen: Screen; timezone: string }) {
+function DevicePreview({
+    device,
+    screen,
+    plugins,
+    timezone,
+}: {
+    device: Device;
+    screen: Screen;
+    plugins: string[];
+    timezone: string;
+}) {
     const fitsPanel = device.width === null || (device.width === screen.width && device.height === screen.height);
 
     return (
@@ -115,16 +132,17 @@ function DevicePreview({ device, screen, timezone }: { device: Device; screen: S
 
             <LastScreen url={device.last_screen_url} screen={screen} />
 
-            {screen.error && (
+            {device.plugin_error && (
                 <div role="alert" className="flex flex-col gap-1 text-sm text-red-700 dark:text-red-400">
                     <p>
-                        The {screen.plugin} plugin has a problem. Devices keep their last screen until it works again.
+                        The {device.plugin} plugin has a problem. This device keeps its last screen until it works
+                        again.
                     </p>
-                    <pre className="font-mono whitespace-pre-wrap">{screen.error}</pre>
+                    <pre className="font-mono whitespace-pre-wrap">{device.plugin_error}</pre>
                 </div>
             )}
 
-            <Schedule device={device} timezone={timezone} />
+            <Settings device={device} plugins={plugins} timezone={timezone} />
 
             {!fitsPanel && (
                 <p className="text-sm text-red-700 dark:text-red-400">
@@ -240,12 +258,14 @@ function LastScreen({ url, screen }: { url: string | null; screen: Screen }) {
     );
 }
 
-function Schedule({ device, timezone }: { device: Device; timezone: string }) {
+function Settings({ device, plugins, timezone }: { device: Device; plugins: string[]; timezone: string }) {
     const [isEditing, setIsEditing] = useState(false);
     const toggle = useRef<HTMLButtonElement>(null);
     const url = `/devices/${device.friendly_id}/quiet-hours`;
     const formId = `${device.friendly_id}-quiet-hours`;
     const quietHours = device.quiet_hours;
+    // A device can still have a plugin whose file is gone...
+    const choices = plugins.includes(device.plugin) ? plugins : [device.plugin, ...plugins];
 
     function close() {
         setIsEditing(false);
@@ -258,10 +278,23 @@ function Schedule({ device, timezone }: { device: Device; timezone: string }) {
 
     return (
         <div className="flex flex-col gap-4 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2.5">
                 <p>{describeStatus(device)}</p>
-                <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
-                    <RefreshRate device={device} />
+                <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2.5">
+                    <SettingMenu
+                        label="Show"
+                        url={`/devices/${device.friendly_id}/plugin`}
+                        field="plugin"
+                        value={device.plugin}
+                        options={choices.map((name) => ({ label: describePlugin(name), value: name }))}
+                    />
+                    <SettingMenu
+                        label="Refresh every"
+                        url={`/devices/${device.friendly_id}/refresh-rate`}
+                        field="refresh_rate"
+                        value={device.refresh_rate}
+                        options={refreshRates}
+                    />
                     <p className="flex items-baseline gap-3">
                         {quietHours && (
                             <span className="text-stone-600 dark:text-stone-400">
@@ -353,47 +386,65 @@ function Schedule({ device, timezone }: { device: Device; timezone: string }) {
 }
 
 const refreshRates = [
-    { label: '1 minute', seconds: 60 },
-    { label: '5 minutes', seconds: 300 },
-    { label: '10 minutes', seconds: 600 },
-    { label: '15 minutes', seconds: 900 },
-    { label: '30 minutes', seconds: 1_800 },
-    { label: '1 hour', seconds: 3_600 },
-    { label: '2 hours', seconds: 7_200 },
-    { label: '6 hours', seconds: 21_600 },
-    { label: '12 hours', seconds: 43_200 },
-    { label: '24 hours', seconds: 86_400 },
+    { label: '1 minute', value: 60 },
+    { label: '5 minutes', value: 300 },
+    { label: '10 minutes', value: 600 },
+    { label: '15 minutes', value: 900 },
+    { label: '30 minutes', value: 1_800 },
+    { label: '1 hour', value: 3_600 },
+    { label: '2 hours', value: 7_200 },
+    { label: '6 hours', value: 21_600 },
+    { label: '12 hours', value: 43_200 },
+    { label: '24 hours', value: 86_400 },
 ];
 
-function RefreshRate({ device }: { device: Device }) {
+function SettingMenu<Value extends string | number>({
+    label,
+    url,
+    field,
+    value,
+    options,
+}: {
+    label: string;
+    url: string;
+    field: string;
+    value: Value;
+    options: { label: string; value: Value }[];
+}) {
     // Shows the choice while it saves, then whatever the server has...
-    const [saving, setSaving] = useState<number | null>(null);
+    const [saving, setSaving] = useState<Value | null>(null);
 
-    function save(seconds: number) {
-        setSaving(seconds);
+    function save(choice: Value) {
+        setSaving(choice);
         router.put(
-            `/devices/${device.friendly_id}/refresh-rate`,
-            { refresh_rate: seconds },
+            url,
+            { [field]: choice },
             { preserveScroll: true, preserveState: true, onFinish: () => setSaving(null) },
         );
     }
 
     return (
         <label className="flex items-baseline gap-2">
-            <span className="text-stone-600 dark:text-stone-400">Refresh every</span>
+            <span className="text-stone-600 dark:text-stone-400">{label}</span>
             <select
-                value={saving ?? device.refresh_rate}
-                onChange={(event) => save(Number(event.target.value))}
+                value={saving ?? value}
+                onChange={(event) => save(options[event.target.selectedIndex].value)}
                 className="cursor-pointer rounded-md bg-white px-2 py-1 ring-1 ring-stone-900/20 dark:bg-stone-900 dark:ring-white/20 dark:scheme-dark"
             >
-                {refreshRates.map(({ label, seconds }) => (
-                    <option key={seconds} value={seconds}>
-                        {label}
+                {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {option.label}
                     </option>
                 ))}
             </select>
         </label>
     );
+}
+
+function describePlugin(name: string): string {
+    const words = name.replaceAll('-', ' ');
+
+    return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function TimeField({

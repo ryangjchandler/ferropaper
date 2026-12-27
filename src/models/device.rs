@@ -28,6 +28,8 @@ pub struct Device {
     /// In dBm, where closer to zero is stronger.
     pub wifi_signal: Option<i32>,
     pub firmware_version: Option<String>,
+    /// The plugin it shows, or `None` for the one in `DISPLAY_PLUGIN`.
+    pub plugin: Option<String>,
     /// How many seconds it sleeps between check-ins, outside quiet hours.
     #[default]
     pub refresh_rate: i32,
