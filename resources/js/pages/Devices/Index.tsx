@@ -61,9 +61,12 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
     return (
         <section aria-labelledby={device.friendly_id} className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <h2 id={device.friendly_id} className="text-lg font-medium">
-                    {device.friendly_id}
-                </h2>
+                <div className="flex flex-wrap items-baseline gap-x-3">
+                    <h2 id={device.friendly_id} className="text-lg font-medium">
+                        {device.friendly_id}
+                    </h2>
+                    <p className="text-sm text-stone-600 dark:text-stone-400">{describeHardware(device)}</p>
+                </div>
                 <div className="flex items-center gap-5 text-sm">
                     <Battery device={device} />
                     {device.wifi_signal !== null && <WifiSignal signal={device.wifi_signal} />}
@@ -81,10 +84,7 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
                 </div>
             )}
 
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
-                <p>{describeStatus(device, refreshRate)}</p>
-                <p className="text-stone-600 dark:text-stone-400">{describeHardware(device)}</p>
-            </div>
+            <p className="text-sm">{describeStatus(device, refreshRate)}</p>
 
             {!fitsPanel && (
                 <p className="text-sm text-red-700 dark:text-red-400">
