@@ -215,7 +215,6 @@ async fn a_device_keeps_its_last_screen_when_a_plugin_fails(app: Application) {
     assert_eq!(check_in(&app, &setup).await["filename"], first["filename"]);
 
     let home = app.get("/").await;
-    home.assert_inertia().equals("screen.next_url", Value::Null);
     assert!(home.text().contains("status 503"));
 }
 

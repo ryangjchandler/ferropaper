@@ -91,7 +91,7 @@ This is JSX without React. It has these components, and you can write your own:
 
 Sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
 
-The home page shows what your plugin draws and updates when you save the file, without a rebuild. If a plugin fails, the page shows where, and devices keep their last working screen.
+To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. Reload after you save the file; there's no need to rebuild. If the plugin your devices use fails, the home page shows where, and devices keep their last working screen.
 
 ## License
 

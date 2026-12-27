@@ -1,5 +1,3 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
-
 use laravel::config::Section;
 use laravel::inertia::{self, Page, props};
 use laravel::time::Timestamp;
@@ -59,16 +57,7 @@ pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
         .collect();
 
     let plugin = &display.plugin;
-    let (next_url, error) = match plugins::render(plugin).await? {
-        // The hash changes with the image, so the page loads each new one...
-        Ok(image) => {
-            let mut hasher = DefaultHasher::new();
-            image.hash(&mut hasher);
-
-            (Some(format!("/api/previews/{plugin}?v={:016x}", hasher.finish())), None)
-        }
-        Err(message) => (None, Some(message)),
-    };
+    let error = plugins::render(plugin).await?.err();
 
     Ok(inertia::render(
         "Devices/Index",
@@ -76,7 +65,6 @@ pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
             devices,
             screen => json!({
                 "plugin": plugin,
-                "next_url": next_url,
                 "error": error,
                 "width": screen::WIDTH,
                 "height": screen::HEIGHT,

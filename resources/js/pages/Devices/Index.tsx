@@ -2,7 +2,6 @@ import { Head, usePoll } from '@inertiajs/react';
 
 interface Screen {
     plugin: string;
-    next_url: string | null;
     error: string | null;
     width: number;
     height: number;
@@ -61,22 +60,17 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
 
     return (
         <section aria-labelledby={device.friendly_id} className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <h2 id={device.friendly_id} className="text-lg font-medium">
                     {device.friendly_id}
                 </h2>
-                {device.model && (
-                    <p className="text-sm text-stone-500 dark:text-stone-400">
-                        {device.model}
-                        {device.width && device.height && `, ${device.width} × ${device.height}`}
-                    </p>
-                )}
+                <div className="flex items-center gap-5 text-sm">
+                    <Battery device={device} />
+                    {device.wifi_signal !== null && <WifiSignal signal={device.wifi_signal} />}
+                </div>
             </div>
 
-            <div className="grid gap-6 md:grid-cols-2">
-                <Preview label="Last sent" url={device.last_screen_url} screen={screen} />
-                <Preview label="If it checked in now" url={screen.next_url} screen={screen} />
-            </div>
+            <LastScreen url={device.last_screen_url} screen={screen} />
 
             {screen.error && (
                 <div role="alert" className="flex flex-col gap-1 text-sm text-red-700 dark:text-red-400">
@@ -87,9 +81,10 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
                 </div>
             )}
 
-            <p className="text-sm">{describeStatus(device, refreshRate)}</p>
-
-            <Readings device={device} />
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+                <p>{describeStatus(device, refreshRate)}</p>
+                <p className="text-stone-600 dark:text-stone-400">{describeHardware(device)}</p>
+            </div>
 
             {!fitsPanel && (
                 <p className="text-sm text-red-700 dark:text-red-400">
@@ -100,39 +95,67 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
     );
 }
 
-function Readings({ device }: { device: Device }) {
-    const readings = [
-        { label: 'Battery', value: describeBattery(device) },
-        { label: 'Wi-Fi', value: device.wifi_signal && describeSignal(device.wifi_signal) },
-        { label: 'Firmware', value: device.firmware_version },
-    ].filter(({ value }) => value);
+function Battery({ device }: { device: Device }) {
+    if (device.battery_percent === null) return null;
 
-    if (readings.length === 0) return null;
+    const percent = device.battery_percent;
+    const isLow = percent <= 15 && !device.is_charging;
+    const voltage = device.battery_voltage === null ? '' : ` (${device.battery_voltage.toFixed(2)} V)`;
 
     return (
-        <dl className="flex flex-wrap gap-x-10 gap-y-4 text-sm">
-            {readings.map(({ label, value }) => (
-                <div key={label} className="flex flex-col gap-1">
-                    <dt className="text-stone-600 dark:text-stone-400">{label}</dt>
-                    <dd>{value}</dd>
-                </div>
-            ))}
-        </dl>
+        <div
+            title={`About ${percent}%${voltage}`}
+            className={`flex items-center gap-2 ${isLow ? 'text-red-700 dark:text-red-400' : ''}`}
+        >
+            <svg viewBox="0 0 28 14" aria-hidden="true" className="h-3.5 w-7">
+                <rect x="0.75" y="0.75" width="23.5" height="12.5" rx="3.25" fill="none" stroke="currentColor" />
+                <path d="M26 4.5v5a2.5 2.5 0 0 0 0-5z" fill="currentColor" />
+                <rect x="2.5" y="2.5" width={Math.max(1, percent * 0.2)} height="9" rx="1.5" fill="currentColor" />
+            </svg>
+            <span>
+                <span className="sr-only">Battery </span>
+                {percent}%{device.is_charging && ', charging'}
+            </span>
+        </div>
     );
 }
 
-function Preview({ label, url, screen }: { label: string; url: string | null; screen: Screen }) {
+function WifiSignal({ signal }: { signal: number }) {
+    const [level, strength] =
+        signal >= -60 ? [3, 'Strong'] : signal >= -70 ? [2, 'Good'] : signal >= -80 ? [1, 'Fair'] : [0, 'Weak'];
+
+    return (
+        <div title={`${signal} dBm`} className="flex items-center gap-2">
+            <svg viewBox="0 -1 20 17" aria-hidden="true" className="h-4.25 w-5">
+                <circle cx="10" cy="13.5" r="1.75" fill="currentColor" />
+                <g fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+                    {['M7 10a4.25 4.25 0 0 1 6 0', 'M4.25 7a8.15 8.15 0 0 1 11.5 0', 'M1.5 4a12 12 0 0 1 17 0'].map(
+                        (arc, index) => (
+                            <path key={arc} d={arc} opacity={index < level ? 1 : 0.25} />
+                        ),
+                    )}
+                </g>
+            </svg>
+            <span>
+                <span className="sr-only">Wi-Fi </span>
+                {strength}
+            </span>
+        </div>
+    );
+}
+
+function LastScreen({ url, screen }: { url: string | null; screen: Screen }) {
     return (
         <figure className="flex flex-col gap-2">
             <figcaption className="flex items-baseline justify-between gap-4 text-sm">
-                <span className="text-stone-600 dark:text-stone-400">{label}</span>
+                <span className="text-stone-600 dark:text-stone-400">Last sent</span>
                 {url && (
                     <a href={url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
                         Open full size
                     </a>
                 )}
             </figcaption>
-            <div className="rounded-xl bg-white p-3 pb-6 shadow-sm ring-1 ring-stone-900/10">
+            <div className="rounded-xl bg-white p-3 pb-6 shadow-sm ring-1 ring-stone-900/10 sm:rounded-2xl sm:p-5 sm:pb-10">
                 <div
                     className="flex items-center justify-center ring-1 ring-stone-900/20"
                     style={{ aspectRatio: `${screen.width} / ${screen.height}` }}
@@ -142,11 +165,11 @@ function Preview({ label, url, screen }: { label: string; url: string | null; sc
                             src={url}
                             width={screen.width}
                             height={screen.height}
-                            alt={label}
+                            alt="The last screen this device was sent"
                             className="h-auto w-full"
                         />
                     ) : (
-                        <p className="px-4 text-center text-sm text-stone-600">No preview available</p>
+                        <p className="px-4 text-center text-sm text-stone-600">Nothing sent yet</p>
                     )}
                 </div>
             </div>
@@ -181,19 +204,14 @@ function describeStatus(device: Device, refreshRate: number): string {
     return `Checked in ${seen} ago.`;
 }
 
-function describeBattery(device: Device): string | null {
-    if (device.battery_percent === null) return null;
-
-    const voltage = device.battery_voltage === null ? '' : ` (${device.battery_voltage.toFixed(2)} V)`;
-    const charging = device.is_charging ? ', charging' : '';
-
-    return `About ${device.battery_percent}%${voltage}${charging}`;
-}
-
-function describeSignal(signal: number): string {
-    const strength = signal >= -60 ? 'Strong' : signal >= -70 ? 'Good' : signal >= -80 ? 'Fair' : 'Weak';
-
-    return `${strength} (${signal} dBm)`;
+function describeHardware(device: Device): string {
+    return [
+        device.model,
+        device.width && device.height && `${device.width} × ${device.height}`,
+        device.firmware_version && `firmware ${device.firmware_version}`,
+    ]
+        .filter(Boolean)
+        .join(', ');
 }
 
 function formatDuration(seconds: number): string {
