@@ -169,10 +169,9 @@ async fn an_update_shows_what_changed_and_keeps_settings(app: Application) {
     assert_eq!(update["installed_version"], "v1");
     assert_eq!(update["is_replaced"], false);
     assert_eq!(update["permissions"]["hosts"][0]["is_new"], true);
-    assert_eq!(
-        update["lines"][0],
-        json!({ "kind": "added", "number": 1, "text": added.trim_end() })
-    );
+    let line = &update["lines"][0];
+    assert_eq!((&line["kind"], &line["number"]), (&json!("added"), &json!(1)));
+    assert_eq!(line["parts"][0], json!({ "kind": "keyword", "text": "export" }));
     assert_eq!(update["lines"][1]["kind"], "same");
 
     // Looking at an update doesn't install it...

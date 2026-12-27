@@ -12,7 +12,7 @@ name = "app"
 [dependencies]
 laravel-rust = { version = "0.6", features = ["database-mysql", "redis", "sqs"] }
 mimalloc = "0.1"
-oxc = { version = "0.164.0", features = ["transformer", "codegen", "semantic"] }
+oxc = { version = "0.164.0", features = ["ast_visit", "transformer", "codegen", "semantic"] }
 oxc_sourcemap = "11.0.0"
 percent-encoding = "2"
 png = "0.18"

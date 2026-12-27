@@ -4,7 +4,7 @@ import { PermissionList, type PermissionRequest } from '@/plugins';
 interface Line {
     kind: 'same' | 'added' | 'removed' | 'gap';
     number: number | null;
-    text: string;
+    parts: { kind: keyof typeof partStyles | null; text: string }[];
 }
 
 interface Review {
@@ -174,6 +174,15 @@ const lineStyles = {
     removed: 'bg-red-100 dark:bg-red-950',
 };
 
+const partStyles = {
+    keyword: 'text-purple-700 dark:text-purple-300',
+    string: 'text-teal-800 dark:text-teal-300',
+    number: 'text-orange-800 dark:text-orange-300',
+    comment: 'text-stone-600 dark:text-stone-400',
+    tag: 'text-blue-700 dark:text-blue-300',
+    attribute: 'text-amber-800 dark:text-amber-300',
+};
+
 function Code({ review: { filename, installed_version, lines } }: { review: Review }) {
     return (
         <div className="flex flex-col gap-2">
@@ -185,7 +194,7 @@ function Code({ review: { filename, installed_version, lines } }: { review: Revi
             ) : (
                 // Long lines wrap, so that nothing can hide off to the side...
                 <div className="rounded-xl bg-white py-3 font-mono text-xs/5 shadow-sm ring-1 ring-stone-900/10 dark:bg-stone-900 dark:ring-white/10">
-                    {lines.map(({ kind, number, text }, index) =>
+                    {lines.map(({ kind, number, parts }, index) =>
                         kind === 'gap' ? (
                             <div
                                 key={index}
@@ -206,7 +215,13 @@ function Code({ review: { filename, installed_version, lines } }: { review: Revi
                                 </span>
                                 <code className="min-w-0 whitespace-pre-wrap wrap-anywhere">
                                     {kind !== 'same' && <span className="sr-only">{kind}: </span>}
-                                    {text || ' '}
+                                    {parts.length === 0
+                                        ? ' '
+                                        : parts.map(({ kind: part, text }, position) => (
+                                              <span key={position} className={part ? partStyles[part] : undefined}>
+                                                  {text}
+                                              </span>
+                                          ))}
                                 </code>
                             </div>
                         ),

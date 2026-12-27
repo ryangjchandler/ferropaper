@@ -2,6 +2,7 @@ mod access;
 mod compiler;
 mod engine;
 mod github;
+mod highlight;
 mod layout;
 mod network;
 mod permissions;

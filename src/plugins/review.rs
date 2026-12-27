@@ -3,6 +3,7 @@ use similar::{ChangeTag, TextDiff};
 
 use super::PermissionRequest;
 use super::github::Release;
+use super::highlight::{Part, highlight};
 use super::permissions::Permissions;
 use crate::models::InstalledPlugin;
 
@@ -32,7 +33,7 @@ struct Line {
     kind: &'static str,
     /// The line's number in the release, unless it was removed.
     number: Option<usize>,
-    text: String,
+    parts: Vec<Part>,
 }
 
 impl Review {
@@ -51,8 +52,11 @@ impl Review {
                 && installed.as_ref().is_some_and(|installed| installed.sha256 == sha256),
             is_replaced: is_same_version && !is_same_commit,
             lines: match &installed {
-                Some(installed) => changes(&installed.code, &release.code),
-                None => all(&release.code),
+                Some(installed) => changes(
+                    (&installed.filename, &installed.code),
+                    (&release.filename, &release.code),
+                ),
+                None => all(&release.filename, &release.code),
             },
             permissions: PermissionRequest::new(
                 release.permissions,
@@ -71,19 +75,24 @@ impl Review {
     }
 }
 
-fn all(code: &str) -> Vec<Line> {
-    code.lines()
+fn all(filename: &str, code: &str) -> Vec<Line> {
+    highlight(filename, code)
+        .into_iter()
         .enumerate()
-        .map(|(index, text)| Line {
+        .map(|(index, parts)| Line {
             kind: "same",
             number: Some(index + 1),
-            text: text.to_owned(),
+            parts,
         })
         .collect()
 }
 
-fn changes(old: &str, new: &str) -> Vec<Line> {
-    let diff = TextDiff::from_lines(old, new);
+/// Compare two files, each given as its name and code.
+fn changes(old: (&str, &str), new: (&str, &str)) -> Vec<Line> {
+    // Split them just as `highlight` does, so that line numbers match its lines...
+    let [old_code, new_code] = [old, new].map(|(_, code)| code.split_inclusive('\n').collect::<Vec<_>>());
+    let diff = TextDiff::from_slices(&old_code, &new_code);
+    let [old_lines, new_lines] = [old, new].map(|(filename, code)| highlight(filename, code));
     let mut lines = Vec::new();
 
     for (index, group) in diff.grouped_ops(CONTEXT).iter().enumerate() {
@@ -91,18 +100,25 @@ fn changes(old: &str, new: &str) -> Vec<Line> {
             lines.push(Line {
                 kind: "gap",
                 number: None,
-                text: String::new(),
+                parts: Vec::new(),
             });
         }
-        lines.extend(group.iter().flat_map(|op| diff.iter_changes(op)).map(|change| Line {
-            kind: match change.tag() {
-                ChangeTag::Equal => "same",
-                ChangeTag::Insert => "added",
-                ChangeTag::Delete => "removed",
-            },
-            number: change.new_index().map(|index| index + 1),
-            text: change.value().trim_end_matches(['\r', '\n']).to_owned(),
-        }));
+        for change in group.iter().flat_map(|op| diff.iter_changes(op)) {
+            let line = match change.new_index() {
+                Some(index) => new_lines.get(index),
+                None => change.old_index().and_then(|index| old_lines.get(index)),
+            };
+
+            lines.push(Line {
+                kind: match change.tag() {
+                    ChangeTag::Equal => "same",
+                    ChangeTag::Insert => "added",
+                    ChangeTag::Delete => "removed",
+                },
+                number: change.new_index().map(|index| index + 1),
+                parts: line.cloned().unwrap_or_default(),
+            });
+        }
     }
 
     lines
