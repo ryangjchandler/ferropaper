@@ -2,6 +2,7 @@ mod access;
 mod compiler;
 mod engine;
 mod layout;
+mod network;
 mod permissions;
 mod settings;
 

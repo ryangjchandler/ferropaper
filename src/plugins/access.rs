@@ -1,19 +1,27 @@
 use std::collections::{BTreeSet, HashMap};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use laravel::http::Method;
-use laravel::http::client::{self, Client, reqwest};
+use laravel::http::client::{self, Client, StreamedResponse, reqwest};
+use laravel::stream::StreamExt;
 use serde::Deserialize;
-use url::Url;
+use url::{Host, Url};
 
+use super::network::{self, Resolver};
 use super::permissions::Permissions;
 
 const MAX_REDIRECTS: usize = 5;
+/// The largest response a plugin can read, in bytes.
+const MAX_RESPONSE: usize = 5 * 1024 * 1024;
 
 // Redirects are followed below instead, because each one needs the same checks as the first request...
 static CLIENT: LazyLock<Client> = LazyLock::new(|| {
-    Client::new().configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
+    Client::new().configure_transport(|transport| {
+        transport
+            .redirect(reqwest::redirect::Policy::none())
+            .dns_resolver(Arc::new(Resolver))
+    })
 });
 
 /// What one plugin may contact, and the secrets it may send there.
@@ -99,6 +107,10 @@ impl Access {
                 ));
             }
 
+            if is_link_local(&url) {
+                return Err(format!("Plugins can't contact {host}"));
+            }
+
             let mut request = CLIENT
                 .request(method.clone(), url.as_str())
                 .timeout(limit.saturating_sub(started.elapsed()));
@@ -109,20 +121,26 @@ impl Access {
                 request = request.header(name, self.reveal(value, &url)?);
             }
 
-            let response = match request.await {
-                Ok(response) => response,
-                Err(client::Error::Connection(error)) if error.is_timeout() => {
-                    return Err(format!("{host} took too long to respond"));
-                }
-                Err(_) => return Err(format!("Couldn't get a response from {host}")),
+            let describe = |error| match error {
+                client::Error::Connection(error) if error.is_timeout() => format!("{host} took too long to respond"),
+                _ => format!("Couldn't get a response from {host}"),
             };
+            let response = request.stream().await.map_err(describe)?;
 
             let next = response
                 .header("location")
                 .filter(|_| method == Method::GET && matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308))
                 .and_then(|location| url.join(location).ok());
             let Some(next) = next else {
-                return Ok((response.status().as_u16(), self.hide(response.text().into_owned())));
+                let status = response.status().as_u16();
+                // The request's own limit starts again with each part of the body...
+                let body = tokio::time::timeout(limit.saturating_sub(started.elapsed()), read(response))
+                    .await
+                    .map_err(|_| format!("{host} took too long to respond"))?
+                    .map_err(describe)?
+                    .ok_or_else(|| format!("{host} sent more than {} MB", MAX_RESPONSE / 1024 / 1024))?;
+
+                return Ok((status, self.hide(body)));
             };
 
             // Headers were written for the first site, so they stay there...
@@ -166,6 +184,30 @@ impl Access {
 impl Secret {
     fn stand_in(&self) -> String {
         format!("{{{{secret:{}}}}}", self.name)
+    }
+}
+
+/// Read a response's body, or `None` if it's too large.
+async fn read(response: StreamedResponse) -> Result<Option<String>, client::Error> {
+    let mut chunks = response.chunks();
+    let mut body = Vec::new();
+
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk?;
+        if body.len() + chunk.len() > MAX_RESPONSE {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+
+    Ok(Some(String::from_utf8_lossy(&body).into_owned()))
+}
+
+fn is_link_local(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Ipv4(ip)) => network::is_link_local(ip.into()),
+        Some(Host::Ipv6(ip)) => network::is_link_local(ip.into()),
+        _ => false,
     }
 }
 

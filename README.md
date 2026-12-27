@@ -136,6 +136,8 @@ When you first show the plugin on a device, the home page lists what it asks for
 
 Set each secret's value in an environment variable that starts with `PLUGIN_`, here `PLUGIN_OFFICE_TOKEN`. With Docker, also add that variable to `compose.yaml`. If a host uses an unusual port, include it, as in `192.168.1.10:8123`.
 
+A plugin can reach your own network only when that shows in what you allow: an address such as `192.168.1.10`, or a name such as `homeassistant` or `nas.local`. A public name that points there is refused. Responses can be up to 5 MB.
+
 A plugin never sees a secret. `secret('OFFICE_TOKEN')` returns a stand-in to put in a header, and Ferropaper swaps in the real value as it sends the request, only to that host and only over HTTPS. A plugin does see the response, so give each token as few permissions as you can. Anyone who can open your server can see what a plugin draws.
 
 ### Writing plugins

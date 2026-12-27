@@ -6,7 +6,12 @@ use serde_json::{Map, Value};
 
 async fn draw(source: &str) -> Result<Vec<u8>, String> {
     let access = Access {
-        hosts: ["example.com".to_owned(), "other.example".to_owned()].into(),
+        hosts: [
+            "example.com".to_owned(),
+            "other.example".to_owned(),
+            "169.254.169.254".to_owned(),
+        ]
+        .into(),
         secrets: vec![
             Secret {
                 name: "TOKEN".to_owned(),
@@ -391,4 +396,30 @@ fn settings_fall_back_to_defaults_that_fit() {
 
         assert!(message.contains(expected), "{field}: {message}");
     }
+}
+
+#[laravel::test]
+async fn responses_have_a_size_limit(_app: Application) {
+    let limit = 5 * 1024 * 1024;
+    let _http = client::fake()
+        .with("example.com/most", "x".repeat(limit))
+        .with("example.com/more", "x".repeat(limit + 1));
+
+    let read = |path: &str| {
+        format!(
+            "const response = await fetch('https://example.com/{path}'); throw new Error((await response.text()).length);"
+        )
+    };
+
+    assert!(thrown(&read("most")).await.ends_with(&limit.to_string()));
+    assert!(thrown(&read("more")).await.contains("sent more than 5 MB"));
+}
+
+#[laravel::test]
+async fn cloud_credentials_are_out_of_reach(_app: Application) {
+    let http = client::fake();
+    let message = thrown("await fetch('http://169.254.169.254/latest/meta-data/');").await;
+
+    assert!(message.contains("can't contact 169.254.169.254"), "{message}");
+    http.assert_nothing_sent();
 }
