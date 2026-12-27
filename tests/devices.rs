@@ -218,3 +218,69 @@ async fn a_device_keeps_its_last_screen_when_a_plugin_fails(app: Application) {
     home.assert_inertia().equals("screen.next_url", Value::Null);
     assert!(home.text().contains("status 503"));
 }
+
+#[laravel::test]
+async fn a_check_in_records_the_device_readings(app: Application) {
+    let setup = set_up(&app, MAC).await;
+
+    // Each case is the headers sent, then the battery percentage, charging state and signal expected...
+    for (headers, percent, charging, signal) in [
+        (
+            &[("Battery-Voltage", "3.75"), ("RSSI", "-54")][..],
+            json!(23),
+            Value::Null,
+            json!(-54),
+        ),
+        // Between two points on the curve...
+        (&[("Battery-Voltage", "4.06")], json!(81), Value::Null, Value::Null),
+        (&[("Battery-Voltage", "2.90")], json!(0), Value::Null, Value::Null),
+        (&[("Battery-Voltage", "4.30")], json!(100), Value::Null, Value::Null),
+        // A device that measures its own charge knows better...
+        (
+            &[
+                ("Battery-Voltage", "3.75"),
+                ("Percent-Charged", "64"),
+                ("Battery-Charging", "1"),
+            ],
+            json!(64),
+            json!(true),
+            Value::Null,
+        ),
+        // ...unless the measurement failed.
+        (
+            &[
+                ("Battery-Voltage", "3.75"),
+                ("Percent-Charged", "-1"),
+                ("Battery-Charging", "0"),
+            ],
+            json!(23),
+            json!(false),
+            Value::Null,
+        ),
+        (
+            &[("Battery-Voltage", "0.00"), ("RSSI", "0")],
+            Value::Null,
+            Value::Null,
+            Value::Null,
+        ),
+        (&[], Value::Null, Value::Null, Value::Null),
+    ] {
+        let mut request = app
+            .get("/api/display")
+            .header("ID", MAC)
+            .header("Access-Token", setup["api_key"].as_str().unwrap())
+            .header("FW-Version", "1.8.22");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        request.await.assert_ok();
+
+        app.get("/")
+            .await
+            .assert_inertia()
+            .equals("devices.0.battery_percent", percent)
+            .equals("devices.0.is_charging", charging)
+            .equals("devices.0.wifi_signal", signal)
+            .equals("devices.0.firmware_version", "1.8.22");
+    }
+}

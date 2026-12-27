@@ -15,6 +15,11 @@ interface Device {
     height: number | null;
     seconds_since_seen: number | null;
     last_screen_url: string | null;
+    battery_voltage: number | null;
+    battery_percent: number | null;
+    is_charging: boolean | null;
+    wifi_signal: number | null;
+    firmware_version: string | null;
 }
 
 interface Props {
@@ -84,12 +89,35 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
 
             <p className="text-sm">{describeStatus(device, refreshRate)}</p>
 
+            <Readings device={device} />
+
             {!fitsPanel && (
                 <p className="text-sm text-red-700 dark:text-red-400">
                     This screen is {screen.width} × {screen.height}, so it won&apos;t match this device&apos;s panel.
                 </p>
             )}
         </section>
+    );
+}
+
+function Readings({ device }: { device: Device }) {
+    const readings = [
+        { label: 'Battery', value: describeBattery(device) },
+        { label: 'Wi-Fi', value: device.wifi_signal && describeSignal(device.wifi_signal) },
+        { label: 'Firmware', value: device.firmware_version },
+    ].filter(({ value }) => value);
+
+    if (readings.length === 0) return null;
+
+    return (
+        <dl className="flex flex-wrap gap-x-10 gap-y-4 text-sm">
+            {readings.map(({ label, value }) => (
+                <div key={label} className="flex flex-col gap-1">
+                    <dt className="text-stone-600 dark:text-stone-400">{label}</dt>
+                    <dd>{value}</dd>
+                </div>
+            ))}
+        </dl>
     );
 }
 
@@ -151,6 +179,21 @@ function describeStatus(device: Device, refreshRate: number): string {
     }
 
     return `Checked in ${seen} ago.`;
+}
+
+function describeBattery(device: Device): string | null {
+    if (device.battery_percent === null) return null;
+
+    const voltage = device.battery_voltage === null ? '' : ` (${device.battery_voltage.toFixed(2)} V)`;
+    const charging = device.is_charging ? ', charging' : '';
+
+    return `About ${device.battery_percent}%${voltage}${charging}`;
+}
+
+function describeSignal(signal: number): string {
+    const strength = signal >= -60 ? 'Strong' : signal >= -70 ? 'Good' : signal >= -80 ? 'Fair' : 'Weak';
+
+    return `${strength} (${signal} dBm)`;
 }
 
 function formatDuration(seconds: number): string {

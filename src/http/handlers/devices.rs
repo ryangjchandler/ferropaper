@@ -21,6 +21,11 @@ struct DeviceSummary {
     height: Option<i32>,
     seconds_since_seen: Option<i64>,
     last_screen_url: Option<String>,
+    battery_voltage: Option<f64>,
+    battery_percent: Option<i32>,
+    is_charging: Option<bool>,
+    wifi_signal: Option<i32>,
+    firmware_version: Option<String>,
 }
 
 impl From<Device> for DeviceSummary {
@@ -35,6 +40,11 @@ impl From<Device> for DeviceSummary {
             width: device.width,
             height: device.height,
             seconds_since_seen: device.last_seen_at.map(seconds_since),
+            battery_voltage: device.battery_voltage,
+            battery_percent: device.battery_percent,
+            is_charging: device.is_charging,
+            wifi_signal: device.wifi_signal,
+            firmware_version: device.firmware_version,
         }
     }
 }

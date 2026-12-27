@@ -3,6 +3,8 @@ use laravel::model::{create, model, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
+use crate::battery;
+
 #[model]
 pub struct Device {
     pub id: u64,
@@ -18,6 +20,13 @@ pub struct Device {
     #[serde(skip)]
     pub last_image: Option<Vec<u8>>,
     pub last_seen_at: Option<Timestamp>,
+    pub battery_voltage: Option<f64>,
+    pub battery_percent: Option<i32>,
+    /// Unknown for devices that can't tell, such as the TRMNL OG.
+    pub is_charging: Option<bool>,
+    /// In dBm, where closer to zero is stronger.
+    pub wifi_signal: Option<i32>,
+    pub firmware_version: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -55,7 +64,7 @@ impl Device {
         Ok(device)
     }
 
-    /// Record the panel the device reported and the image it's about to be sent.
+    /// Record what the device reported about itself and the image it's about to be sent.
     pub async fn check_in(&mut self, request: &Request, image: Vec<u8>) -> laravel::Result<()> {
         // A device skips downloading a filename it already has, so only a new image gets a new name. The firmware
         // keeps 31 characters, which must end in a ten-digit timestamp...
@@ -64,16 +73,38 @@ impl Device {
             _ => format!("screen-{}-{}", self.friendly_id, laravel::now().timestamp().as_second()),
         };
 
+        // The firmware sends zero or less for a reading it couldn't take, and zero for an unknown signal...
+        let battery_voltage = number(request, "battery-voltage").filter(|voltage| *voltage > 0.0);
+        let battery_percent = number(request, "percent-charged")
+            .filter(|percent| (0.0..=100.0).contains(percent))
+            .map(|percent| percent.round() as i32)
+            .or_else(|| battery_voltage.map(battery::estimate_percent));
+
         update!(self {
             model: request.header("model").map(str::to_owned),
             width: request.header("width").and_then(|width| width.parse::<i32>().ok()),
             height: request.header("height").and_then(|height| height.parse::<i32>().ok()),
+            battery_voltage: battery_voltage,
+            battery_percent: battery_percent,
+            is_charging: request.header("battery-charging").map(|charging| charging == "1"),
+            wifi_signal: number(request, "rssi")
+                .filter(|signal| *signal < 0.0)
+                .map(|signal| signal as i32),
+            firmware_version: request.header("fw-version").map(str::to_owned),
             last_screen: screen,
             last_image: image,
             last_seen_at: laravel::now(),
         })
         .await
     }
+}
+
+fn number(request: &Request, header: &str) -> Option<f64> {
+    request
+        .header(header)?
+        .parse()
+        .ok()
+        .filter(|number: &f64| number.is_finite())
 }
 
 fn mac_address(request: &Request) -> Option<String> {
