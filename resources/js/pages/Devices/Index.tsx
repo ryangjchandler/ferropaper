@@ -28,6 +28,11 @@ interface Props {
     server_url: string;
 }
 
+const modelNames: Record<string, string> = {
+    og: 'TRMNL OG',
+    x: 'TRMNL X',
+};
+
 export default function Index({ devices, screen, refresh_rate, server_url }: Props) {
     usePoll(3_000);
 
@@ -61,11 +66,11 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
     return (
         <section aria-labelledby={device.friendly_id} className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <div className="flex flex-wrap items-baseline gap-x-3">
+                <div className="flex flex-col gap-x-4 sm:flex-row sm:items-baseline">
                     <h2 id={device.friendly_id} className="text-lg font-medium">
                         {device.friendly_id}
                     </h2>
-                    <p className="text-sm text-stone-600 dark:text-stone-400">{describeHardware(device)}</p>
+                    <Hardware device={device} />
                 </div>
                 <div className="flex items-center gap-5 text-sm">
                     <Battery device={device} />
@@ -92,6 +97,29 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
                 </p>
             )}
         </section>
+    );
+}
+
+function Hardware({ device }: { device: Device }) {
+    const details = [
+        { key: 'model', value: device.model && (modelNames[device.model] ?? device.model) },
+        { key: 'resolution', value: device.width && device.height && `${device.width} × ${device.height}` },
+        { key: 'firmware', value: device.firmware_version && `Firmware ${device.firmware_version}` },
+    ].filter(({ value }) => value);
+
+    if (details.length === 0) return null;
+
+    return (
+        <ul className="flex text-sm text-stone-600 dark:text-stone-400">
+            {details.map(({ key, value }) => (
+                <li
+                    key={key}
+                    className={`not-first:before:mx-2 not-first:before:content-['·'] ${key === 'firmware' ? 'max-sm:hidden' : ''}`}
+                >
+                    {value}
+                </li>
+            ))}
+        </ul>
     );
 }
 
@@ -202,16 +230,6 @@ function describeStatus(device: Device, refreshRate: number): string {
     }
 
     return `Checked in ${seen} ago.`;
-}
-
-function describeHardware(device: Device): string {
-    return [
-        device.model,
-        device.width && device.height && `${device.width} × ${device.height}`,
-        device.firmware_version && `firmware ${device.firmware_version}`,
-    ]
-        .filter(Boolean)
-        .join(', ');
 }
 
 function formatDuration(seconds: number): string {
