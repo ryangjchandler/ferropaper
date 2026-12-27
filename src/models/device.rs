@@ -1,9 +1,10 @@
 use laravel::http::Request;
 use laravel::model::{create, model, update};
 use laravel::prelude::*;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil::Time};
 
 use crate::battery;
+use crate::quiet_hours::QuietHours;
 
 #[model]
 pub struct Device {
@@ -27,6 +28,10 @@ pub struct Device {
     /// In dBm, where closer to zero is stronger.
     pub wifi_signal: Option<i32>,
     pub firmware_version: Option<String>,
+    pub quiet_from: Option<Time>,
+    pub quiet_until: Option<Time>,
+    /// When it wakes, if it was told to sleep through quiet hours when it last checked in.
+    pub asleep_until: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -64,8 +69,20 @@ impl Device {
         Ok(device)
     }
 
-    /// Record what the device reported about itself and the image it's about to be sent.
-    pub async fn check_in(&mut self, request: &Request, image: Vec<u8>) -> laravel::Result<()> {
+    pub fn quiet_hours(&self) -> Option<QuietHours> {
+        Some(QuietHours {
+            from: self.quiet_from?,
+            until: self.quiet_until?,
+        })
+    }
+
+    /// Record what the device reported about itself, the image it's about to be sent and how long it will sleep.
+    pub async fn check_in(
+        &mut self,
+        request: &Request,
+        image: Vec<u8>,
+        asleep_until: Option<Timestamp>,
+    ) -> laravel::Result<()> {
         // A device skips downloading a filename it already has, so only a new image gets a new name. The firmware
         // keeps 31 characters, which must end in a ten-digit timestamp...
         let screen = match &self.last_screen {
@@ -94,6 +111,7 @@ impl Device {
             last_screen: screen,
             last_image: image,
             last_seen_at: laravel::now(),
+            asleep_until: asleep_until,
         })
         .await
     }

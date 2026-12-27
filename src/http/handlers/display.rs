@@ -7,6 +7,8 @@ use crate::http::handlers::screens;
 use crate::models::Device;
 use crate::plugins;
 
+pub const REFRESH_RATE_SECONDS: i64 = 300;
+
 pub async fn show(display: Section<Display>, request: Request) -> laravel::Result<Json<Value>> {
     let mut device = Device::authenticate(&request).await?;
 
@@ -19,7 +21,17 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         }
     };
 
-    device.check_in(&request, image).await?;
+    let now = laravel::now().timestamp();
+    let asleep_until = match device.quiet_hours() {
+        Some(quiet_hours) => quiet_hours.end_after(now, &display.timezone)?,
+        None => None,
+    }
+    .map(|end| end.timestamp());
+
+    // A device's clock drifts, so it can wake just before quiet hours end. Don't send it back for a few seconds...
+    let refresh_rate = asleep_until.map_or(REFRESH_RATE_SECONDS, |end| (end.as_second() - now.as_second()).max(60));
+
+    device.check_in(&request, image, asleep_until).await?;
 
     let filename = device.last_screen.as_deref().unwrap_or_default();
 
@@ -27,7 +39,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         "status": 0,
         "image_url": route!(screens::show, filename)?,
         "filename": filename,
-        "refresh_rate": display.refresh_rate(laravel::now().timestamp())?,
+        "refresh_rate": refresh_rate,
         "reset_firmware": false,
         "update_firmware": false,
         "firmware_url": null,

@@ -1,5 +1,6 @@
 use app::models::Device;
 use laravel::http::client;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
@@ -218,16 +219,27 @@ async fn a_device_keeps_its_last_screen_when_a_plugin_fails(app: Application) {
     assert!(home.text().contains("status 503"));
 }
 
-fn quiet_overnight() -> Application {
+fn in_london() -> Application {
     app::testing::configure()
         .with_env("DISPLAY_TIMEZONE", "Europe/London")
-        .with_env("DISPLAY_QUIET_HOURS", "23:00-07:00")
         .create()
 }
 
-#[laravel::test(app = quiet_overnight)]
-async fn devices_sleep_through_quiet_hours(app: Application) {
+async fn set_quiet_hours(app: &Application, setup: &Value, from: &str, until: &str) -> TestResponse {
+    let friendly_id = setup["friendly_id"].as_str().unwrap();
+
+    app.put(format!("/devices/{friendly_id}/quiet-hours"))
+        .from("/")
+        .form([("quiet_from", from), ("quiet_until", until)])
+        .await
+}
+
+#[laravel::test(app = in_london)]
+async fn a_device_sleeps_through_its_quiet_hours(app: Application) {
     let setup = set_up(&app, MAC).await;
+    set_quiet_hours(&app, &setup, "23:00", "07:00")
+        .await
+        .assert_redirect_back_without_errors();
 
     // London is an hour ahead of UTC in July...
     for (time, refresh_rate) in [
@@ -244,42 +256,81 @@ async fn devices_sleep_through_quiet_hours(app: Application) {
         assert_eq!(check_in(&app, &setup).await["refresh_rate"], refresh_rate, "at {time}");
     }
 
-    app.travel_to("2026-07-01T22:00:00Z".parse::<Timestamp>().unwrap());
-    check_in(&app, &setup).await;
-
-    app.travel(7.hours());
-    app.get("/")
-        .await
-        .assert_inertia()
-        .equals("devices.0.asleep_until", "07:00")
-        .equals("devices.0.refresh_rate", 8 * 3600);
-
-    app.travel(1.hours());
-    app.get("/")
-        .await
-        .assert_inertia()
-        .equals("devices.0.asleep_until", Value::Null);
-}
-
-fn quiet_at_lunch() -> Application {
-    app::testing::configure()
-        .with_env("DISPLAY_QUIET_HOURS", "12:00-13:30")
-        .create()
-}
-
-#[laravel::test(app = quiet_at_lunch)]
-async fn quiet_hours_can_start_and_end_on_the_same_day(app: Application) {
-    let setup = set_up(&app, MAC).await;
+    // These don't cross midnight...
+    set_quiet_hours(&app, &setup, "12:00", "13:30").await;
 
     for (time, refresh_rate) in [
-        ("2026-07-01T11:59:00Z", 300),
-        ("2026-07-01T12:00:00Z", 5400),
-        ("2026-07-01T13:30:00Z", 300),
-        ("2026-07-01T23:00:00Z", 300),
+        ("2026-07-01T10:59:00Z", 300),
+        ("2026-07-01T11:00:00Z", 5400),
+        ("2026-07-01T12:30:00Z", 300),
+        ("2026-07-01T22:00:00Z", 300),
     ] {
         app.travel_to(time.parse::<Timestamp>().unwrap());
         assert_eq!(check_in(&app, &setup).await["refresh_rate"], refresh_rate, "at {time}");
     }
+}
+
+#[laravel::test(app = in_london)]
+async fn the_home_page_shows_when_a_device_sleeps(app: Application) {
+    app.travel_to("2026-07-01T21:58:00Z".parse::<Timestamp>().unwrap());
+
+    let setup = set_up(&app, MAC).await;
+    check_in(&app, &setup).await;
+    set_quiet_hours(&app, &setup, "22:30", "07:00").await;
+
+    // The device doesn't know about its new hours until it checks in...
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.quiet_hours", json!({ "from": "22:30", "until": "07:00" }))
+        .equals("devices.0.asleep_until", Value::Null);
+
+    check_in(&app, &setup).await;
+
+    // ...and stays asleep when they're turned off.
+    let friendly_id = setup["friendly_id"].as_str().unwrap();
+    app.delete(format!("/devices/{friendly_id}/quiet-hours"))
+        .from("/")
+        .await
+        .assert_redirect_back_without_errors();
+
+    app.travel(8.hours());
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.quiet_hours", Value::Null)
+        .equals("devices.0.asleep_until", "07:00")
+        .equals("devices.0.is_overdue", false);
+
+    app.travel(6.minutes());
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.asleep_until", Value::Null)
+        .equals("devices.0.is_overdue", false);
+
+    app.travel(5.minutes());
+    app.get("/").await.assert_inertia().equals("devices.0.is_overdue", true);
+
+    assert_eq!(check_in(&app, &setup).await["refresh_rate"], 300);
+}
+
+#[laravel::test]
+async fn quiet_hours_need_two_different_times(app: Application) {
+    let setup = set_up(&app, MAC).await;
+
+    for (from, until, field) in [
+        ("07:00", "07:00", "quiet_until"),
+        ("", "07:00", "quiet_from"),
+        ("23:00", "25:00", "quiet_until"),
+    ] {
+        set_quiet_hours(&app, &setup, from, until)
+            .await
+            .assert_redirect_back_with_errors(&[field]);
+    }
+
+    app.assert_database_has("devices", json!({ "quiet_from": null, "quiet_until": null }))
+        .await;
 }
 
 #[laravel::test]

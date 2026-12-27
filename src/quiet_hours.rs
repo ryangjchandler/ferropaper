@@ -1,12 +1,10 @@
-use std::str::FromStr;
-
 use laravel::time::{Timestamp, ToSpan, ZonedDateTime, civil::Time};
 
-/// A daily stretch when devices sleep, written as `23:00-07:00`. It can cross midnight.
+/// A daily stretch when a device sleeps. It can cross midnight.
 #[derive(Debug, Clone, Copy)]
 pub struct QuietHours {
-    start: Time,
-    end: Time,
+    pub from: Time,
+    pub until: Time,
 }
 
 impl QuietHours {
@@ -14,37 +12,22 @@ impl QuietHours {
     pub fn end_after(&self, time: Timestamp, timezone: &str) -> laravel::Result<Option<ZonedDateTime>> {
         let local = time.in_tz(timezone)?;
         let now = local.time();
-        let is_quiet = if self.start < self.end {
-            self.start <= now && now < self.end
+        let is_quiet = if self.from < self.until {
+            self.from <= now && now < self.until
         } else {
-            self.start <= now || now < self.end
+            self.from <= now || now < self.until
         };
 
         if !is_quiet {
             return Ok(None);
         }
 
-        let date = if now < self.end {
+        let date = if now < self.until {
             local.date()
         } else {
             local.date().checked_add(1.day())?
         };
 
-        Ok(Some(date.to_datetime(self.end).in_tz(timezone)?))
-    }
-}
-
-impl FromStr for QuietHours {
-    type Err = &'static str;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let time = |time: &str| Time::strptime("%H:%M", time.trim()).ok();
-
-        value
-            .split_once('-')
-            .and_then(|(start, end)| Some((time(start)?, time(end)?)))
-            .filter(|(start, end)| start != end)
-            .map(|(start, end)| Self { start, end })
-            .ok_or("expected two different times, such as `23:00-07:00`")
+        Ok(Some(date.to_datetime(self.until).in_tz(timezone)?))
     }
 }

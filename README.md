@@ -45,7 +45,9 @@ Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone
 
 ### Quiet hours
 
-To save battery overnight, set `DISPLAY_QUIET_HOURS` to a start and end time in that time zone, such as `23:00-07:00`. Each device refreshes once more after quiet hours start, then sleeps with that screen showing until they end. Press the button on the device to refresh it sooner.
+To save battery overnight, open the home page and select **Set quiet hours** under a device. The times are in `DISPLAY_TIMEZONE`, and a change applies the next time the device checks in. The device refreshes once more after quiet hours start, then sleeps with that screen showing until they end. Press the button on the device to refresh it sooner.
+
+There's no login yet, so anyone who can open the home page can change these.
 
 ## Plugins
 

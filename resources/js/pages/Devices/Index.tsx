@@ -1,4 +1,5 @@
-import { Head, usePoll } from '@inertiajs/react';
+import { Form, Head, router, usePoll } from '@inertiajs/react';
+import { useId, useRef, useState } from 'react';
 
 interface Screen {
     plugin: string;
@@ -13,7 +14,8 @@ interface Device {
     width: number | null;
     height: number | null;
     seconds_since_seen: number | null;
-    refresh_rate: number | null;
+    is_overdue: boolean;
+    quiet_hours: { from: string; until: string } | null;
     asleep_until: string | null;
     last_screen_url: string | null;
     battery_voltage: number | null;
@@ -26,7 +28,7 @@ interface Device {
 interface Props {
     devices: Device[];
     screen: Screen;
-    refresh_rate: number;
+    timezone: string;
     server_url: string;
 }
 
@@ -69,7 +71,7 @@ const modelNames: Record<string, string> = {
     zectrix_note4c: 'Zectrix Note 4C',
 };
 
-export default function Index({ devices, screen, refresh_rate, server_url }: Props) {
+export default function Index({ devices, screen, timezone, server_url }: Props) {
     usePoll(3_000);
 
     return (
@@ -83,12 +85,7 @@ export default function Index({ devices, screen, refresh_rate, server_url }: Pro
                     {devices.length === 0 && <NoDevices serverUrl={server_url} />}
 
                     {devices.map((device) => (
-                        <DevicePreview
-                            key={device.friendly_id}
-                            device={device}
-                            screen={screen}
-                            refreshRate={refresh_rate}
-                        />
+                        <DevicePreview key={device.friendly_id} device={device} screen={screen} timezone={timezone} />
                     ))}
                 </main>
             </div>
@@ -96,7 +93,7 @@ export default function Index({ devices, screen, refresh_rate, server_url }: Pro
     );
 }
 
-function DevicePreview({ device, screen, refreshRate }: { device: Device; screen: Screen; refreshRate: number }) {
+function DevicePreview({ device, screen, timezone }: { device: Device; screen: Screen; timezone: string }) {
     const fitsPanel = device.width === null || (device.width === screen.width && device.height === screen.height);
 
     return (
@@ -125,7 +122,7 @@ function DevicePreview({ device, screen, refreshRate }: { device: Device; screen
                 </div>
             )}
 
-            <p className="text-sm">{describeStatus(device, refreshRate)}</p>
+            <Schedule device={device} timezone={timezone} />
 
             {!fitsPanel && (
                 <p className="text-sm text-red-700 dark:text-red-400">
@@ -241,6 +238,149 @@ function LastScreen({ url, screen }: { url: string | null; screen: Screen }) {
     );
 }
 
+function Schedule({ device, timezone }: { device: Device; timezone: string }) {
+    const [isEditing, setIsEditing] = useState(false);
+    const toggle = useRef<HTMLButtonElement>(null);
+    const url = `/devices/${device.friendly_id}/quiet-hours`;
+    const formId = `${device.friendly_id}-quiet-hours`;
+    const quietHours = device.quiet_hours;
+
+    function close() {
+        setIsEditing(false);
+        toggle.current?.focus();
+    }
+
+    function turnOff() {
+        router.delete(url, { preserveScroll: true, onSuccess: close });
+    }
+
+    return (
+        <div className="flex flex-col gap-4 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <p>{describeStatus(device)}</p>
+                <p className="flex items-baseline gap-3">
+                    {quietHours && (
+                        <span className="text-stone-600 dark:text-stone-400">
+                            Quiet from {quietHours.from} to {quietHours.until}
+                        </span>
+                    )}
+                    <button
+                        ref={toggle}
+                        type="button"
+                        aria-expanded={isEditing}
+                        aria-controls={formId}
+                        onClick={() => setIsEditing(!isEditing)}
+                        className="cursor-pointer underline underline-offset-4"
+                    >
+                        {quietHours ? 'Change' : 'Set quiet hours'}
+                    </button>
+                </p>
+            </div>
+
+            {isEditing && (
+                <Form
+                    id={formId}
+                    action={url}
+                    method="put"
+                    options={{ preserveScroll: true }}
+                    onSuccess={close}
+                    aria-label={`Quiet hours for ${device.friendly_id}`}
+                    className="flex flex-col gap-4 rounded-xl bg-white p-5 shadow-sm ring-1 ring-stone-900/10 dark:bg-stone-900 dark:ring-white/10"
+                >
+                    {({ errors }) => (
+                        <>
+                            <p className="max-w-prose text-stone-600 dark:text-stone-400">
+                                The device sleeps and keeps its last screen between these times, to save battery.
+                                Changes apply the next time it checks in.
+                            </p>
+                            <div className="flex flex-wrap gap-4">
+                                <TimeField
+                                    name="quiet_from"
+                                    label="From"
+                                    defaultValue={quietHours?.from ?? '23:00'}
+                                    error={errors.quiet_from}
+                                    autoFocus
+                                />
+                                <TimeField
+                                    name="quiet_until"
+                                    label="Until"
+                                    defaultValue={quietHours?.until ?? '07:00'}
+                                    error={errors.quiet_until}
+                                />
+                            </div>
+                            <p className="text-stone-600 dark:text-stone-400">Times are in {timezone}.</p>
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                                <button
+                                    type="submit"
+                                    className="cursor-pointer rounded-lg bg-stone-900 px-4 py-2 font-medium text-white hover:bg-stone-700 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white"
+                                >
+                                    Save
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={close}
+                                    className="cursor-pointer underline underline-offset-4"
+                                >
+                                    Cancel
+                                </button>
+                                {quietHours && (
+                                    <button
+                                        type="button"
+                                        onClick={turnOff}
+                                        className="cursor-pointer underline underline-offset-4 sm:ml-auto"
+                                    >
+                                        Turn off quiet hours
+                                    </button>
+                                )}
+                            </div>
+                        </>
+                    )}
+                </Form>
+            )}
+        </div>
+    );
+}
+
+function TimeField({
+    name,
+    label,
+    defaultValue,
+    error,
+    autoFocus,
+}: {
+    name: string;
+    label: string;
+    defaultValue: string;
+    error?: string;
+    autoFocus?: boolean;
+}) {
+    const id = useId();
+
+    return (
+        <div className="flex flex-col gap-1.5">
+            <label htmlFor={id} className="font-medium">
+                {label}
+            </label>
+            <input
+                id={id}
+                name={name}
+                type="time"
+                required
+                defaultValue={defaultValue}
+                autoFocus={autoFocus}
+                aria-invalid={error !== undefined}
+                aria-describedby={error && `${id}-error`}
+                className="self-start rounded-lg bg-white px-3 py-2 text-base ring-1 ring-stone-900/20 dark:bg-stone-950 dark:ring-white/20 dark:scheme-dark"
+            />
+            {error && (
+                <p id={`${id}-error`} className="text-red-700 dark:text-red-400">
+                    {error}
+                </p>
+            )}
+        </div>
+    );
+}
+
 function NoDevices({ serverUrl }: { serverUrl: string }) {
     return (
         <section className="flex flex-col gap-2">
@@ -254,7 +394,7 @@ function NoDevices({ serverUrl }: { serverUrl: string }) {
     );
 }
 
-function describeStatus(device: Device, refreshRate: number): string {
+function describeStatus(device: Device): string {
     if (device.seconds_since_seen === null) {
         return 'Registered, but it hasn’t asked for a screen yet.';
     }
@@ -265,7 +405,7 @@ function describeStatus(device: Device, refreshRate: number): string {
         return `Asleep until ${device.asleep_until}. Checked in ${seen} ago.`;
     }
 
-    if (device.seconds_since_seen > (device.refresh_rate ?? refreshRate) + refreshRate) {
+    if (device.is_overdue) {
         return `Last checked in ${seen} ago, so it may be offline.`;
     }
 

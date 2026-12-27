@@ -5,7 +5,8 @@ use laravel::url;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::config::display::{Display, REFRESH_RATE_SECONDS};
+use crate::config::display::Display;
+use crate::http::handlers::display::REFRESH_RATE_SECONDS;
 use crate::models::Device;
 use crate::{plugins, screen};
 
@@ -17,8 +18,9 @@ struct DeviceSummary {
     width: Option<i32>,
     height: Option<i32>,
     seconds_since_seen: Option<i64>,
-    /// How long it was told to sleep when it last checked in.
-    refresh_rate: Option<i64>,
+    /// Whether it should have checked in again by now.
+    is_overdue: bool,
+    quiet_hours: Option<QuietHoursSummary>,
     /// The local time it wakes, while it sleeps through quiet hours.
     asleep_until: Option<String>,
     last_screen_url: Option<String>,
@@ -29,14 +31,29 @@ struct DeviceSummary {
     firmware_version: Option<String>,
 }
 
+#[derive(Serialize)]
+struct QuietHoursSummary {
+    from: String,
+    until: String,
+}
+
 impl DeviceSummary {
-    fn new(device: Device, display: &Display) -> laravel::Result<Self> {
-        let last_seen_at = device.last_seen_at;
-        let wakes_at = last_seen_at
-            .map(|time| display.quiet_until(time))
-            .transpose()?
-            .flatten()
-            .filter(|end| end.timestamp() > laravel::now().timestamp());
+    fn new(device: Device, timezone: &str) -> laravel::Result<Self> {
+        let now = laravel::now().timestamp();
+        let due_at = device
+            .asleep_until
+            .map(|time| time.as_second())
+            .or_else(|| device.last_seen_at.map(|time| time.as_second() + REFRESH_RATE_SECONDS));
+        let asleep_until = device
+            .asleep_until
+            .filter(|time| *time > now)
+            .map(|time| time.in_tz(timezone))
+            .transpose()?;
+
+        let quiet_hours = device.quiet_hours().map(|hours| QuietHoursSummary {
+            from: hours.from.strftime("%H:%M").to_string(),
+            until: hours.until.strftime("%H:%M").to_string(),
+        });
 
         Ok(Self {
             last_screen_url: device
@@ -47,9 +64,10 @@ impl DeviceSummary {
             model: device.model,
             width: device.width,
             height: device.height,
-            seconds_since_seen: last_seen_at.map(seconds_since),
-            refresh_rate: last_seen_at.map(|time| display.refresh_rate(time)).transpose()?,
-            asleep_until: wakes_at.map(|end| end.strftime("%H:%M").to_string()),
+            seconds_since_seen: device.last_seen_at.map(seconds_since),
+            is_overdue: due_at.is_some_and(|due_at| now.as_second() > due_at + REFRESH_RATE_SECONDS),
+            quiet_hours,
+            asleep_until: asleep_until.map(|time| time.strftime("%H:%M").to_string()),
             battery_voltage: device.battery_voltage,
             battery_percent: device.battery_percent,
             is_charging: device.is_charging,
@@ -65,7 +83,7 @@ pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
         .get()
         .await?
         .into_iter()
-        .map(|device| DeviceSummary::new(device, &display))
+        .map(|device| DeviceSummary::new(device, &display.timezone))
         .collect::<laravel::Result<_>>()?;
 
     let plugin = &display.plugin;
@@ -81,7 +99,7 @@ pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
                 "width": screen::WIDTH,
                 "height": screen::HEIGHT,
             }),
-            refresh_rate => REFRESH_RATE_SECONDS,
+            timezone => display.timezone.clone(),
             server_url => url::to("/"),
         },
     ))
