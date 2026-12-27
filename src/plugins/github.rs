@@ -289,9 +289,12 @@ fn unexpected(response: &StreamedResponse) -> String {
 /// Refuse characters that make code read differently from how it runs.
 fn check_characters(code: &str) -> Result<(), String> {
     let hidden = |c: &char| {
-        matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-            || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+            || (c.is_control() && !matches!(c, '\n' | '\t'))
     };
+
+    // JavaScript ends a line at a carriage return, so one by itself can hide code after a comment...
+    let code = code.replace("\r\n", "\n");
 
     match code.chars().position(|c| hidden(&c)) {
         Some(index) => {

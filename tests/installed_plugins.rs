@@ -77,7 +77,7 @@ async fn put(app: &Application, setup: &Value, path: &str, field: &str, value: &
 
 #[laravel::test]
 async fn a_reviewed_release_can_be_installed_and_shown(app: Application) {
-    let http = github("v1", TRAINS);
+    let http = github("v1", &TRAINS.replace('\n', "\r\n"));
     let setup = set_up(&app).await;
 
     let reviewed = review(&app, "https://github.com/Someone/Trains").await;
@@ -323,6 +323,8 @@ async fn problems_with_a_release_are_explained(app: Application) {
     for (code, expected) in [
         ("export const render = (", "plugin.tsx:1"),
         ("// \u{202e}\nexport const render = () => null;", "Line 1 has a hidden"),
+        ("\r\n// \rexport const render = () => null;", "Line 2 has a hidden"),
+        ("// \u{2028}export const render = () => null;", "Line 1 has a hidden"),
         ("export const permissions = { hosts: [host] };", "out in full"),
         (&"/".repeat(256 * 1024 + 1), "more than 256 KB"),
     ] {
