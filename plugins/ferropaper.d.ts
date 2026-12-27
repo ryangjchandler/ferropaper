@@ -1,0 +1,144 @@
+// Everything Ferropaper gives a plugin. Your editor reads this file, and Ferropaper itself doesn't.
+
+/** The screen being drawn, passed last to `data` and `render`. */
+interface Screen {
+    /** In pixels. */
+    width: number;
+    /** In pixels. */
+    height: number;
+    /** An IANA time zone, such as `Europe/London`. */
+    timezone: string;
+}
+
+/** What `render` receives from a plugin's `data` function: `DataOf<typeof data>`. */
+type DataOf<T extends (screen: Screen) => unknown> = Awaited<ReturnType<T>>;
+
+/** Pixels, or a share of the space available. */
+type Length = number | `${number}%`;
+type Color = 'black' | 'white';
+type Nothing = boolean | null | undefined;
+
+/** Anything a component can return or hold. */
+type Node = JSX.Element | string | number | Nothing | readonly Node[];
+type LayoutChildren = JSX.Element | Nothing | readonly LayoutChildren[];
+type TextChildren = string | number | Nothing | readonly TextChildren[];
+
+interface BoxProps {
+    width?: Length;
+    height?: Length;
+    /** This component's share of the space left over, compared with others that grow. */
+    grow?: number;
+    padding?: number;
+    /** Space between children. */
+    gap?: number;
+    /** Where children sit across the row or column. Defaults to `stretch`. */
+    align?: 'start' | 'center' | 'end' | 'stretch';
+    /** Where children sit along the row or column. Defaults to `start`. */
+    justify?: 'start' | 'center' | 'end' | 'between';
+    background?: Color;
+    /** The width of a black border. */
+    border?: number;
+    children?: LayoutChildren;
+}
+
+interface TextProps {
+    width?: Length;
+    /** This component's share of the space left over, compared with others that grow. */
+    grow?: number;
+    /** Defaults to `sans`. The `pixel` font is sharpest at multiples of 8. */
+    font?: 'sans' | 'serif' | 'pixel';
+    /** In pixels. Defaults to 16. */
+    size?: number;
+    /** A multiple of `size`. Defaults to 1.25. */
+    lineHeight?: number;
+    align?: 'start' | 'center' | 'end';
+    color?: Color;
+    children?: TextChildren;
+}
+
+/** Lays its children out from left to right. */
+declare function Row(props: BoxProps): JSX.Element;
+/** Lays its children out from top to bottom. */
+declare function Column(props: BoxProps): JSX.Element;
+/** Text that wraps to fit its container. */
+declare function Text(props: TextProps): JSX.Element;
+
+/**
+ * Format a date or time in the screen's time zone.
+ *
+ * @param value `now`, a date such as `2026-12-26`, or a timestamp such as `2026-12-26T09:30:00Z`
+ * @param pattern strftime codes, such as `%H:%M`
+ */
+declare function date(value: string, pattern: string): string;
+
+interface FetchResponse {
+    status: number;
+    /** Whether the status is between 200 and 299. */
+    ok: boolean;
+    text(): Promise<string>;
+    // eslint-disable-next-line typescript/no-explicit-any
+    json(): Promise<any>;
+}
+
+/** Send a GET request. */
+declare function fetch(url: string, options?: { headers?: Record<string, string> }): Promise<FetchResponse>;
+
+// JSX compiles to calls to these.
+declare function h(type: unknown, props: unknown, ...children: Node[]): JSX.Element;
+declare function Fragment(props: { children?: Node }): Node;
+
+declare namespace JSX {
+    interface Element {
+        type: string;
+        props: Record<string, unknown>;
+        children: (Element | string)[];
+    }
+
+    // eslint-disable-next-line typescript/no-explicit-any
+    type ElementType = keyof IntrinsicElements | ((props: any) => Node);
+
+    interface ElementChildrenAttribute {
+        children: unknown;
+    }
+
+    interface IntrinsicAttributes {
+        key?: string | number;
+    }
+
+    type Attribute = string | number | false | null;
+
+    // SVG's own names, so `stroke-width` rather than `strokeWidth`. TypeScript allows any name with a hyphen.
+    type SvgAttributes = {
+        [
+            name in
+                | ('id' | 'class' | 'style' | 'transform' | 'href' | 'viewBox' | 'preserveAspectRatio')
+                | ('x' | 'y' | 'width' | 'height' | 'cx' | 'cy' | 'r' | 'rx' | 'ry' | 'x1' | 'y1' | 'x2' | 'y2')
+                | ('d' | 'points' | 'pathLength' | 'fill' | 'stroke' | 'opacity' | 'color' | 'mask')
+                | ('display' | 'visibility' | 'overflow')
+                | ('dx' | 'dy' | 'rotate' | 'textLength' | 'lengthAdjust' | 'startOffset')
+                | ('fx' | 'fy' | 'fr' | 'offset' | 'gradientUnits' | 'gradientTransform' | 'spreadMethod')
+                | ('patternUnits' | 'patternContentUnits' | 'patternTransform')
+                | ('clipPathUnits' | 'maskUnits' | 'maskContentUnits')
+                | ('markerWidth' | 'markerHeight' | 'markerUnits' | 'refX' | 'refY' | 'orient')
+        ]?: Attribute;
+    };
+
+    interface SvgProps extends SvgAttributes, IntrinsicAttributes {
+        children?: Node;
+    }
+
+    type SvgElements = {
+        [
+            name in
+                | ('g' | 'defs' | 'use' | 'symbol' | 'switch' | 'style' | 'title' | 'desc' | 'image')
+                | ('path' | 'rect' | 'circle' | 'ellipse' | 'line' | 'polyline' | 'polygon')
+                | ('text' | 'tspan' | 'textPath')
+                | ('linearGradient' | 'radialGradient' | 'stop' | 'pattern' | 'clipPath' | 'mask' | 'marker')
+        ]: SvgProps;
+    };
+
+    interface IntrinsicElements extends SvgElements {
+        /** A drawing. Layout needs its size in pixels. */
+        svg: SvgProps & { width: number | `${number}`; height: number | `${number}` };
+    }
+}

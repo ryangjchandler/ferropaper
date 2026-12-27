@@ -35,7 +35,7 @@ const dither = [
     [15, 7, 13, 5],
 ];
 
-export function render(_, { width, height }) {
+export function render(_: null, { width, height }: Screen) {
     return (
         <g font-family="Inter" font-weight="500" font-size="12">
             {/* The outermost pixels, to show whether the bezel hides any. */}
@@ -125,12 +125,20 @@ function Samples() {
     });
 }
 
-function cell(position, size) {
+function cell(position: number, size: number) {
     return Math.floor(position / size);
 }
 
+interface PixelsProps {
+    x: number;
+    y: number;
+    width?: number;
+    height?: number;
+    isBlack: (x: number, y: number) => boolean;
+}
+
 // Fills the pixels of a rectangle that `isBlack` picks, given their position within it.
-function Pixels({ x: left, y: top, width = 40, height = 40, isBlack }) {
+function Pixels({ x: left, y: top, width = 40, height = 40, isBlack }: PixelsProps) {
     let path = '';
 
     for (let y = 0; y < height; y++) {

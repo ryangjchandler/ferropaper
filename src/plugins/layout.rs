@@ -93,6 +93,7 @@ impl Font {
     }
 }
 
+// Plugins see these props through the types in plugins/ferropaper.d.ts, so change both together.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 struct BoxProps {

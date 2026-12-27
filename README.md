@@ -45,23 +45,27 @@ Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone
 
 ## Plugins
 
-Each screen is a plugin: one JSX or TSX file in `plugins/`. Set `DISPLAY_PLUGIN` to a file's name, without its extension, to choose what your devices show. Ferropaper comes with three:
+Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. Set `DISPLAY_PLUGIN` to a file's name, without its extension, to choose what your devices show. Ferropaper comes with three:
 
 - `clock` shows the time and date.
-- `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com). Change the place at the top of `plugins/weather.jsx`.
+- `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com). Change the place at the top of `plugins/weather.tsx`.
 - `test-card` shows how much detail a screen can hold.
 
 A plugin exports a `render` function, and can export a `data` function to fetch what it shows:
 
-```jsx
+```tsx
 export const refresh = 15 * 60;
 
-export async function data() {
+interface Office {
+    temperature: number;
+}
+
+export async function data(): Promise<Office> {
     const response = await fetch('https://api.example.com/office');
     return response.json();
 }
 
-export function render({ temperature }) {
+export function render({ temperature }: Office) {
     return (
         <Column padding={32} gap={16}>
             <Text>Office</Text>
@@ -74,6 +78,8 @@ export function render({ temperature }) {
 ```
 
 `refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. Both functions also receive the screen's `width`, `height` and `timezone`, as the last argument. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
+
+The types in `plugins/ferropaper.d.ts` give your editor completion and catch mistakes such as a misspelled prop. Run `npm install` once, then `npm run types:check` to check every plugin. Ferropaper removes types without checking them, so a plugin with a type error still runs. Plain JavaScript works too, in a file ending in `.jsx`.
 
 This is JSX without React. It has these components, and you can write your own:
 

@@ -5,7 +5,25 @@ const longitude = -0.1257;
 
 export const refresh = 15 * 60;
 
-export async function data({ timezone }) {
+interface Forecast {
+    current: {
+        temperature_2m: number;
+        apparent_temperature: number;
+        weather_code: number;
+        wind_speed_10m: number;
+    };
+    daily: {
+        time: string[];
+        weather_code: number[];
+        temperature_2m_max: number[];
+        temperature_2m_min: number[];
+        precipitation_probability_max: (number | null)[];
+    };
+}
+
+type Weather = DataOf<typeof data>;
+
+export async function data({ timezone }: Screen) {
     const query = [
         `latitude=${latitude}`,
         `longitude=${longitude}`,
@@ -17,7 +35,7 @@ export async function data({ timezone }) {
     const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query.join('&')}`);
     if (!response.ok) throw new Error(`The weather service answered with status ${response.status}`);
 
-    const { current, daily } = await response.json();
+    const { current, daily }: Forecast = await response.json();
 
     return {
         updated: date('now', '%H:%M'),
@@ -35,7 +53,7 @@ export async function data({ timezone }) {
     };
 }
 
-export function render({ updated, temperature, feelsLike, wind, conditions, days }) {
+export function render({ updated, temperature, feelsLike, wind, conditions, days }: Weather) {
     return (
         <Column padding={32} justify="between">
             <Row justify="between" align="center">
@@ -74,7 +92,7 @@ export function render({ updated, temperature, feelsLike, wind, conditions, days
     );
 }
 
-function Day({ name, conditions, high, low, rain }) {
+function Day({ name, conditions, high, low, rain }: Weather['days'][number]) {
     return (
         <Column grow={1} gap={6}>
             <Row justify="between" align="center">
@@ -93,7 +111,7 @@ function Day({ name, conditions, high, low, rain }) {
 }
 
 // Codes are listed at https://open-meteo.com/en/docs. Each row covers every code up to its number.
-const conditionsByCode = [
+const conditionsByCode: [number, string, IconName][] = [
     [0, 'Clear', 'sun'],
     [2, 'Partly cloudy', 'partly'],
     [3, 'Cloudy', 'cloud'],
@@ -106,13 +124,18 @@ const conditionsByCode = [
     [99, 'Thunder', 'thunder'],
 ];
 
-function describe(code) {
-    const [, name, icon] = conditionsByCode.find(([highest]) => code <= highest);
+function describe(code: number) {
+    const conditions = conditionsByCode.find(([highest]) => code <= highest);
+    if (!conditions) throw new Error(`Unknown weather code ${code}`);
+
+    const [, name, icon] = conditions;
 
     return { name, icon };
 }
 
 const cloud = 'M14 32h22a8 8 0 0 0 1-16 12 12 0 0 0-23-2 9 9 0 0 0 0 18z';
+
+type IconName = keyof typeof icons;
 
 const icons = {
     sun: <Sun x={24} y={24} />,
@@ -149,7 +172,7 @@ const icons = {
     ),
 };
 
-function Icon({ name, size }) {
+function Icon({ name, size }: { name: IconName; size: number }) {
     return (
         <svg width={size} height={size} viewBox="0 0 48 48">
             <g fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -159,7 +182,7 @@ function Icon({ name, size }) {
     );
 }
 
-function Sun({ x, y, rays = [0, 45, 90, 135, 180, 225, 270, 315] }) {
+function Sun({ x, y, rays = [0, 45, 90, 135, 180, 225, 270, 315] }: { x: number; y: number; rays?: number[] }) {
     return (
         <g transform={`translate(${x} ${y})`}>
             <circle r="7" />
