@@ -218,6 +218,70 @@ async fn a_device_keeps_its_last_screen_when_a_plugin_fails(app: Application) {
     assert!(home.text().contains("status 503"));
 }
 
+fn quiet_overnight() -> Application {
+    app::testing::configure()
+        .with_env("DISPLAY_TIMEZONE", "Europe/London")
+        .with_env("DISPLAY_QUIET_HOURS", "23:00-07:00")
+        .create()
+}
+
+#[laravel::test(app = quiet_overnight)]
+async fn devices_sleep_through_quiet_hours(app: Application) {
+    let setup = set_up(&app, MAC).await;
+
+    // London is an hour ahead of UTC in July...
+    for (time, refresh_rate) in [
+        ("2026-07-01T21:59:59Z", 300),
+        ("2026-07-01T22:00:00Z", 8 * 3600),
+        ("2026-07-01T23:30:00Z", 6 * 3600 + 1800),
+        ("2026-07-02T05:59:50Z", 60),
+        ("2026-07-02T06:00:00Z", 300),
+        // The clocks go forward this night, then back.
+        ("2026-03-28T23:00:00Z", 7 * 3600),
+        ("2026-10-24T22:00:00Z", 9 * 3600),
+    ] {
+        app.travel_to(time.parse::<Timestamp>().unwrap());
+        assert_eq!(check_in(&app, &setup).await["refresh_rate"], refresh_rate, "at {time}");
+    }
+
+    app.travel_to("2026-07-01T22:00:00Z".parse::<Timestamp>().unwrap());
+    check_in(&app, &setup).await;
+
+    app.travel(7.hours());
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.asleep_until", "07:00")
+        .equals("devices.0.refresh_rate", 8 * 3600);
+
+    app.travel(1.hours());
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.asleep_until", Value::Null);
+}
+
+fn quiet_at_lunch() -> Application {
+    app::testing::configure()
+        .with_env("DISPLAY_QUIET_HOURS", "12:00-13:30")
+        .create()
+}
+
+#[laravel::test(app = quiet_at_lunch)]
+async fn quiet_hours_can_start_and_end_on_the_same_day(app: Application) {
+    let setup = set_up(&app, MAC).await;
+
+    for (time, refresh_rate) in [
+        ("2026-07-01T11:59:00Z", 300),
+        ("2026-07-01T12:00:00Z", 5400),
+        ("2026-07-01T13:30:00Z", 300),
+        ("2026-07-01T23:00:00Z", 300),
+    ] {
+        app.travel_to(time.parse::<Timestamp>().unwrap());
+        assert_eq!(check_in(&app, &setup).await["refresh_rate"], refresh_rate, "at {time}");
+    }
+}
+
 #[laravel::test]
 async fn a_check_in_records_the_device_readings(app: Application) {
     let setup = set_up(&app, MAC).await;

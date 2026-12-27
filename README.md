@@ -43,6 +43,10 @@ In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, a
 
 Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone such as `Europe/London`.
 
+### Quiet hours
+
+To save battery overnight, set `DISPLAY_QUIET_HOURS` to a start and end time in that time zone, such as `23:00-07:00`. Each device refreshes once more after quiet hours start, then sleeps with that screen showing until they end. Press the button on the device to refresh it sooner.
+
 ## Plugins
 
 Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. Set `DISPLAY_PLUGIN` to a file's name, without its extension, to choose what your devices show. Ferropaper comes with three:

@@ -16,6 +16,7 @@ pub fn configure() -> ApplicationBuilder {
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
             ("DISPLAY_PLUGIN", "clock"),
+            ("DISPLAY_QUIET_HOURS", ""),
             ("DISPLAY_TIMEZONE", "UTC"),
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),

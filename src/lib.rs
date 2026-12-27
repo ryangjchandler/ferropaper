@@ -7,6 +7,7 @@ pub mod http;
 pub mod listeners;
 pub mod models;
 pub mod plugins;
+mod quiet_hours;
 pub mod routes;
 mod screen;
 #[path = "../database/seeders/mod.rs"]

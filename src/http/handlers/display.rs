@@ -7,8 +7,6 @@ use crate::http::handlers::screens;
 use crate::models::Device;
 use crate::plugins;
 
-pub const REFRESH_RATE_SECONDS: u32 = 300;
-
 pub async fn show(display: Section<Display>, request: Request) -> laravel::Result<Json<Value>> {
     let mut device = Device::authenticate(&request).await?;
 
@@ -29,7 +27,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         "status": 0,
         "image_url": route!(screens::show, filename)?,
         "filename": filename,
-        "refresh_rate": REFRESH_RATE_SECONDS,
+        "refresh_rate": display.refresh_rate(laravel::now().timestamp())?,
         "reset_firmware": false,
         "update_firmware": false,
         "firmware_url": null,

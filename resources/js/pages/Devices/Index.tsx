@@ -13,6 +13,8 @@ interface Device {
     width: number | null;
     height: number | null;
     seconds_since_seen: number | null;
+    refresh_rate: number | null;
+    asleep_until: string | null;
     last_screen_url: string | null;
     battery_voltage: number | null;
     battery_percent: number | null;
@@ -259,7 +261,11 @@ function describeStatus(device: Device, refreshRate: number): string {
 
     const seen = formatDuration(device.seconds_since_seen);
 
-    if (device.seconds_since_seen > refreshRate * 2) {
+    if (device.asleep_until !== null) {
+        return `Asleep until ${device.asleep_until}. Checked in ${seen} ago.`;
+    }
+
+    if (device.seconds_since_seen > (device.refresh_rate ?? refreshRate) + refreshRate) {
         return `Last checked in ${seen} ago, so it may be offline.`;
     }
 
