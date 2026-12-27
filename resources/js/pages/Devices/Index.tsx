@@ -28,9 +28,43 @@ interface Props {
     server_url: string;
 }
 
+// The models TRMNL's firmware can report...
 const modelNames: Record<string, string> = {
     og: 'TRMNL OG',
+    og_4clr: 'TRMNL OG BWRY',
+    og_gen2: 'TRMNL OG Gen2',
+    og_gen2_4clr: 'TRMNL OG Gen2 BWRY',
     x: 'TRMNL X',
+    trmnl_frame: 'TRMNL Frame',
+    trmnl_steam: 'TRMNL Steam Machine',
+    crowpanel42: 'Elecrow CrowPanel 4.2"',
+    'gen-2': 'ESP32-C5-DevKitC-1',
+    lilygo_t5pro: 'LilyGO T5 E-Paper S3 Pro',
+    m5_paper_color: 'M5Stack PaperColor',
+    m5_paper_mono: 'M5Stack PaperMono',
+    m5_papers3: 'M5Stack PaperS3',
+    photo_painter: 'Waveshare PhotoPainter',
+    reterminal_e1001: 'Seeed reTerminal E1001',
+    reterminal_e1002: 'Seeed reTerminal E1002',
+    reterminal_e1003: 'Seeed reTerminal E1003',
+    reterminal_e1004: 'Seeed reTerminal E1004',
+    seeed_esp32c3: 'Seeed XIAO ESP32-C3',
+    seeed_esp32s3: 'Seeed XIAO ESP32-S3',
+    seeed_sticky: 'Seeed reTerminal Sticky',
+    seeed_sticky_b: 'Seeed reTerminal Sticky',
+    sensoria_c5: 'Sensoria C5',
+    sensoria_s3: 'Sensoria S3',
+    waveshare: 'Waveshare ESP32 Driver',
+    waveshare_397: 'Waveshare 3.97"',
+    xiao_epaper_3clr: 'TRMNL 7.5" DIY Kit, 3-color',
+    xiao_epaper_6clr: 'TRMNL 7.5" DIY Kit, 6-color',
+    xiao_epaper_display: 'TRMNL 7.5" DIY Kit',
+    xiao_epaper_mini: 'TRMNL 4.26" DIY Kit',
+    xiao_epaper_mini_b: 'TRMNL 4.26" DIY Kit',
+    xteink_x3: 'Xteink X3',
+    xteink_x4: 'Xteink X4',
+    zectrix_note4: 'Zectrix Note 4',
+    zectrix_note4c: 'Zectrix Note 4C',
 };
 
 export default function Index({ devices, screen, refresh_rate, server_url }: Props) {
