@@ -6,6 +6,13 @@ interface Screen {
     height: number;
 }
 
+interface Setting {
+    name: string;
+    label: string;
+    value: string | number;
+    options: { value: string; label: string }[] | null;
+}
+
 interface Device {
     friendly_id: string;
     model: string | null;
@@ -15,6 +22,7 @@ interface Device {
     is_overdue: boolean;
     plugin: string;
     plugin_error: string | null;
+    settings: Setting[];
     refresh_rate: number;
     quiet_hours: { from: string; until: string } | null;
     asleep_until: string | null;
@@ -170,7 +178,7 @@ function DevicePreview({
                 </div>
             )}
 
-            <Settings device={device} plugins={plugins} timezone={timezone} />
+            <Controls device={device} plugins={plugins} timezone={timezone} />
 
             {!fitsPanel && (
                 <p className="text-sm text-red-700 dark:text-red-400">
@@ -383,18 +391,30 @@ function LastScreen({ url, screen }: { url: string | null; screen: Screen }) {
     );
 }
 
-function Settings({ device, plugins, timezone }: { device: Device; plugins: string[]; timezone: string }) {
-    const [isEditing, setIsEditing] = useState(false);
-    const toggle = useRef<HTMLButtonElement>(null);
+function Controls({ device, plugins, timezone }: { device: Device; plugins: string[]; timezone: string }) {
+    // Which form is open. The plugin's belongs to one plugin, so it closes when the device shows another...
+    const [editing, setEditing] = useState<string | null>(null);
+    const quietHoursToggle = useRef<HTMLButtonElement>(null);
+    const pluginToggle = useRef<HTMLButtonElement>(null);
     const url = `/devices/${device.friendly_id}/quiet-hours`;
     const formId = `${device.friendly_id}-quiet-hours`;
+    const pluginFormId = `${device.friendly_id}-${device.plugin}-settings`;
     const quietHours = device.quiet_hours;
     // A device can still have a plugin whose file is gone...
     const choices = plugins.includes(device.plugin) ? plugins : [device.plugin, ...plugins];
 
     function close() {
-        setIsEditing(false);
-        toggle.current?.focus();
+        setEditing(null);
+        quietHoursToggle.current?.focus();
+    }
+
+    function closePlugin() {
+        setEditing(null);
+        pluginToggle.current?.focus();
+    }
+
+    function toggle(form: string) {
+        setEditing(editing === form ? null : form);
     }
 
     function turnOff() {
@@ -406,13 +426,27 @@ function Settings({ device, plugins, timezone }: { device: Device; plugins: stri
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2.5">
                 <p>{describeStatus(device)}</p>
                 <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2.5">
-                    <SettingMenu
-                        label="Show"
-                        url={`/devices/${device.friendly_id}/plugin`}
-                        field="plugin"
-                        value={device.plugin}
-                        options={choices.map((name) => ({ label: describePlugin(name), value: name }))}
-                    />
+                    <div className="flex items-baseline gap-3">
+                        <SettingMenu
+                            label="Show"
+                            url={`/devices/${device.friendly_id}/plugin`}
+                            field="plugin"
+                            value={device.plugin}
+                            options={choices.map((name) => ({ label: describePlugin(name), value: name }))}
+                        />
+                        {device.settings.length > 0 && (
+                            <button
+                                ref={pluginToggle}
+                                type="button"
+                                aria-expanded={editing === pluginFormId}
+                                aria-controls={pluginFormId}
+                                onClick={() => toggle(pluginFormId)}
+                                className="cursor-pointer underline underline-offset-4"
+                            >
+                                <span className="sr-only">{describePlugin(device.plugin)} </span>Settings
+                            </button>
+                        )}
+                    </div>
                     <SettingMenu
                         label="Refresh every"
                         url={`/devices/${device.friendly_id}/refresh-rate`}
@@ -427,11 +461,11 @@ function Settings({ device, plugins, timezone }: { device: Device; plugins: stri
                             </span>
                         )}
                         <button
-                            ref={toggle}
+                            ref={quietHoursToggle}
                             type="button"
-                            aria-expanded={isEditing}
+                            aria-expanded={editing === formId}
                             aria-controls={formId}
-                            onClick={() => setIsEditing(!isEditing)}
+                            onClick={() => toggle(formId)}
                             className="cursor-pointer underline underline-offset-4"
                         >
                             {quietHours ? (
@@ -446,7 +480,9 @@ function Settings({ device, plugins, timezone }: { device: Device; plugins: stri
                 </div>
             </div>
 
-            {isEditing && (
+            {editing === pluginFormId && <PluginSettings id={pluginFormId} device={device} onClose={closePlugin} />}
+
+            {editing === formId && (
                 <Form
                     id={formId}
                     action={url}
@@ -505,6 +541,92 @@ function Settings({ device, plugins, timezone }: { device: Device; plugins: stri
                         </>
                     )}
                 </Form>
+            )}
+        </div>
+    );
+}
+
+function PluginSettings({ id, device, onClose }: { id: string; device: Device; onClose: () => void }) {
+    const name = describePlugin(device.plugin);
+
+    return (
+        <Form
+            id={id}
+            action={`/devices/${device.friendly_id}/plugins/${device.plugin}/settings`}
+            method="put"
+            options={{ preserveScroll: true }}
+            onSuccess={onClose}
+            noValidate
+            aria-label={`${name} settings for ${device.friendly_id}`}
+            className="flex flex-col gap-4 rounded-xl bg-white p-5 shadow-sm ring-1 ring-stone-900/10 dark:bg-stone-900 dark:ring-white/10"
+        >
+            {({ errors, processing }) => (
+                <>
+                    <p className="max-w-prose text-stone-600 dark:text-stone-400">
+                        {name} uses these on this device only. Changes apply the next time it checks in.
+                    </p>
+                    <div className="flex flex-wrap gap-4">
+                        {device.settings.map((setting, index) => (
+                            <SettingField
+                                key={setting.name}
+                                setting={setting}
+                                error={errors[`settings.${setting.name}`]}
+                                autoFocus={index === 0}
+                            />
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                        <button
+                            type="submit"
+                            disabled={processing}
+                            className="cursor-pointer rounded-lg bg-stone-900 px-4 py-2 font-medium text-white hover:bg-stone-700 disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white"
+                        >
+                            Save
+                        </button>
+                        <button type="button" onClick={onClose} className="cursor-pointer underline underline-offset-4">
+                            Cancel
+                        </button>
+                    </div>
+                </>
+            )}
+        </Form>
+    );
+}
+
+function SettingField({ setting, error, autoFocus }: { setting: Setting; error?: string; autoFocus: boolean }) {
+    const id = useId();
+    const props = {
+        id,
+        name: `settings[${setting.name}]`,
+        defaultValue: setting.value,
+        autoFocus,
+        'aria-invalid': error !== undefined,
+        'aria-describedby': error && `${id}-error`,
+        className:
+            'w-full rounded-lg bg-white px-3 py-2 text-base ring-1 ring-stone-900/20 dark:bg-stone-950 dark:ring-white/20 dark:scheme-dark',
+    };
+
+    return (
+        <div className="flex w-full flex-col gap-1.5 sm:w-56">
+            <label htmlFor={id} className="font-medium">
+                {setting.label}
+            </label>
+            {setting.options ? (
+                <select {...props}>
+                    {setting.options.map(({ value, label }) => (
+                        <option key={value} value={value}>
+                            {label}
+                        </option>
+                    ))}
+                </select>
+            ) : (
+                // A phone's number keypad can have no minus sign, so ask for text...
+                <input {...props} type="text" autoComplete="off" />
+            )}
+            {error && (
+                <p id={`${id}-error`} className="text-red-700 dark:text-red-400">
+                    {error}
+                </p>
             )}
         </div>
     );

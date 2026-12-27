@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use oxc::allocator::Allocator;
-use oxc::ast::ast::{Declaration, Expression, ObjectPropertyKind, Statement};
+use oxc::ast::ast::{Declaration, Expression, ObjectPropertyKind, Statement, UnaryOperator};
 use oxc::codegen::{Codegen, CodegenOptions};
 use oxc::diagnostics::OxcDiagnostic;
 use oxc::parser::Parser;
@@ -98,16 +98,23 @@ pub fn exported_value(filename: &str, source: &str, name: &str) -> Result<Option
             literal(value).map_err(|offset| {
                 let (line, column) = position(source, offset).unwrap_or_default();
 
-                format!("{filename}:{line}:{column}: Write `{name}` out in full, using only text, lists and objects")
+                format!("{filename}:{line}:{column}: Write `{name}` out in full, using only text, numbers, lists and objects")
             })
         })
         .transpose()
 }
 
-/// Turn text, lists and objects into JSON, or return where something else is.
+/// Turn text, numbers, lists and objects into JSON, or return where something else is.
 fn literal(value: &Expression) -> Result<Value, u32> {
     match value.get_inner_expression() {
         Expression::StringLiteral(text) => text.value.as_str().map(Value::from).ok_or(text.span.start),
+        Expression::NumericLiteral(number) => Ok(number.value.into()),
+        Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::UnaryNegation => {
+            match unary.argument.get_inner_expression() {
+                Expression::NumericLiteral(number) => Ok((-number.value).into()),
+                other => Err(other.span().start),
+            }
+        }
         Expression::ArrayExpression(array) => array
             .elements
             .iter()

@@ -1,7 +1,8 @@
-// Change these to show the weather where you are.
-const place = 'London';
-const latitude = 51.5085;
-const longitude = -0.1257;
+export const settings = {
+    place: { label: 'Place', default: 'London' },
+    latitude: { label: 'Latitude', default: 51.5085, min: -90, max: 90 },
+    longitude: { label: 'Longitude', default: -0.1257, min: -180, max: 180 },
+} satisfies Settings;
 
 export const refresh = 15 * 60;
 
@@ -25,11 +26,12 @@ interface Forecast {
 
 type Weather = DataOf<typeof data>;
 
-export async function data({ timezone }: Screen) {
+export async function data({ settings: { latitude, longitude } }: Screen<typeof settings>) {
     const query = [
         `latitude=${latitude}`,
         `longitude=${longitude}`,
-        `timezone=${encodeURIComponent(timezone)}`,
+        // Days start and end where the weather is.
+        'timezone=auto',
         'forecast_days=5',
         'current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m',
         'daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
@@ -55,7 +57,10 @@ export async function data({ timezone }: Screen) {
     };
 }
 
-export function render({ updated, temperature, feelsLike, wind, conditions, days }: Weather) {
+export function render(
+    { updated, temperature, feelsLike, wind, conditions, days }: Weather,
+    { settings: { place } }: Screen<typeof settings>,
+) {
     return (
         <Column padding={32} justify="between">
             <Row justify="between" align="center">

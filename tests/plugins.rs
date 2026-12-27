@@ -1,7 +1,8 @@
-use app::plugins::{self, Access, Permissions, Secret};
+use app::plugins::{self, Access, Permissions, Secret, Settings};
 use laravel::http::{Method, client};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use serde_json::{Map, Value};
 
 async fn draw(source: &str) -> Result<Vec<u8>, String> {
     let access = Access {
@@ -20,7 +21,7 @@ async fn draw(source: &str) -> Result<Vec<u8>, String> {
         ],
     };
 
-    plugins::draw("demo.tsx".to_owned(), source.to_owned(), access)
+    plugins::draw("demo.tsx".to_owned(), source.to_owned(), access, Map::new())
         .await
         .unwrap()
 }
@@ -356,5 +357,38 @@ fn permissions_are_read_without_running_the_plugin() {
         let message = requested(&format!("export const permissions = {value};")).unwrap_err();
 
         assert!(message.contains(expected), "{value}: {message}");
+    }
+}
+
+#[test]
+fn settings_fall_back_to_defaults_that_fit() {
+    let declared = |source: &str| Settings::declared("demo.tsx", source);
+    let settings = declared(
+        "export const settings = {
+            unit: { label: 'Unit', default: 'c', options: { c: 'Celsius', f: 'Fahrenheit' } },
+            offset: { label: 'Offset', default: -1.5, min: -2, max: 2 },
+            name: { label: 'Name', default: 'Home' },
+        } satisfies Settings;",
+    )
+    .unwrap();
+
+    // An update can remove a setting or change what fits it after something was chosen...
+    let values = settings.values(&json!({ "unit": "k", "offset": 2, "name": 5, "gone": "x" }));
+    assert_eq!(Value::from(values), json!({ "unit": "c", "offset": 2, "name": "Home" }));
+
+    for (field, expected) in [
+        ("{ label: 'A' }", "missing field `default`"),
+        ("{ label: 'A', default: true }", "Write `settings` out in full"),
+        ("{ label: 'A', default: ['x'] }", "`default` must be text or a number"),
+        (
+            "{ label: 'A', default: 'x', options: { y: 'Y' } }",
+            "Choose one of the options",
+        ),
+        ("{ label: 'A', default: 3, max: 2 }", "Enter 2 or less"),
+        ("{ label: ' ', default: 3 }", "`label` is empty"),
+    ] {
+        let message = declared(&format!("export const settings = {{ a: {field} }};")).unwrap_err();
+
+        assert!(message.contains(expected), "{field}: {message}");
     }
 }

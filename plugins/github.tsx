@@ -1,5 +1,6 @@
-// Change this to show someone else's contributions.
-const user = 'ryangjchandler';
+export const settings = {
+    user: { label: 'GitHub username', default: 'ryangjchandler' },
+} satisfies Settings;
 
 export const refresh = 30 * 60;
 
@@ -43,7 +44,7 @@ interface Contributions {
     errors?: { message: string }[];
 }
 
-export async function data() {
+export async function data({ settings: { user } }: Screen<typeof settings>) {
     const response = await fetch('https://api.github.com/graphql', {
         method: 'POST',
         headers: { Authorization: `Bearer ${secret('GITHUB_TOKEN')}`, 'Content-Type': 'application/json' },
@@ -66,7 +67,7 @@ export async function data() {
     return { updated: date('now', '%H:%M'), days };
 }
 
-export function render({ updated, days }: DataOf<typeof data>, { width }: Screen) {
+export function render({ updated, days }: DataOf<typeof data>, { width, settings: { user } }: Screen<typeof settings>) {
     const total = days.reduce((sum, { count }) => sum + count, 0);
     const busiest = days.reduce((best, day) => (day.count > best.count ? day : best));
     const lastWeek = days.slice(-7).reduce((sum, { count }) => sum + count, 0);

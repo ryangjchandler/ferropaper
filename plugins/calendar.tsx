@@ -1,5 +1,15 @@
-// Which UK bank holidays to mark: `england-and-wales`, `scotland`, `northern-ireland`, or `null` for none.
-const bankHolidays: string | null = 'england-and-wales';
+export const settings = {
+    bankHolidays: {
+        label: 'Bank holidays',
+        default: 'england-and-wales',
+        options: {
+            'england-and-wales': 'England and Wales',
+            scotland: 'Scotland',
+            'northern-ireland': 'Northern Ireland',
+            none: 'None',
+        },
+    },
+} satisfies Settings;
 
 export const refresh = 6 * 60 * 60;
 
@@ -10,8 +20,8 @@ interface Holiday {
     date: string;
 }
 
-export async function data(): Promise<Holiday[]> {
-    if (!bankHolidays) return [];
+export async function data({ settings: { bankHolidays } }: Screen<typeof settings>): Promise<Holiday[]> {
+    if (bankHolidays === 'none') return [];
 
     try {
         const response = await fetch('https://www.gov.uk/bank-holidays.json');

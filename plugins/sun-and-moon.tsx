@@ -1,21 +1,24 @@
-// Change these to show the sky where you are.
-const place = 'London';
-const latitude = 51.5085;
-const longitude = -0.1257;
+export const settings = {
+    place: { label: 'Place', default: 'London' },
+    latitude: { label: 'Latitude', default: 51.5085, min: -90, max: 90 },
+    longitude: { label: 'Longitude', default: -0.1257, min: -180, max: 180 },
+} satisfies Settings;
 
 export const refresh = 30 * 60;
 
 export const permissions: Permissions = { hosts: ['api.open-meteo.com'] };
 
 interface Forecast {
+    utc_offset_seconds: number;
     daily: { sunrise: string[]; sunset: string[]; daylight_duration: number[] };
 }
 
-export async function data({ timezone }: Screen) {
+export async function data({ settings: { latitude, longitude } }: Screen<typeof settings>) {
     const query = [
         `latitude=${latitude}`,
         `longitude=${longitude}`,
-        `timezone=${encodeURIComponent(timezone)}`,
+        // Show the times that clocks there show.
+        'timezone=auto',
         'past_days=1',
         'forecast_days=1',
         'daily=sunrise,sunset,daylight_duration',
@@ -23,7 +26,7 @@ export async function data({ timezone }: Screen) {
     const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query.join('&')}`);
     if (!response.ok) throw new Error(`The weather service answered with status ${response.status}`);
 
-    const { daily }: Forecast = await response.json();
+    const { daily, utc_offset_seconds }: Forecast = await response.json();
     const [yesterday, today] = daily.daylight_duration;
 
     return {
@@ -31,10 +34,14 @@ export async function data({ timezone }: Screen) {
         sunset: daily.sunset[1].slice(11),
         daylight: today,
         change: today - yesterday,
+        utcOffset: utc_offset_seconds,
     };
 }
 
-export function render({ sunrise, sunset, daylight, change }: DataOf<typeof data>) {
+export function render(
+    { sunrise, sunset, daylight, change, utcOffset }: DataOf<typeof data>,
+    { settings: { place, latitude } }: Screen<typeof settings>,
+) {
     const now = Date.now();
     const angle = moonAngle(now);
     const minutes = Math.round(daylight / 60);
@@ -43,7 +50,7 @@ export function render({ sunrise, sunset, daylight, change }: DataOf<typeof data
         <Column padding={32} justify="between">
             <Row gap={40}>
                 <Column width={440} gap={16}>
-                    <SunPath sunrise={sunrise} sunset={sunset} />
+                    <SunPath sunrise={sunrise} sunset={sunset} time={timeAt(now, utcOffset)} />
                     <Row justify="between">
                         <Column>
                             <Text size={16}>Sunrise</Text>
@@ -62,7 +69,7 @@ export function render({ sunrise, sunset, daylight, change }: DataOf<typeof data
                     </Row>
                 </Column>
                 <Column grow={1} gap={16} align="center">
-                    <Moon angle={angle} />
+                    <Moon angle={angle} isSouthern={latitude < 0} />
                     <Text font="serif" size={36} lineHeight={1} align="center">
                         {phaseName(angle)}
                     </Text>
@@ -93,9 +100,14 @@ function describeChange(seconds: number): string {
     return `${length} ${seconds < 0 ? 'less' : 'more'} than yesterday`;
 }
 
-function SunPath({ sunrise, sunset }: { sunrise: string; sunset: string }) {
-    const [rises, sets, now] = [sunrise, sunset, date('now', '%H:%M')].map((time) => {
-        const [hours, minutes] = time.split(':').map(Number);
+/** The time on clocks that are this many seconds ahead of UTC, such as `09:30`. */
+function timeAt(now: number, utcOffset: number): string {
+    return new Date(now + utcOffset * 1000).toISOString().slice(11, 16);
+}
+
+function SunPath({ sunrise, sunset, time }: { sunrise: string; sunset: string; time: string }) {
+    const [rises, sets, now] = [sunrise, sunset, time].map((clock) => {
+        const [hours, minutes] = clock.split(':').map(Number);
 
         return hours * 60 + minutes;
     });
@@ -117,11 +129,11 @@ function SunPath({ sunrise, sunset }: { sunrise: string; sunset: string }) {
     );
 }
 
-function Moon({ angle }: { angle: number }) {
+function Moon({ angle, isSouthern }: { angle: number; isSouthern: boolean }) {
     const radius = 90;
     const bulge = Math.cos((angle * Math.PI) / 180) * radius;
     // The dark side is on the left while the moon grows, and the other way round south of the equator.
-    const isFlipped = angle > 180 !== latitude < 0;
+    const isFlipped = angle > 180 !== isSouthern;
 
     return (
         <svg width={196} height={196} viewBox="-98 -98 196 196">

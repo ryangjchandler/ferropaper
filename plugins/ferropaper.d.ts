@@ -1,17 +1,39 @@
 // Everything Ferropaper gives a plugin. Your editor reads this file, and Ferropaper itself doesn't.
 
-/** The screen being drawn, passed last to `data` and `render`. */
-interface Screen {
+/**
+ * What people can choose for each device, in an export named `settings`, under names the plugin picks. Ferropaper reads
+ * this without running the plugin, so write every value out in full.
+ */
+type Settings = Record<string, TextSetting | NumberSetting>;
+
+interface TextSetting {
+    label: string;
+    default: string;
+    /** The values to choose from, with a label for each. Leave this out to allow any text. */
+    options?: Record<string, string>;
+}
+
+interface NumberSetting {
+    label: string;
+    default: number;
+    min?: number;
+    max?: number;
+}
+
+/** The screen being drawn, passed last to `data` and `render`. With settings, it's `Screen<typeof settings>`. */
+interface Screen<S extends Settings = Record<never, never>> {
     /** In pixels. */
     width: number;
     /** In pixels. */
     height: number;
     /** An IANA time zone, such as `Europe/London`. */
     timezone: string;
+    /** What was chosen for each setting, or its default. */
+    settings: { [name in keyof S]: S[name]['default'] extends number ? number : string };
 }
 
 /** What `render` receives from a plugin's `data` function: `DataOf<typeof data>`. */
-type DataOf<T extends (screen: Screen) => unknown> = Awaited<ReturnType<T>>;
+type DataOf<T extends (screen: never) => unknown> = Awaited<ReturnType<T>>;
 
 /** Pixels, or a share of the space available. */
 type Length = number | `${number}%`;

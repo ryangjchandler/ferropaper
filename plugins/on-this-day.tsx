@@ -1,19 +1,33 @@
-// Change this and the host in `permissions` to read another language's Wikipedia. Only some have this feed, such as
-// de, fr and es.
-const language = 'en';
+// Only these Wikipedias have this feed.
+export const settings = {
+    language: {
+        label: 'Language',
+        default: 'en',
+        options: {
+            en: 'English',
+            fr: 'French',
+            de: 'German',
+            it: 'Italian',
+            pt: 'Portuguese',
+            es: 'Spanish',
+            sv: 'Swedish',
+        },
+    },
+} satisfies Settings;
+
 const count = 4;
 
 export const refresh = 60 * 60;
 
-export const permissions: Permissions = { hosts: ['en.wikipedia.org'] };
+export const permissions: Permissions = { hosts: ['api.wikimedia.org'] };
 
 interface Feed {
     selected: { year: number; text: string }[];
 }
 
-export async function data() {
+export async function data({ settings: { language } }: Screen<typeof settings>) {
     const response = await fetch(
-        `https://${language}.wikipedia.org/api/rest_v1/feed/onthisday/selected/${date('now', '%m/%d')}`,
+        `https://api.wikimedia.org/feed/v1/wikipedia/${language}/onthisday/selected/${date('now', '%m/%d')}`,
         { headers: { 'User-Agent': 'Ferropaper (https://github.com/ryangjchandler/ferropaper)' } },
     );
     if (!response.ok) throw new Error(`Wikipedia answered with status ${response.status}`);

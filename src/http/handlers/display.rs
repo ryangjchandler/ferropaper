@@ -11,7 +11,9 @@ use crate::plugins;
 pub async fn show(display: Section<Display>, request: Request) -> laravel::Result<Json<Value>> {
     let mut device = Device::authenticate(&request).await?;
 
-    let image = match plugins::render(device.plugin.as_ref().unwrap_or(&display.plugin)).await? {
+    let plugin = device.plugin.as_ref().unwrap_or(&display.plugin);
+    let choices = plugins::choices(device.id, plugin).await?;
+    let image = match plugins::render(plugin, &choices).await? {
         Ok(image) => image,
         // A broken plugin shouldn't blank the display, so send the last screen that worked...
         Err(message) => {

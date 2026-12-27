@@ -356,6 +356,70 @@ async fn a_plugin_that_asks_for_more_waits_again(app: Application) {
         .equals("permission_requests.github.secrets.0.is_new", true);
 }
 
+async fn set_settings(app: &Application, setup: &Value, plugin: &str, settings: &[(&str, &str)]) -> TestResponse {
+    let friendly_id = setup["friendly_id"].as_str().unwrap();
+    let form = settings
+        .iter()
+        .map(|(name, value)| (format!("settings[{name}]"), *value));
+
+    app.put(format!("/devices/{friendly_id}/plugins/{plugin}/settings"))
+        .from("/")
+        .form(form.collect::<Vec<_>>())
+        .await
+}
+
+#[laravel::test]
+async fn each_device_has_its_own_plugin_settings(app: Application) {
+    let http = client::fake();
+    let setup = set_up(&app, MAC).await;
+    let other = set_up(&app, "A4:CF:12:9B:03:7F").await;
+    set_plugin(&app, &setup, "weather").await;
+    set_plugin(&app, &other, "weather").await;
+    allow(&app, "weather", WEATHER_REQUEST).await;
+
+    set_settings(
+        &app,
+        &setup,
+        "weather",
+        &[("place", " Lima "), ("latitude", "-12.05"), ("longitude", "-77")],
+    )
+    .await
+    .assert_redirect_back_without_errors();
+
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.settings.0.name", "place")
+        .equals("devices.0.settings.0.value", "Lima")
+        .equals("devices.0.settings.1.value", -12.05)
+        .equals("devices.1.settings.0.value", "London");
+    http.assert_sent(|request| request.url().contains("latitude=-12.05&longitude=-77&"));
+    http.assert_sent(|request| request.url().contains("latitude=51.5085&longitude=-0.1257&"));
+
+    set_settings(
+        &app,
+        &setup,
+        "weather",
+        &[("place", " "), ("latitude", "90.1"), ("longitude", "west")],
+    )
+    .await
+    .assert_redirect_back_with_errors(&["settings.place", "settings.latitude", "settings.longitude"]);
+    set_settings(&app, &setup, "calendar", &[("bankHolidays", "wales")])
+        .await
+        .assert_redirect_back_with_errors(&["settings.bankHolidays"]);
+    set_settings(&app, &setup, "nothing", &[("place", "Lima")])
+        .await
+        .assert_status(404);
+
+    // Changing the plugin and back keeps what was chosen...
+    set_plugin(&app, &setup, "calendar").await;
+    set_plugin(&app, &setup, "weather").await;
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.settings.0.value", "Lima");
+}
+
 async fn set_plugin(app: &Application, setup: &Value, plugin: &str) -> TestResponse {
     let friendly_id = setup["friendly_id"].as_str().unwrap();
 

@@ -3,6 +3,7 @@ mod compiler;
 mod engine;
 mod layout;
 mod permissions;
+mod settings;
 
 use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -12,13 +13,14 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::{cache, task};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub use access::{Access, Secret};
 pub use permissions::Permissions;
+pub use settings::{SettingSummary, Settings};
 
 use crate::config::display::Display;
-use crate::models::PluginApproval;
+use crate::models::{PluginApproval, PluginSetting};
 use crate::screen::{self, HEIGHT, WIDTH};
 
 /// How long to wait before asking for data again after a plugin fails to get it.
@@ -53,10 +55,10 @@ struct RequestedSecret {
     is_new: bool,
 }
 
-/// Run the named plugin and draw its screen as a PNG.
+/// Run the named plugin with what was chosen for its settings, and draw its screen as a PNG.
 ///
 /// The inner error is the plugin's fault, and is written for whoever is editing it.
-pub async fn render(name: &str) -> laravel::Result<Result<Vec<u8>, String>> {
+pub async fn render(name: &str, choices: &Value) -> laravel::Result<Result<Vec<u8>, String>> {
     match read(name).await? {
         Some((filename, source)) => {
             let requested = match Permissions::requested(&filename, &source) {
@@ -69,10 +71,32 @@ pub async fn render(name: &str) -> laravel::Result<Result<Vec<u8>, String>> {
                 )));
             }
 
-            draw(filename, source, Access::new(requested)).await
+            let settings = match Settings::declared(&filename, &source) {
+                Ok(settings) => settings.values(choices),
+                Err(message) => return Ok(Err(message)),
+            };
+
+            draw(filename, source, Access::new(requested), settings).await
         }
         None => Ok(Err(format!("There is no plugins/{name}.jsx or plugins/{name}.tsx"))),
     }
+}
+
+/// The named plugin's settings, or `None` if they can't be read.
+pub async fn settings(name: &str) -> laravel::Result<Option<Settings>> {
+    Ok(read(name)
+        .await?
+        .and_then(|(filename, source)| Settings::declared(&filename, &source).ok()))
+}
+
+/// What was chosen for the named plugin's settings on a device.
+pub async fn choices(device_id: u64, name: &str) -> laravel::Result<Value> {
+    let setting = PluginSetting::query()
+        .filter(PluginSetting::device_id.eq(device_id) & PluginSetting::plugin.eq(name))
+        .first()
+        .await?;
+
+    Ok(setting.map(|setting| setting.choices).unwrap_or_default())
 }
 
 /// What the named plugin needs permission for before it can run, if anything.
@@ -145,13 +169,18 @@ async fn allowed(name: &str) -> laravel::Result<Option<Permissions>> {
 }
 
 /// Run a plugin's source code and draw its screen as a PNG.
-pub async fn draw(filename: String, source: String, access: Access) -> laravel::Result<Result<Vec<u8>, String>> {
+pub async fn draw(
+    filename: String,
+    source: String,
+    access: Access,
+    settings: Map<String, Value>,
+) -> laravel::Result<Result<Vec<u8>, String>> {
     let timezone = laravel::config().section::<Display>().timezone.clone();
-    let screen = json!({ "width": WIDTH, "height": HEIGHT, "timezone": timezone }).to_string();
+    let screen = json!({ "width": WIDTH, "height": HEIGHT, "timezone": timezone, "settings": settings }).to_string();
 
-    // Editing a plugin or what it may do changes its key, so it never sees data that was stored before...
+    // Changing a plugin, its settings or what it may do changes its key, so it never sees data that was stored before...
     let mut hasher = DefaultHasher::new();
-    (&filename, &source, &timezone, &access.hosts).hash(&mut hasher);
+    (&filename, &source, &screen, &access.hosts).hash(&mut hasher);
     for Secret { name, host, value } in &access.secrets {
         (name, host, value.is_some()).hash(&mut hasher);
     }

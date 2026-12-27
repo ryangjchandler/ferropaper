@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::config::display::Display;
 use crate::models::{Device, PluginApproval};
-use crate::plugins::{self, PermissionRequest, Permissions};
+use crate::plugins::{self, PermissionRequest, Permissions, SettingSummary};
 use crate::screen;
 
 // The page is public and a MAC address is enough to fetch a device's API key, so never include it...
@@ -25,6 +25,8 @@ struct DeviceSummary {
     plugin: String,
     /// What went wrong, if its plugin is allowed to run and fails.
     plugin_error: Option<String>,
+    /// The settings of its plugin.
+    settings: Vec<SettingSummary>,
     /// In seconds.
     refresh_rate: i32,
     quiet_hours: Option<QuietHoursSummary>,
@@ -53,7 +55,13 @@ struct QuietHoursSummary {
 }
 
 impl DeviceSummary {
-    fn new(device: Device, plugin: String, plugin_error: Option<String>, timezone: &str) -> laravel::Result<Self> {
+    fn new(
+        device: Device,
+        plugin: String,
+        plugin_error: Option<String>,
+        settings: Vec<SettingSummary>,
+        timezone: &str,
+    ) -> laravel::Result<Self> {
         let now = laravel::now().timestamp();
         let upcoming = |time: Option<Timestamp>| -> laravel::Result<Option<String>> {
             match time.filter(|time| *time > now) {
@@ -90,6 +98,7 @@ impl DeviceSummary {
             is_overdue,
             plugin,
             plugin_error,
+            settings,
             refresh_rate: device.refresh_rate,
             quiet_hours,
             asleep_until: upcoming(device.asleep_until)?,
@@ -111,20 +120,28 @@ pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
     for device in Device::query().order_by(Device::id.asc()).get().await? {
         let plugin = device.plugin.clone().unwrap_or_else(|| display.plugin.clone());
 
-        if !errors.contains_key(&plugin) {
+        let choices = plugins::choices(device.id, &plugin).await?;
+        let settings = plugins::settings(&plugin)
+            .await?
+            .unwrap_or_default()
+            .summarize(&choices);
+        // Devices that show the same thing only need it checked once...
+        let key = (plugin.clone(), choices.to_string());
+
+        if !errors.contains_key(&key) {
             // A plugin that's waiting to be allowed hasn't gone wrong...
             let error = match plugins::permission_request(&plugin).await? {
                 Some(request) => {
                     requests.insert(plugin.clone(), request);
                     None
                 }
-                None => plugins::render(&plugin).await?.err(),
+                None => plugins::render(&plugin, &choices).await?.err(),
             };
-            errors.insert(plugin.clone(), error);
+            errors.insert(key.clone(), error);
         }
 
-        let error = errors[&plugin].clone();
-        devices.push(DeviceSummary::new(device, plugin, error, &display.timezone)?);
+        let error = errors[&key].clone();
+        devices.push(DeviceSummary::new(device, plugin, error, settings, &display.timezone)?);
     }
 
     let approvals: Vec<ApprovalSummary> = PluginApproval::query()
