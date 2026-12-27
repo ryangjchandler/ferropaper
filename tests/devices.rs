@@ -219,6 +219,59 @@ async fn a_device_keeps_its_last_screen_when_a_plugin_fails(app: Application) {
     assert!(home.text().contains("status 503"));
 }
 
+async fn set_refresh_rate(app: &Application, setup: &Value, seconds: &str) -> TestResponse {
+    let friendly_id = setup["friendly_id"].as_str().unwrap();
+
+    app.put(format!("/devices/{friendly_id}/refresh-rate"))
+        .from("/")
+        .form([("refresh_rate", seconds)])
+        .await
+}
+
+#[laravel::test(app = in_london)]
+async fn each_device_has_its_own_refresh_rate(app: Application) {
+    app.travel_to("2026-07-01T12:00:00Z".parse::<Timestamp>().unwrap());
+
+    let setup = set_up(&app, MAC).await;
+    let other = set_up(&app, "A4:CF:12:9B:03:7F").await;
+    set_refresh_rate(&app, &other, "60").await;
+    set_refresh_rate(&app, &setup, "3600")
+        .await
+        .assert_redirect_back_without_errors();
+    assert_eq!(check_in(&app, &setup).await["refresh_rate"], 3600);
+
+    // The device still sleeps for the hour it was told, whatever is chosen meanwhile...
+    set_refresh_rate(&app, &setup, "300").await;
+    app.travel(59.minutes());
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.refresh_rate", 300)
+        .equals("devices.0.next_check_in", "14:00")
+        .equals("devices.0.is_overdue", false)
+        .equals("devices.1.refresh_rate", 60);
+
+    app.travel(8.minutes());
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.next_check_in", Value::Null)
+        .equals("devices.0.is_overdue", true);
+
+    assert_eq!(check_in(&app, &setup).await["refresh_rate"], 300);
+
+    for seconds in ["59", "86401", "often"] {
+        set_refresh_rate(&app, &setup, seconds)
+            .await
+            .assert_redirect_back_with_errors(&["refresh_rate"]);
+    }
+
+    // Quiet hours win over the refresh rate...
+    set_refresh_rate(&app, &setup, "86400").await;
+    set_quiet_hours(&app, &setup, "14:00", "15:07").await;
+    assert_eq!(check_in(&app, &setup).await["refresh_rate"], 3600);
+}
+
 fn in_london() -> Application {
     app::testing::configure()
         .with_env("DISPLAY_TIMEZONE", "Europe/London")
@@ -309,7 +362,8 @@ async fn the_home_page_shows_when_a_device_sleeps(app: Application) {
         .equals("devices.0.asleep_until", Value::Null)
         .equals("devices.0.is_overdue", false);
 
-    app.travel(5.minutes());
+    // A device's clock can be some way out after a long sleep.
+    app.travel(45.minutes());
     app.get("/").await.assert_inertia().equals("devices.0.is_overdue", true);
 
     assert_eq!(check_in(&app, &setup).await["refresh_rate"], 300);

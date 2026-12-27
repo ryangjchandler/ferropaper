@@ -28,10 +28,15 @@ pub struct Device {
     /// In dBm, where closer to zero is stronger.
     pub wifi_signal: Option<i32>,
     pub firmware_version: Option<String>,
+    /// How many seconds it sleeps between check-ins, outside quiet hours.
+    #[default]
+    pub refresh_rate: i32,
     pub quiet_from: Option<Time>,
     pub quiet_until: Option<Time>,
     /// When it wakes, if it was told to sleep through quiet hours when it last checked in.
     pub asleep_until: Option<Timestamp>,
+    /// When it should check in next, going by what it was told last time.
+    pub due_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -76,12 +81,13 @@ impl Device {
         })
     }
 
-    /// Record what the device reported about itself, the image it's about to be sent and how long it will sleep.
+    /// Record what the device reported about itself, the image it's about to be sent and when it will wake.
     pub async fn check_in(
         &mut self,
         request: &Request,
         image: Vec<u8>,
         asleep_until: Option<Timestamp>,
+        due_at: Timestamp,
     ) -> laravel::Result<()> {
         // A device skips downloading a filename it already has, so only a new image gets a new name. The firmware
         // keeps 31 characters, which must end in a ten-digit timestamp...
@@ -112,6 +118,7 @@ impl Device {
             last_image: image,
             last_seen_at: laravel::now(),
             asleep_until: asleep_until,
+            due_at: due_at,
         })
         .await
     }

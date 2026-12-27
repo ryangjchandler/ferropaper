@@ -15,8 +15,10 @@ interface Device {
     height: number | null;
     seconds_since_seen: number | null;
     is_overdue: boolean;
+    refresh_rate: number;
     quiet_hours: { from: string; until: string } | null;
     asleep_until: string | null;
+    next_check_in: string | null;
     last_screen_url: string | null;
     battery_voltage: number | null;
     battery_percent: number | null;
@@ -258,23 +260,32 @@ function Schedule({ device, timezone }: { device: Device; timezone: string }) {
         <div className="flex flex-col gap-4 text-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <p>{describeStatus(device)}</p>
-                <p className="flex items-baseline gap-3">
-                    {quietHours && (
-                        <span className="text-stone-600 dark:text-stone-400">
-                            Quiet from {quietHours.from} to {quietHours.until}
-                        </span>
-                    )}
-                    <button
-                        ref={toggle}
-                        type="button"
-                        aria-expanded={isEditing}
-                        aria-controls={formId}
-                        onClick={() => setIsEditing(!isEditing)}
-                        className="cursor-pointer underline underline-offset-4"
-                    >
-                        {quietHours ? 'Change' : 'Set quiet hours'}
-                    </button>
-                </p>
+                <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+                    <RefreshRate device={device} />
+                    <p className="flex items-baseline gap-3">
+                        {quietHours && (
+                            <span className="text-stone-600 dark:text-stone-400">
+                                Quiet from {quietHours.from} to {quietHours.until}
+                            </span>
+                        )}
+                        <button
+                            ref={toggle}
+                            type="button"
+                            aria-expanded={isEditing}
+                            aria-controls={formId}
+                            onClick={() => setIsEditing(!isEditing)}
+                            className="cursor-pointer underline underline-offset-4"
+                        >
+                            {quietHours ? (
+                                <>
+                                    Change<span className="sr-only"> quiet hours</span>
+                                </>
+                            ) : (
+                                'Set quiet hours'
+                            )}
+                        </button>
+                    </p>
+                </div>
             </div>
 
             {isEditing && (
@@ -338,6 +349,50 @@ function Schedule({ device, timezone }: { device: Device; timezone: string }) {
                 </Form>
             )}
         </div>
+    );
+}
+
+const refreshRates = [
+    { label: '1 minute', seconds: 60 },
+    { label: '5 minutes', seconds: 300 },
+    { label: '10 minutes', seconds: 600 },
+    { label: '15 minutes', seconds: 900 },
+    { label: '30 minutes', seconds: 1_800 },
+    { label: '1 hour', seconds: 3_600 },
+    { label: '2 hours', seconds: 7_200 },
+    { label: '6 hours', seconds: 21_600 },
+    { label: '12 hours', seconds: 43_200 },
+    { label: '24 hours', seconds: 86_400 },
+];
+
+function RefreshRate({ device }: { device: Device }) {
+    // Shows the choice while it saves, then whatever the server has...
+    const [saving, setSaving] = useState<number | null>(null);
+
+    function save(seconds: number) {
+        setSaving(seconds);
+        router.put(
+            `/devices/${device.friendly_id}/refresh-rate`,
+            { refresh_rate: seconds },
+            { preserveScroll: true, preserveState: true, onFinish: () => setSaving(null) },
+        );
+    }
+
+    return (
+        <label className="flex items-baseline gap-2">
+            <span className="text-stone-600 dark:text-stone-400">Refresh every</span>
+            <select
+                value={saving ?? device.refresh_rate}
+                onChange={(event) => save(Number(event.target.value))}
+                className="cursor-pointer rounded-md bg-white px-2 py-1 ring-1 ring-stone-900/20 dark:bg-stone-900 dark:ring-white/20 dark:scheme-dark"
+            >
+                {refreshRates.map(({ label, seconds }) => (
+                    <option key={seconds} value={seconds}>
+                        {label}
+                    </option>
+                ))}
+            </select>
+        </label>
     );
 }
 
@@ -407,6 +462,10 @@ function describeStatus(device: Device): string {
 
     if (device.is_overdue) {
         return `Last checked in ${seen} ago, so it may be offline.`;
+    }
+
+    if (device.next_check_in !== null) {
+        return `Checked in ${seen} ago. Next due at ${device.next_check_in}.`;
     }
 
     return `Checked in ${seen} ago.`;

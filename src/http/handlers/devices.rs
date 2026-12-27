@@ -6,7 +6,6 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::config::display::Display;
-use crate::http::handlers::display::REFRESH_RATE_SECONDS;
 use crate::models::Device;
 use crate::{plugins, screen};
 
@@ -20,9 +19,13 @@ struct DeviceSummary {
     seconds_since_seen: Option<i64>,
     /// Whether it should have checked in again by now.
     is_overdue: bool,
+    /// In seconds.
+    refresh_rate: i32,
     quiet_hours: Option<QuietHoursSummary>,
     /// The local time it wakes, while it sleeps through quiet hours.
     asleep_until: Option<String>,
+    /// The local time it should check in next, unless that has passed.
+    next_check_in: Option<String>,
     last_screen_url: Option<String>,
     battery_voltage: Option<f64>,
     battery_percent: Option<i32>,
@@ -40,15 +43,22 @@ struct QuietHoursSummary {
 impl DeviceSummary {
     fn new(device: Device, timezone: &str) -> laravel::Result<Self> {
         let now = laravel::now().timestamp();
-        let due_at = device
-            .asleep_until
-            .map(|time| time.as_second())
-            .or_else(|| device.last_seen_at.map(|time| time.as_second() + REFRESH_RATE_SECONDS));
-        let asleep_until = device
-            .asleep_until
-            .filter(|time| *time > now)
-            .map(|time| time.in_tz(timezone))
-            .transpose()?;
+        let upcoming = |time: Option<Timestamp>| -> laravel::Result<Option<String>> {
+            match time.filter(|time| *time > now) {
+                Some(time) => Ok(Some(time.in_tz(timezone)?.strftime("%H:%M").to_string())),
+                None => Ok(None),
+            }
+        };
+
+        // A device's clock drifts further the longer it sleeps, so allow for that before calling it late...
+        let is_overdue = match (device.last_seen_at, device.due_at) {
+            (Some(seen_at), Some(due_at)) => {
+                let grace = ((due_at.as_second() - seen_at.as_second()) / 10).max(300);
+
+                now.as_second() > due_at.as_second() + grace
+            }
+            _ => false,
+        };
 
         let quiet_hours = device.quiet_hours().map(|hours| QuietHoursSummary {
             from: hours.from.strftime("%H:%M").to_string(),
@@ -65,9 +75,11 @@ impl DeviceSummary {
             width: device.width,
             height: device.height,
             seconds_since_seen: device.last_seen_at.map(seconds_since),
-            is_overdue: due_at.is_some_and(|due_at| now.as_second() > due_at + REFRESH_RATE_SECONDS),
+            is_overdue,
+            refresh_rate: device.refresh_rate,
             quiet_hours,
-            asleep_until: asleep_until.map(|time| time.strftime("%H:%M").to_string()),
+            asleep_until: upcoming(device.asleep_until)?,
+            next_check_in: upcoming(device.due_at)?,
             battery_voltage: device.battery_voltage,
             battery_percent: device.battery_percent,
             is_charging: device.is_charging,

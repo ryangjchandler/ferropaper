@@ -3,7 +3,7 @@
 A self-hosted [TRMNL](https://trmnl.com) server powered by [Laravel Rust](https://laravel.com/rust).
 
 > [!NOTE]
-> Ferropaper is in early development. A TRMNL can connect to it, and every device shows the same plugin, such as a clock or the weather, updated every five minutes.
+> Ferropaper is in early development. A TRMNL can connect to it, and every device shows the same plugin, such as a clock or the weather.
 
 ## Hosting on Laravel Cloud
 
@@ -43,9 +43,13 @@ In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, a
 
 Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone such as `Europe/London`.
 
-### Quiet hours
+### Refresh rate and quiet hours
 
-To save battery overnight, open the home page and select **Set quiet hours** under a device. The times are in `DISPLAY_TIMEZONE`, and a change applies the next time the device checks in. The device refreshes once more after quiet hours start, then sleeps with that screen showing until they end. Press the button on the device to refresh it sooner.
+Devices refresh every five minutes. To change that, open the home page and choose another time under **Refresh every**. Refreshing less often makes the battery last longer.
+
+To save battery overnight, select **Set quiet hours** under a device. The times are in `DISPLAY_TIMEZONE`. The device refreshes once more after quiet hours start, then sleeps with that screen showing until they end.
+
+Both changes apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
 There's no login yet, so anyone who can open the home page can change these.
 

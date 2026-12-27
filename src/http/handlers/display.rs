@@ -1,13 +1,12 @@
 use laravel::config::Section;
 use laravel::prelude::*;
+use laravel::time::ToSpan;
 use serde_json::{Value, json};
 
 use crate::config::display::Display;
 use crate::http::handlers::screens;
 use crate::models::Device;
 use crate::plugins;
-
-pub const REFRESH_RATE_SECONDS: i64 = 300;
 
 pub async fn show(display: Section<Display>, request: Request) -> laravel::Result<Json<Value>> {
     let mut device = Device::authenticate(&request).await?;
@@ -29,9 +28,12 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
     .map(|end| end.timestamp());
 
     // A device's clock drifts, so it can wake just before quiet hours end. Don't send it back for a few seconds...
-    let refresh_rate = asleep_until.map_or(REFRESH_RATE_SECONDS, |end| (end.as_second() - now.as_second()).max(60));
+    let refresh_rate = asleep_until.map_or(i64::from(device.refresh_rate), |end| {
+        (end.as_second() - now.as_second()).max(60)
+    });
+    let due_at = now.checked_add(refresh_rate.seconds())?;
 
-    device.check_in(&request, image, asleep_until).await?;
+    device.check_in(&request, image, asleep_until, due_at).await?;
 
     let filename = device.last_screen.as_deref().unwrap_or_default();
 
