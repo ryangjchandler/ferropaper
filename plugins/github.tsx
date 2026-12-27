@@ -10,19 +10,53 @@ interface Day {
     count: number;
 }
 
+// GitHub's names for its shades, from lightest to darkest.
+const levels = ['NONE', 'FIRST_QUARTILE', 'SECOND_QUARTILE', 'THIRD_QUARTILE', 'FOURTH_QUARTILE'];
+
+const query = `query ($user: String!) {
+    user(login: $user) {
+        contributionsCollection {
+            contributionCalendar {
+                weeks { contributionDays { date contributionCount contributionLevel } }
+            }
+        }
+    }
+}`;
+
+interface Contributions {
+    data?: {
+        user: {
+            contributionsCollection: {
+                contributionCalendar: {
+                    weeks: {
+                        contributionDays: { date: string; contributionCount: number; contributionLevel: string }[];
+                    }[];
+                };
+            };
+        } | null;
+    };
+    errors?: { message: string }[];
+}
+
 export async function data() {
-    // GitHub's API needs a token for this, so read the graph from the profile page instead.
-    const response = await fetch(`https://github.com/users/${user}/contributions`);
+    const response = await fetch('https://api.github.com/graphql', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${secret('GITHUB_TOKEN')}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables: { user } }),
+    });
+    if (response.status === 401) throw new Error('GitHub rejected the token. It may have expired');
     if (!response.ok) throw new Error(`GitHub answered with status ${response.status}`);
 
-    const page = await response.text();
-    const counts = new Map(
-        [...page.matchAll(/<tool-tip[^>]* for="([^"]+)"[^>]*>(\d*)/g)].map(([, id, count]) => [id, Number(count)]),
-    );
-    const days: Day[] = [...page.matchAll(/data-date="([^"]+)" id="([^"]+)" data-level="(\d)"/g)]
-        .map(([, date, id, level]) => ({ date, level: Number(level), count: counts.get(id) ?? 0 }))
-        .sort((a, b) => a.date.localeCompare(b.date));
-    if (days.length === 0) throw new Error('GitHub has changed how it shows contributions');
+    const { data, errors }: Contributions = await response.json();
+    if (!data?.user) throw new Error(errors?.[0]?.message ?? 'GitHub sent no contributions');
+
+    const days: Day[] = data.user.contributionsCollection.contributionCalendar.weeks
+        .flatMap(({ contributionDays }) => contributionDays)
+        .map(({ date, contributionCount, contributionLevel }) => ({
+            date,
+            count: contributionCount,
+            level: levels.indexOf(contributionLevel),
+        }));
 
     return { updated: date('now', '%H:%M'), days };
 }

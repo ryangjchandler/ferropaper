@@ -80,8 +80,23 @@ interface FetchResponse {
     json(): Promise<any>;
 }
 
-/** Send a GET request. */
-declare function fetch(url: string, options?: { headers?: Record<string, string> }): Promise<FetchResponse>;
+interface FetchOptions {
+    /** Defaults to `GET`. */
+    method?: 'GET' | 'POST';
+    headers?: Record<string, string>;
+    body?: string;
+}
+
+/** Send a request to a host that `permissions.json` allows this plugin to contact. */
+declare function fetch(url: string, options?: FetchOptions): Promise<FetchResponse>;
+
+/**
+ * A stand-in for a secret, to put in a header. Ferropaper swaps in the real value as it sends the request, so a plugin
+ * never sees it.
+ *
+ * @param name a name from `permissions.json`, whose value is in the `PLUGIN_<name>` environment variable
+ */
+declare function secret(name: string): string;
 
 // JSX compiles to calls to these.
 declare function h(type: unknown, props: unknown, ...children: Node[]): JSX.Element;

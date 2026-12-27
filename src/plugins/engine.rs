@@ -1,14 +1,14 @@
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use laravel::http::client;
 use laravel::time::{Timestamp, civil};
 use rquickjs::convert::List;
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Module, Object, Promise, Runtime};
 use tokio::runtime::Handle;
 
+use super::access::Access;
 use super::compiler::Compiled;
 
 /// How long a plugin's own code may run, not counting time spent waiting for responses.
@@ -21,6 +21,7 @@ const MEMORY_LIMIT: usize = 32 * 1024 * 1024;
 pub fn call(
     filename: &str,
     plugin: &Compiled,
+    access: &Arc<Access>,
     function: &str,
     timezone: &str,
     screen: &str,
@@ -50,12 +51,34 @@ pub fn call(
             )?;
             globals.set(
                 "__fetch",
-                Function::new(ctx.clone(), move |ctx: Ctx<'_>, url: String, headers: String| {
-                    let started = Instant::now();
-                    let response = fetch(&url, &headers, FETCH_LIMIT.saturating_sub(waited.get()));
-                    waited.set(waited.get() + started.elapsed());
+                Function::new(ctx.clone(), {
+                    let access = access.clone();
+                    move |ctx: Ctx<'_>, request: String| {
+                        let started = Instant::now();
+                        let response = serde_json::from_str(&request)
+                            .map_err(|_| "`fetch` needs a URL, and text for each header and the body".to_owned())
+                            .and_then(|request| {
+                                let limit = FETCH_LIMIT.saturating_sub(waited.get());
 
-                    response.map_err(|message| Exception::throw_message(&ctx, &message))
+                                Handle::current().block_on(access.fetch(request, limit))
+                            });
+                        waited.set(waited.get() + started.elapsed());
+
+                        response
+                            .map(|(status, body)| List((status, body)))
+                            .map_err(|message| Exception::throw_message(&ctx, &message))
+                    }
+                })?,
+            )?;
+            globals.set(
+                "secret",
+                Function::new(ctx.clone(), {
+                    let access = access.clone();
+                    move |ctx: Ctx<'_>, name: String| {
+                        access
+                            .stand_in(&name)
+                            .map_err(|message| Exception::throw_message(&ctx, &message))
+                    }
                 })?,
             )?;
             ctx.eval::<(), _>(include_str!("prelude.js"))?;
@@ -106,30 +129,6 @@ fn date(value: &str, pattern: &str, timezone: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())?
         .strftime(pattern)
         .to_string())
-}
-
-fn fetch(url: &str, headers: &str, limit: Duration) -> Result<List<(u16, String)>, String> {
-    // A URL can hold an API key and the error is shown on a public page, so only name the host...
-    let host = url
-        .split('/')
-        .nth(2)
-        .unwrap_or("the server")
-        .split('@')
-        .next_back()
-        .unwrap_or_default();
-    let headers: HashMap<String, String> =
-        serde_json::from_str(headers).map_err(|_| "Each header must be text".to_owned())?;
-
-    let mut request = client::get(url).timeout(limit);
-    for (name, value) in headers {
-        request = request.header(&name, value);
-    }
-
-    match Handle::current().block_on(async { request.await }) {
-        Ok(response) => Ok(List((response.status().as_u16(), response.text().into_owned()))),
-        Err(client::Error::Connection(error)) if error.is_timeout() => Err(format!("{host} took too long to respond")),
-        Err(_) => Err(format!("Couldn't get a response from {host}")),
-    }
 }
 
 fn describe(filename: &str, plugin: &Compiled, error: &CaughtError) -> String {

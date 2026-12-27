@@ -1,0 +1,13 @@
+{
+    "hosts": {
+        "calendar": ["www.gov.uk"],
+        "github": ["api.github.com"],
+        "hacker-news": ["hn.algolia.com"],
+        "on-this-day": ["en.wikipedia.org"],
+        "sun-and-moon": ["api.open-meteo.com"],
+        "weather": ["api.open-meteo.com"]
+    },
+    "secrets": {
+        "GITHUB_TOKEN": "api.github.com"
+    }
+}

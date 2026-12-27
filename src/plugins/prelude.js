@@ -16,7 +16,8 @@ globalThis.Column = 'Column';
 globalThis.Text = 'Text';
 
 globalThis.fetch = async (url, options = {}) => {
-    const [status, body] = __fetch(url, JSON.stringify(options.headers ?? {}));
+    const { method = 'GET', headers = {}, body: content } = options;
+    const [status, body] = __fetch(JSON.stringify({ url, method, headers, body: content }));
 
     return {
         status,

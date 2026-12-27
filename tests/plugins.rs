@@ -1,10 +1,28 @@
-use app::plugins;
-use laravel::http::client;
+use app::plugins::{self, Access, Secret};
+use laravel::http::{Method, client};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
 async fn draw(source: &str) -> Result<Vec<u8>, String> {
-    plugins::draw("demo.tsx".to_owned(), source.to_owned()).await.unwrap()
+    let access = Access {
+        hosts: vec!["example.com".to_owned(), "other.example".to_owned()],
+        secrets: vec![
+            Secret {
+                name: "TOKEN".to_owned(),
+                host: "example.com".to_owned(),
+                value: Some("hunter2".to_owned()),
+            },
+            Secret {
+                name: "UNSET".to_owned(),
+                host: "example.com".to_owned(),
+                value: None,
+            },
+        ],
+    };
+
+    plugins::draw("demo.tsx".to_owned(), source.to_owned(), access)
+        .await
+        .unwrap()
 }
 
 async fn error(source: &str) -> String {
@@ -194,4 +212,110 @@ async fn a_failed_request_does_not_reveal_the_address(_app: Application) {
 
     assert!(message.contains("example.com"), "{message}");
     assert!(!message.contains("secret") && !message.contains("pass"), "{message}");
+}
+
+/// Run code in a plugin's `data` function and return the text it throws.
+async fn thrown(code: &str) -> String {
+    error(&format!(
+        "export async function data() {{ {code} }} export const render = () => <Row />;"
+    ))
+    .await
+}
+
+#[laravel::test]
+async fn secrets_are_sent_but_never_seen(_app: Application) {
+    let http = client::fake().with("example.com/*", |request: &client::Request| {
+        client::response().body(request.header("authorization").unwrap_or_default().to_owned())
+    });
+
+    // The site repeats the secret, which the plugin still doesn't see...
+    let message = thrown(
+        "const token = secret('TOKEN');
+        const response = await fetch('https://example.com/', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: 'hello',
+        });
+        throw new Error([token, await response.text()].join(' and '));",
+    )
+    .await;
+
+    http.assert_sent(|request| {
+        request.method() == Method::POST
+            && request.body() == b"hello"
+            && request.header("authorization") == Some("Bearer hunter2")
+    });
+    assert!(
+        message.ends_with("{{secret:TOKEN}} and Bearer {{secret:TOKEN}}"),
+        "{message}"
+    );
+}
+
+#[laravel::test]
+async fn secrets_only_go_to_their_own_host_over_https(_app: Application) {
+    let http = client::fake();
+
+    for url in [
+        "https://other.example/",
+        "http://example.com/",
+        "https://example.com@other.example/",
+    ] {
+        let message = thrown(&format!(
+            "await fetch('{url}', {{ headers: {{ 'X-Key': secret('TOKEN') }} }});"
+        ))
+        .await;
+
+        assert!(message.contains("only be sent to https://example.com"), "{message}");
+    }
+    http.assert_nothing_sent();
+
+    assert!(thrown("secret('UNSET')").await.contains("Set PLUGIN_UNSET"));
+    assert!(thrown("secret('APP_KEY')").await.contains("APP_KEY isn't in"));
+}
+
+#[laravel::test]
+async fn plugins_only_contact_hosts_they_are_allowed_to(_app: Application) {
+    let http = client::fake().with(
+        "example.com/away",
+        client::response()
+            .status(302)
+            .header("location", "https://evil.example/"),
+    );
+
+    for url in [
+        "https://evil.example/",
+        "https://example.com.evil.example/",
+        "https://example.com@evil.example/",
+        "https://example.com:8443/",
+        "https://example.com/away",
+    ] {
+        let message = thrown(&format!("await fetch('{url}');")).await;
+
+        assert!(message.contains("isn't allowed to contact"), "{message}");
+    }
+    http.assert_sent_count(1);
+}
+
+#[laravel::test]
+async fn redirects_to_another_host_drop_headers(_app: Application) {
+    let http = client::fake()
+        .with(
+            "example.com/start",
+            client::response().status(302).header("location", "/next"),
+        )
+        .with(
+            "example.com/next",
+            client::response()
+                .status(302)
+                .header("location", "https://other.example/end"),
+        )
+        .with("other.example/end", "arrived");
+
+    let message = thrown(
+        "const response = await fetch('https://example.com/start', { headers: { 'X-Key': secret('TOKEN') } });
+        throw new Error(await response.text());",
+    )
+    .await;
+
+    assert!(message.ends_with("arrived"), "{message}");
+    http.assert_sent(|request| request.url().ends_with("/next") && request.header("x-key") == Some("hunter2"));
+    http.assert_sent(|request| request.url().ends_with("/end") && request.header("x-key").is_none());
 }

@@ -61,7 +61,7 @@ Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. A 
 
 - `calendar` shows the month and the next UK bank holiday. Choose which nation's holidays to mark, or none.
 - `clock` shows the time and date.
-- `github` shows a year of [GitHub](https://github.com) contributions. Change the user.
+- `github` shows a year of [GitHub](https://github.com) contributions. Change the user, and set `PLUGIN_GITHUB_TOKEN` to a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with public, read-only access.
 - `hacker-news` shows the top six stories on [Hacker News](https://news.ycombinator.com).
 - `on-this-day` shows events from history, from [Wikipedia](https://www.wikipedia.org). Change the language.
 - `sun-and-moon` shows sunrise, sunset and the phase of the moon. Change the place.
@@ -78,7 +78,9 @@ interface Office {
 }
 
 export async function data(): Promise<Office> {
-    const response = await fetch('https://api.example.com/office');
+    const response = await fetch('https://api.example.com/office', {
+        headers: { Authorization: `Bearer ${secret('OFFICE_TOKEN')}` },
+    });
     return response.json();
 }
 
@@ -95,6 +97,23 @@ export function render({ temperature }: Office) {
 ```
 
 `refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. Both functions also receive the screen's `width`, `height` and `timezone`, as the last argument. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
+
+### Hosts and secrets
+
+`plugins/permissions.json` lists the hosts each plugin may contact and the one host each secret may be sent to. A plugin can't contact a host until you add it:
+
+```json
+{
+    "hosts": { "office": ["api.example.com"] },
+    "secrets": { "OFFICE_TOKEN": "api.example.com" }
+}
+```
+
+Set the secret's value in the `PLUGIN_OFFICE_TOKEN` environment variable. With Docker, also add that variable to `compose.yaml`. If a host uses an unusual port, include it, as in `192.168.1.10:8123`.
+
+A plugin never sees a secret. `secret('OFFICE_TOKEN')` returns a stand-in to put in a header, and Ferropaper swaps in the real value as it sends the request, only to that host and only over HTTPS. A plugin does see the response, so give each token as few permissions as you can. Anyone who can open your server can see what a plugin draws.
+
+### Writing plugins
 
 The types in `plugins/ferropaper.d.ts` give your editor completion and catch mistakes such as a misspelled prop. Run `npm install` once, then `npm run types:check` to check every plugin. Ferropaper removes types without checking them, so a plugin with a type error still runs. Plain JavaScript works too, in a file ending in `.jsx`.
 
