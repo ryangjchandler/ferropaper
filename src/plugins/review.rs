@@ -16,7 +16,7 @@ pub struct Review {
     version: String,
     commit: String,
     sha256: String,
-    filename: &'static str,
+    filename: String,
     permissions: PermissionRequest,
     installed_version: Option<String>,
     /// Whether exactly this code is installed from this release.

@@ -46,7 +46,7 @@ async fn review(app: &Application, source: &str) -> Value {
     let page = page.assert_ok().assert_inertia();
     page.component("InstalledPlugins/Create");
 
-    json!({ "review": page.prop("review"), "error": page.prop("error") })
+    json!({ "review": page.prop("review"), "plugins": page.prop("plugins"), "error": page.prop("error") })
 }
 
 async fn install(app: &Application, review: &Value) -> TestResponse {
@@ -187,6 +187,80 @@ async fn an_update_shows_what_changed_and_keeps_settings(app: Application) {
         .equals("devices.0.plugin", "someone/trains")
         .equals("devices.0.settings.0.value", "York");
     app.assert_database_count("installed_plugins", 1).await;
+}
+
+#[laravel::test]
+async fn a_repository_can_have_several_plugins(app: Application) {
+    let latest = client::response()
+        .status(302)
+        .header("location", "https://github.com/someone/plugins/releases/tag/v1");
+    let http = client::fake()
+        .with("github.com/someone/plugins/releases/latest", latest)
+        .with("plugins.git/info/refs*", format!("003d{FIRST} refs/tags/v1\n0000"))
+        .with(
+            &format!("/{FIRST}/ferropaper.json"),
+            json!({ "plugins": ["trains", "uk/buses"] }),
+        )
+        .with(&format!("/{FIRST}/trains/plugin.tsx"), TRAINS)
+        .with(
+            &format!("/{FIRST}/uk/buses/plugin.jsx"),
+            "export const render = () => { throw new Error('No buses'); };",
+        )
+        .with("*", 404);
+
+    let choices = review(&app, "someone/plugins").await;
+    assert_eq!(
+        choices["plugins"],
+        json!(["someone/plugins/trains", "someone/plugins/uk/buses"])
+    );
+    assert_eq!(choices["review"], Value::Null);
+    assert_eq!(choices["error"], Value::Null);
+
+    for name in ["someone/plugins/trains", "someone/plugins/uk/buses"] {
+        let reviewed = review(&app, name).await;
+        assert_eq!(reviewed["review"]["name"], name);
+        install(&app, &reviewed).await.assert_redirect_to("/");
+    }
+    let error = review(&app, "someone/plugins/boats").await["error"].clone();
+    assert!(error.as_str().unwrap().contains("has no boats/plugin.tsx"), "{error}");
+    drop(http);
+
+    app.get("/api/previews/someone/plugins/trains").await.assert_ok();
+    let error = plugins::render("someone/plugins/uk/buses", &Value::Null)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(error.starts_with("uk/buses/plugin.jsx:1:"), "{error}");
+
+    // Each one is separate from then on...
+    app.delete("/installed-plugins/someone/plugins/trains").from("/").await;
+    app.get("/").await.assert_inertia().equals(
+        "installed",
+        json!([{ "name": "someone/plugins/uk/buses", "version": "v1", "commit": FIRST }]),
+    );
+}
+
+#[laravel::test]
+async fn a_list_of_plugins_has_to_make_sense(app: Application) {
+    for (list, expected) in [
+        ("{", "ferropaper.json: "),
+        (r#"{ "plugin": ["trains"] }"#, "missing field `plugins`"),
+        (r#"{ "plugins": [] }"#, "doesn't list any plugins"),
+        (r#"{ "plugins": ["trains", "../other"] }"#, "`../other` must be"),
+        (r#"{ "plugins": ["Trains"] }"#, "`Trains` must be"),
+    ] {
+        let latest = client::response()
+            .status(302)
+            .header("location", "https://github.com/someone/plugins/releases/tag/v1");
+        let _http = client::fake()
+            .with("github.com/someone/plugins/releases/latest", latest)
+            .with("plugins.git/info/refs*", format!("003d{FIRST} refs/tags/v1\n0000"))
+            .with("/ferropaper.json", list)
+            .with("*", 404);
+        let error = review(&app, "someone/plugins").await["error"].clone();
+
+        assert!(error.as_str().unwrap().contains(expected), "{expected}: {error}");
+    }
 }
 
 #[laravel::test]

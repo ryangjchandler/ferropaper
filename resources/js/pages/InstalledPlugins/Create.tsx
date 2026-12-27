@@ -23,13 +23,14 @@ interface Review {
 interface Props {
     source: string;
     review: Review | null;
+    plugins: string[];
     error: string | null;
 }
 
 const buttonStyle =
     'cursor-pointer rounded-lg bg-stone-900 px-4 py-2 font-medium text-white hover:bg-stone-700 disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white';
 
-export default function Create({ source, review, error }: Props) {
+export default function Create({ source, review, plugins, error }: Props) {
     return (
         <>
             <Head title="Install a plugin" />
@@ -44,6 +45,8 @@ export default function Create({ source, review, error }: Props) {
                     </div>
 
                     <SourceForm key={source} source={source} error={error} />
+
+                    {plugins.length > 0 && <Choices plugins={plugins} />}
 
                     {review && <ReviewSection review={review} />}
                 </main>
@@ -90,6 +93,30 @@ function SourceForm({ source, error }: { source: string; error: string | null })
     );
 }
 
+function Choices({ plugins }: { plugins: string[] }) {
+    return (
+        <section aria-labelledby="choices" className="flex flex-col gap-3">
+            <h2 id="choices" className="text-lg font-medium">
+                Choose a plugin
+            </h2>
+            <ul className="flex flex-col divide-y divide-stone-900/10 dark:divide-white/10">
+                {plugins.map((name) => (
+                    <li key={name} className="flex items-baseline justify-between gap-4 py-3">
+                        <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
+                        <Link
+                            href="/installed-plugins/create"
+                            data={{ source: name }}
+                            className="underline underline-offset-4"
+                        >
+                            Review<span className="sr-only"> {name}</span>
+                        </Link>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
 function ReviewSection({ review }: { review: Review }) {
     const { name, version, commit, filename, permissions, installed_version, is_installed, is_replaced } = review;
     const asksForNothing = permissions.hosts.length === 0 && permissions.secrets.length === 0;
@@ -104,7 +131,7 @@ function ReviewSection({ review }: { review: Review }) {
                     {installed_version !== null && installed_version !== version && `${installed_version} → `}
                     {version} ·{' '}
                     <a
-                        href={`https://github.com/${name}/blob/${commit}/${filename}`}
+                        href={`https://github.com/${name.split('/', 2).join('/')}/blob/${commit}/${filename}`}
                         target="_blank"
                         rel="noreferrer"
                         className="underline underline-offset-4"

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 pub use access::{Access, Secret};
-pub use github::Release;
+pub use github::Latest;
 pub use permissions::Permissions;
 pub use review::Review;
 pub use settings::{SettingSummary, Settings};
@@ -268,7 +268,7 @@ fn is_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-/// Installed plugins are named after their repository, such as `someone/trains`.
+/// Installed plugins are named after their repository, such as `someone/trains`, and the folder they're in if any.
 fn is_installed(name: &str) -> bool {
     name.contains('/')
 }

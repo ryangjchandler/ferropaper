@@ -5,7 +5,7 @@ use laravel::time::Timestamp;
 #[model]
 pub struct InstalledPlugin {
     pub id: u64,
-    /// Its repository on GitHub in lowercase, such as `someone/trains`.
+    /// Its repository on GitHub in lowercase, such as `someone/trains`, then its folder if it has one.
     pub name: String,
     /// The release's tag.
     pub version: String,
@@ -13,6 +13,7 @@ pub struct InstalledPlugin {
     pub commit: String,
     /// The hash of `code`, which has to match each time it runs.
     pub sha256: String,
+    /// The file's path in the repository.
     pub filename: String,
     pub code: String,
     pub created_at: Timestamp,

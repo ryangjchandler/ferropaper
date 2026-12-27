@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::models::{Device, InstalledPlugin, PluginSetting};
-use crate::plugins::{Release, Review};
+use crate::plugins::{Latest, Review};
 
 #[laravel::query]
 pub struct ReviewPlugin {
@@ -16,22 +16,21 @@ pub struct ReviewPlugin {
 pub async fn create(Query(query): Query<ReviewPlugin>) -> laravel::Result<Page> {
     let source = query.source.unwrap_or_default();
 
-    let (review, error) = if source.is_empty() {
-        (None, None)
-    } else {
-        match Release::latest(&source).await {
-            Ok(release) => {
+    let (mut review, mut plugins, mut error) = (None, Vec::new(), None);
+    if !source.is_empty() {
+        match Latest::fetch(&source).await {
+            Ok(Latest::Plugin(release)) => {
                 let installed = find(&release.name).await?;
-
-                (Some(Review::new(release, installed)), None)
+                review = Some(Review::new(release, installed));
             }
-            Err(message) => (None, Some(message)),
+            Ok(Latest::Plugins(names)) => plugins = names,
+            Err(message) => error = Some(message),
         }
-    };
+    }
 
     Ok(inertia::render(
         "InstalledPlugins/Create",
-        props! { source, review, error },
+        props! { source, review, plugins, error },
     ))
 }
 
@@ -48,8 +47,9 @@ pub struct InstallPlugin {
 }
 
 pub async fn store(Valid(form): Valid<InstallPlugin>) -> laravel::Result<Redirect> {
-    let release = match Release::latest(&form.source).await {
-        Ok(release) => release,
+    let release = match Latest::fetch(&form.source).await {
+        Ok(Latest::Plugin(release)) => release,
+        Ok(Latest::Plugins(_)) => invalid!(source => "Choose one of this repository's plugins."),
         Err(message) => invalid!(source => message),
     };
     // Fetch it again rather than trust the form, and only install what was on the page...

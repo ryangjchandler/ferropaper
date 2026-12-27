@@ -72,7 +72,7 @@ To change a plugin's place, user or other options, select **Settings** next to *
 
 ### Installing plugins
 
-To add a plugin someone else made, select **Install a plugin** on the home page and enter its GitHub repository, such as `someone/trains`. You see the latest release's permissions and code before anything is saved. Read both, because installing allows what the plugin asks for.
+To add a plugin someone else made, select **Install a plugin** on the home page and enter its GitHub repository, such as `someone/trains`. If the repository has several plugins, choose one, or enter its folder too, as in `someone/plugins/trains`. You see the latest release's permissions and code before anything is saved. Read both, because installing allows what the plugin asks for.
 
 Ferropaper stores the code in its database with the release, commit and hash, so a plugin keeps working and stays the same whatever happens on GitHub. It checks the hash each time the plugin runs. Plugins never update themselves: select **Check for updates** to see what changed since your version, then choose whether to update. Devices keep their settings.
 
@@ -166,9 +166,19 @@ To see what a plugin draws, open `/api/previews/` followed by its name, such as 
 
 ### Publishing a plugin
 
-Put the plugin in a public GitHub repository of its own, as `plugin.tsx` or `plugin.jsx` at the top level, then publish a [release](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository). People install it by the repository's name. Drafts and pre-releases are ignored.
+Put the plugin in a public GitHub repository, as `plugin.tsx` or `plugin.jsx` at the top level, then publish a [release](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository). People install it by the repository's name. Drafts and pre-releases are ignored.
 
 The plugin has to be a single file of up to 256 KB. Keep its code readable, because people review it before they install it. To publish an update, make another release with a new tag.
+
+To keep several plugins in one repository, give each its own folder with a `plugin.tsx`, and list the folders in a `ferropaper.json` file at the top level:
+
+```json
+{
+    "plugins": ["trains", "buses"]
+}
+```
+
+Folder names have to be in lowercase, and can be nested, such as `uk/trains`. People install each plugin separately. They all share the repository's latest release, so a release has to include every plugin.
 
 ## License
 
