@@ -1,0 +1,119 @@
+// Change this to show someone else's contributions.
+const user = 'ryangjchandler';
+
+export const refresh = 30 * 60;
+
+interface Day {
+    date: string;
+    /** From 0 for nothing to 4 for the busiest days, as GitHub shades them. */
+    level: number;
+    count: number;
+}
+
+export async function data() {
+    // GitHub's API needs a token for this, so read the graph from the profile page instead.
+    const response = await fetch(`https://github.com/users/${user}/contributions`);
+    if (!response.ok) throw new Error(`GitHub answered with status ${response.status}`);
+
+    const page = await response.text();
+    const counts = new Map(
+        [...page.matchAll(/<tool-tip[^>]* for="([^"]+)"[^>]*>(\d*)/g)].map(([, id, count]) => [id, Number(count)]),
+    );
+    const days: Day[] = [...page.matchAll(/data-date="([^"]+)" id="([^"]+)" data-level="(\d)"/g)]
+        .map(([, date, id, level]) => ({ date, level: Number(level), count: counts.get(id) ?? 0 }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+    if (days.length === 0) throw new Error('GitHub has changed how it shows contributions');
+
+    return { updated: date('now', '%H:%M'), days };
+}
+
+export function render({ updated, days }: DataOf<typeof data>, { width }: Screen) {
+    const total = days.reduce((sum, { count }) => sum + count, 0);
+    const busiest = days.reduce((best, day) => (day.count > best.count ? day : best));
+    const lastWeek = days.slice(-7).reduce((sum, { count }) => sum + count, 0);
+
+    return (
+        <Column padding={32} justify="between">
+            <Row justify="between" align="end">
+                <Row gap={20} align="end">
+                    <Text font="serif" size={140} lineHeight={0.8}>
+                        {total.toLocaleString('en')}
+                    </Text>
+                    <Text size={20}>{'contributions in\nthe last year'}</Text>
+                </Row>
+                <Column gap={4}>
+                    <Text size={24} align="end">
+                        {user}
+                    </Text>
+                    <Text size={14} align="end">
+                        Updated {updated}
+                    </Text>
+                </Column>
+            </Row>
+
+            <Graph days={days} width={width - 64} />
+
+            <Row gap={24}>
+                <Stat label="Last 7 days" value={lastWeek} />
+                <Stat label="Current streak" value={plural(streak(days), 'day')} />
+                <Stat label={`Busiest day, ${date(busiest.date, '%-d %B')}`} value={busiest.count} />
+            </Row>
+        </Column>
+    );
+}
+
+function Stat({ label, value }: { label: string; value: string | number }) {
+    return (
+        <Column grow={1} gap={4}>
+            <Column height={1} background="black" />
+            <Text size={14}>{label}</Text>
+            <Text font="serif" size={48} lineHeight={1}>
+                {value}
+            </Text>
+        </Column>
+    );
+}
+
+// How wide each level's square is, in pixels.
+const sizes = [2, 5, 7, 9, 12];
+
+function Graph({ days, width }: { days: Day[]; width: number }) {
+    // Each column is a week that starts on a Sunday.
+    const offset = new Date(days[0].date).getUTCDay();
+    const columns = Math.ceil((offset + days.length) / 7);
+    const step = width / columns;
+
+    return (
+        <svg width={width} height={Math.ceil(20 + step * 7)} font-family="Inter" font-weight="500" font-size="13">
+            {days.map(({ date: day, level }, index) => {
+                const x = Math.round(Math.floor((index + offset) / 7) * step);
+                const y = Math.round(20 + ((index + offset) % 7) * step);
+                const inset = Math.floor((step - sizes[level]) / 2);
+                // The last columns have no room for a label.
+                const startsMonth = day.endsWith('-01') && x < width - 2 * step;
+
+                return (
+                    <>
+                        {startsMonth && (
+                            <text x={x} y="12">
+                                {date(day, '%b')}
+                            </text>
+                        )}
+                        <rect x={x + inset} y={y + inset} width={sizes[level]} height={sizes[level]} />
+                    </>
+                );
+            })}
+        </svg>
+    );
+}
+
+/** Days in a row with a contribution. Today doesn't end a streak until it's over. */
+function streak(days: Day[]): number {
+    const latest = days.at(-1)?.count ? days : days.slice(0, -1);
+
+    return latest.length - 1 - latest.findLastIndex(({ count }) => count === 0);
+}
+
+function plural(count: number, unit: string): string {
+    return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}

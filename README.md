@@ -57,11 +57,16 @@ There's no login yet, so anyone who can open the home page can change these.
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. A new file appears on the home page without a rebuild, so you can [show it on a device](#device-settings). Ferropaper comes with three:
+Each screen is a plugin: one TypeScript file in `plugins/`, ending in `.tsx`. A new file appears on the home page without a rebuild, so you can [show it on a device](#device-settings). Ferropaper comes with eight, and those with settings keep them at the top of their file:
 
+- `calendar` shows the month and the next UK bank holiday. Choose which nation's holidays to mark, or none.
 - `clock` shows the time and date.
-- `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com). Change the place at the top of `plugins/weather.tsx`.
+- `github` shows a year of [GitHub](https://github.com) contributions. Change the user.
+- `hacker-news` shows the top six stories on [Hacker News](https://news.ycombinator.com).
+- `on-this-day` shows events from history, from [Wikipedia](https://www.wikipedia.org). Change the language.
+- `sun-and-moon` shows sunrise, sunset and the phase of the moon. Change the place.
 - `test-card` shows how much detail a screen can hold.
+- `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com). Change the place.
 
 A plugin exports a `render` function, and can export a `data` function to fetch what it shows:
 

@@ -303,7 +303,19 @@ async fn each_device_shows_its_own_plugin(app: Application) {
     let home = app.get("/").await;
     assert!(home.text().contains("status 503"));
     home.assert_inertia()
-        .equals("plugins", json!(["clock", "test-card", "weather"]))
+        .equals(
+            "plugins",
+            json!([
+                "calendar",
+                "clock",
+                "github",
+                "hacker-news",
+                "on-this-day",
+                "sun-and-moon",
+                "test-card",
+                "weather",
+            ]),
+        )
         .equals("devices.0.plugin", "test-card")
         .equals("devices.0.plugin_error", Value::Null)
         .equals("devices.1.plugin", "weather");
