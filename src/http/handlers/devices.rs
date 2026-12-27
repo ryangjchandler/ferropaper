@@ -8,8 +8,9 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::config::display::Display;
-use crate::models::Device;
-use crate::{plugins, screen};
+use crate::models::{Device, PluginApproval};
+use crate::plugins::{self, PermissionRequest, Permissions};
+use crate::screen;
 
 // The page is public and a MAC address is enough to fetch a device's API key, so never include it...
 #[derive(Serialize)]
@@ -22,7 +23,7 @@ struct DeviceSummary {
     /// Whether it should have checked in again by now.
     is_overdue: bool,
     plugin: String,
-    /// What went wrong, if its plugin fails.
+    /// What went wrong, if its plugin is allowed to run and fails.
     plugin_error: Option<String>,
     /// In seconds.
     refresh_rate: i32,
@@ -37,6 +38,12 @@ struct DeviceSummary {
     is_charging: Option<bool>,
     wifi_signal: Option<i32>,
     firmware_version: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ApprovalSummary {
+    plugin: String,
+    permissions: Permissions,
 }
 
 #[derive(Serialize)]
@@ -98,23 +105,45 @@ impl DeviceSummary {
 
 pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
     let mut devices = Vec::new();
+    let mut requests: HashMap<String, PermissionRequest> = HashMap::new();
     let mut errors = HashMap::new();
 
     for device in Device::query().order_by(Device::id.asc()).get().await? {
         let plugin = device.plugin.clone().unwrap_or_else(|| display.plugin.clone());
 
         if !errors.contains_key(&plugin) {
-            errors.insert(plugin.clone(), plugins::render(&plugin).await?.err());
+            // A plugin that's waiting to be allowed hasn't gone wrong...
+            let error = match plugins::permission_request(&plugin).await? {
+                Some(request) => {
+                    requests.insert(plugin.clone(), request);
+                    None
+                }
+                None => plugins::render(&plugin).await?.err(),
+            };
+            errors.insert(plugin.clone(), error);
         }
 
         let error = errors[&plugin].clone();
         devices.push(DeviceSummary::new(device, plugin, error, &display.timezone)?);
     }
 
+    let approvals: Vec<ApprovalSummary> = PluginApproval::query()
+        .order_by(PluginApproval::plugin.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|approval| ApprovalSummary {
+            plugin: approval.plugin,
+            permissions: approval.permissions,
+        })
+        .collect();
+
     Ok(inertia::render(
         "Devices/Index",
         props! {
             devices,
+            permission_requests => requests,
+            approvals,
             screen => json!({
                 "width": screen::WIDTH,
                 "height": screen::HEIGHT,

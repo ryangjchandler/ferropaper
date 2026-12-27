@@ -3,6 +3,11 @@ const user = 'ryangjchandler';
 
 export const refresh = 30 * 60;
 
+export const permissions: Permissions = {
+    hosts: ['api.github.com'],
+    secrets: { GITHUB_TOKEN: 'api.github.com' },
+};
+
 interface Day {
     date: string;
     /** From 0 for nothing to 4 for the busiest days, as GitHub shades them. */

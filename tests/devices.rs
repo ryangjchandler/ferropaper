@@ -1,5 +1,7 @@
-use app::models::Device;
+use app::models::{Device, PluginApproval};
+use app::plugins::Permissions;
 use laravel::http::client;
+use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -203,6 +205,7 @@ async fn a_device_keeps_its_last_screen_when_a_plugin_fails(app: Application) {
         },
     });
     let setup = set_up(&app, MAC).await;
+    allow(&app, "weather", WEATHER_REQUEST).await;
 
     let http = client::fake().with("api.open-meteo.com/*", forecast);
     let first = check_in(&app, &setup).await;
@@ -272,6 +275,87 @@ async fn each_device_has_its_own_refresh_rate(app: Application) {
     assert_eq!(check_in(&app, &setup).await["refresh_rate"], 3600);
 }
 
+/// Allow whatever a plugin asks for, as someone would after reading it on the home page.
+async fn allow(app: &Application, plugin: &str, request: &str) -> TestResponse {
+    app.put(format!("/plugins/{plugin}/approval"))
+        .from("/")
+        .form([("request", request)])
+        .await
+}
+
+const WEATHER_REQUEST: &str = r#"{"hosts":["api.open-meteo.com"],"secrets":{}}"#;
+
+#[laravel::test]
+async fn a_plugin_waits_to_be_allowed(app: Application) {
+    let http = client::fake();
+    let setup = set_up(&app, MAC).await;
+    let clock = check_in(&app, &setup).await;
+    set_plugin(&app, &setup, "weather").await;
+
+    // Until then the device keeps its last screen...
+    assert_eq!(check_in(&app, &setup).await["filename"], clock["filename"]);
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("permission_requests.weather.request", WEATHER_REQUEST)
+        .equals("permission_requests.weather.hosts.0.is_new", false)
+        .equals("devices.0.plugin_error", Value::Null)
+        .equals("approvals", json!([]));
+
+    // Only what the plugin asks for now can be allowed...
+    for (plugin, request) in [
+        ("weather", r#"{"hosts":["evil.example"],"secrets":{}}"#),
+        ("github", WEATHER_REQUEST),
+        ("nothing", WEATHER_REQUEST),
+    ] {
+        allow(&app, plugin, request)
+            .await
+            .assert_redirect_back_with_errors(&["request"]);
+    }
+    http.assert_nothing_sent();
+
+    allow(&app, "weather", WEATHER_REQUEST)
+        .await
+        .assert_redirect_back_without_errors();
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("permission_requests", json!({}))
+        .equals("approvals.0.plugin", "weather");
+    http.assert_sent_count(1);
+
+    app.delete("/plugins/weather/approval").from("/").await;
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("permission_requests.weather.request", WEATHER_REQUEST);
+}
+
+#[laravel::test]
+async fn a_plugin_that_asks_for_more_waits_again(app: Application) {
+    let setup = set_up(&app, MAC).await;
+    set_plugin(&app, &setup, "github").await;
+
+    // As if an older version had only asked for the host...
+    let permissions = Permissions {
+        hosts: ["api.github.com".to_owned()].into(),
+        ..Permissions::default()
+    };
+    create!(PluginApproval {
+        plugin: "github",
+        permissions
+    })
+    .await
+    .unwrap();
+
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("permission_requests.github.hosts.0.is_new", false)
+        .equals("permission_requests.github.secrets.0.name", "GITHUB_TOKEN")
+        .equals("permission_requests.github.secrets.0.is_new", true);
+}
+
 async fn set_plugin(app: &Application, setup: &Value, plugin: &str) -> TestResponse {
     let friendly_id = setup["friendly_id"].as_str().unwrap();
 
@@ -291,6 +375,7 @@ async fn each_device_shows_its_own_plugin(app: Application) {
         .await
         .assert_redirect_back_without_errors();
     set_plugin(&app, &other, "weather").await;
+    allow(&app, "weather", WEATHER_REQUEST).await;
 
     let _http = client::fake().with("api.open-meteo.com/*", 503);
 

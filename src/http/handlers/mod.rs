@@ -2,6 +2,7 @@ pub mod devices;
 pub mod display;
 pub mod logs;
 pub mod plugin;
+pub mod plugin_approvals;
 pub mod previews;
 pub mod quiet_hours;
 pub mod refresh_rate;

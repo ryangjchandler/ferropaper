@@ -53,7 +53,7 @@ To save battery overnight, select **Set quiet hours** under a device. The times 
 
 Changes apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
-There's no login yet, so anyone who can open the home page can change these.
+There's no login yet, so anyone who can open the home page can change these and allow plugins.
 
 ## Plugins
 
@@ -76,6 +76,11 @@ export const refresh = 15 * 60;
 interface Office {
     temperature: number;
 }
+
+export const permissions: Permissions = {
+    hosts: ['api.example.com'],
+    secrets: { OFFICE_TOKEN: 'api.example.com' },
+};
 
 export async function data(): Promise<Office> {
     const response = await fetch('https://api.example.com/office', {
@@ -100,16 +105,18 @@ export function render({ temperature }: Office) {
 
 ### Hosts and secrets
 
-`plugins/permissions.json` lists the hosts each plugin may contact and the one host each secret may be sent to. A plugin can't contact a host until you add it:
+A plugin says which hosts it contacts and which secrets it sends them, in an export named `permissions`:
 
-```json
-{
-    "hosts": { "office": ["api.example.com"] },
-    "secrets": { "OFFICE_TOKEN": "api.example.com" }
-}
+```tsx
+export const permissions: Permissions = {
+    hosts: ['api.example.com'],
+    secrets: { OFFICE_TOKEN: 'api.example.com' },
+};
 ```
 
-Set the secret's value in the `PLUGIN_OFFICE_TOKEN` environment variable. With Docker, also add that variable to `compose.yaml`. If a host uses an unusual port, include it, as in `192.168.1.10:8123`.
+When you first show the plugin on a device, the home page lists what it asks for. The plugin runs once you select **Allow**, and has to wait again if it later asks for more. Approvals cover the request, not the code, so check a plugin before you replace its file. To take one back, select **Remove** under **Allowed plugins**.
+
+Set each secret's value in an environment variable that starts with `PLUGIN_`, here `PLUGIN_OFFICE_TOKEN`. With Docker, also add that variable to `compose.yaml`. If a host uses an unusual port, include it, as in `192.168.1.10:8123`.
 
 A plugin never sees a secret. `secret('OFFICE_TOKEN')` returns a stand-in to put in a header, and Ferropaper swaps in the real value as it sends the request, only to that host and only over HTTPS. A plugin does see the response, so give each token as few permissions as you can. Anyone who can open your server can see what a plugin draws.
 

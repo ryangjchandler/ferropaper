@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -7,7 +7,8 @@ use laravel::http::client::{self, Client, reqwest};
 use serde::Deserialize;
 use url::Url;
 
-const PERMISSIONS: &str = "plugins/permissions.json";
+use super::permissions::Permissions;
+
 const MAX_REDIRECTS: usize = 5;
 
 // Redirects are followed below instead, because each one needs the same checks as the first request...
@@ -15,20 +16,9 @@ static CLIENT: LazyLock<Client> = LazyLock::new(|| {
     Client::new().configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
 });
 
-/// What `plugins/permissions.json` allows.
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct Permissions {
-    /// The hosts each plugin may contact.
-    hosts: HashMap<String, Vec<String>>,
-    /// The one host that each secret may be sent to.
-    secrets: BTreeMap<String, String>,
-}
-
 /// What one plugin may contact, and the secrets it may send there.
-#[derive(Default)]
 pub struct Access {
-    pub hosts: Vec<String>,
+    pub hosts: BTreeSet<String>,
     pub secrets: Vec<Secret>,
 }
 
@@ -48,20 +38,10 @@ pub struct Outgoing {
 }
 
 impl Access {
-    /// Read what the named plugin is allowed to do.
-    pub async fn load(plugin: &str) -> laravel::Result<Result<Self, String>> {
-        let json = match tokio::fs::read(laravel::config().app.base_path.join(PERMISSIONS)).await {
-            Ok(json) => json,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Ok(Self::default())),
-            Err(error) => return Err(error.into()),
-        };
-        let mut permissions: Permissions = match serde_json::from_slice(&json) {
-            Ok(permissions) => permissions,
-            Err(error) => return Ok(Err(format!("{PERMISSIONS}: {error}"))),
-        };
-
-        Ok(Ok(Self {
-            hosts: permissions.hosts.remove(plugin).unwrap_or_default(),
+    /// Give a plugin what it was allowed, with its secrets' values from the environment.
+    pub fn new(permissions: Permissions) -> Self {
+        Self {
+            hosts: permissions.hosts,
             secrets: permissions
                 .secrets
                 .into_iter()
@@ -74,7 +54,7 @@ impl Access {
                     host,
                 })
                 .collect(),
-        }))
+        }
     }
 
     /// What a plugin gets in place of a secret. The secret itself never enters the JavaScript engine.
@@ -83,7 +63,7 @@ impl Access {
             .secrets
             .iter()
             .find(|secret| secret.name == name)
-            .ok_or_else(|| format!("The secret {name} isn't in {PERMISSIONS}"))?;
+            .ok_or_else(|| format!("Add {name} to `secrets` in this plugin's `permissions`"))?;
 
         if secret.value.is_none() {
             return Err(format!(
@@ -113,9 +93,9 @@ impl Access {
 
         for _ in 0..=MAX_REDIRECTS {
             let host = host(&url);
-            if !self.hosts.iter().any(|allowed| allowed.eq_ignore_ascii_case(&host)) {
+            if !self.hosts.contains(&host) {
                 return Err(format!(
-                    "This plugin isn't allowed to contact {host}. Allow it in {PERMISSIONS}"
+                    "This plugin isn't allowed to contact {host}. Add it to `hosts` in its `permissions`"
                 ));
             }
 
@@ -165,7 +145,7 @@ impl Access {
                 continue;
             };
 
-            if url.scheme() != "https" || !secret.host.eq_ignore_ascii_case(&host(url)) {
+            if url.scheme() != "https" || secret.host != host(url) {
                 return Err(format!("{} can only be sent to https://{}", secret.name, secret.host));
             }
             header = header.replace(&stand_in, value);
@@ -190,7 +170,7 @@ impl Secret {
 }
 
 /// A URL's host, with its port when that isn't the usual one.
-fn host(url: &Url) -> String {
+pub fn host(url: &Url) -> String {
     let host = url.host_str().unwrap_or_default();
 
     match url.port() {

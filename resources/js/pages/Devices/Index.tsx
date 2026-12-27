@@ -27,8 +27,21 @@ interface Device {
     firmware_version: string | null;
 }
 
+interface PermissionRequest {
+    request: string;
+    hosts: { host: string; is_new: boolean }[];
+    secrets: { name: string; host: string; is_new: boolean }[];
+}
+
+interface Approval {
+    plugin: string;
+    permissions: { hosts: string[]; secrets: Record<string, string> };
+}
+
 interface Props {
     devices: Device[];
+    permission_requests: Record<string, PermissionRequest>;
+    approvals: Approval[];
     screen: Screen;
     plugins: string[];
     timezone: string;
@@ -74,7 +87,15 @@ const modelNames: Record<string, string> = {
     zectrix_note4c: 'Zectrix Note 4C',
 };
 
-export default function Index({ devices, screen, plugins, timezone, server_url }: Props) {
+export default function Index({
+    devices,
+    permission_requests,
+    approvals,
+    screen,
+    plugins,
+    timezone,
+    server_url,
+}: Props) {
     usePoll(3_000);
 
     return (
@@ -91,11 +112,14 @@ export default function Index({ devices, screen, plugins, timezone, server_url }
                         <DevicePreview
                             key={device.friendly_id}
                             device={device}
+                            permissionRequest={permission_requests[device.plugin]}
                             screen={screen}
                             plugins={plugins}
                             timezone={timezone}
                         />
                     ))}
+
+                    {approvals.length > 0 && <Approvals approvals={approvals} />}
                 </main>
             </div>
         </>
@@ -104,11 +128,13 @@ export default function Index({ devices, screen, plugins, timezone, server_url }
 
 function DevicePreview({
     device,
+    permissionRequest,
     screen,
     plugins,
     timezone,
 }: {
     device: Device;
+    permissionRequest?: PermissionRequest;
     screen: Screen;
     plugins: string[];
     timezone: string;
@@ -132,6 +158,8 @@ function DevicePreview({
 
             <LastScreen url={device.last_screen_url} screen={screen} />
 
+            {permissionRequest && <PermissionPrompt plugin={device.plugin} request={permissionRequest} />}
+
             {device.plugin_error && (
                 <div role="alert" className="flex flex-col gap-1 text-sm text-red-700 dark:text-red-400">
                     <p>
@@ -151,6 +179,103 @@ function DevicePreview({
             )}
         </section>
     );
+}
+
+function PermissionPrompt({ plugin, request }: { plugin: string; request: PermissionRequest }) {
+    const name = describePlugin(plugin);
+
+    return (
+        <Form
+            action={`/plugins/${plugin}/approval`}
+            method="put"
+            options={{ preserveScroll: true }}
+            aria-label={`Permissions for ${name}`}
+            className="flex flex-col gap-4 rounded-xl bg-white p-5 text-sm shadow-sm ring-1 ring-stone-900/10 dark:bg-stone-900 dark:ring-white/10"
+        >
+            {({ errors, processing }) => (
+                <>
+                    <div className="flex flex-col gap-1">
+                        <h3 className="text-base font-medium">{name} needs your permission</h3>
+                        <p className="max-w-prose text-stone-600 dark:text-stone-400">
+                            This device keeps its last screen until you allow the plugin to:
+                        </p>
+                    </div>
+                    <ul className="flex list-disc flex-col gap-1.5 pl-5 wrap-anywhere">
+                        {request.hosts.map(({ host, is_new }) => (
+                            <li key={host}>
+                                Contact <strong className="font-medium">{host}</strong>
+                                {is_new && <NewBadge />}
+                            </li>
+                        ))}
+                        {request.secrets.map(({ name: secret, host, is_new }) => (
+                            <li key={secret}>
+                                Send your <strong className="font-medium">{secret}</strong> secret to{' '}
+                                <strong className="font-medium">{host}</strong>
+                                {is_new && <NewBadge />}
+                            </li>
+                        ))}
+                    </ul>
+                    {errors.request && (
+                        <p role="alert" className="text-red-700 dark:text-red-400">
+                            {errors.request}
+                        </p>
+                    )}
+                    <input type="hidden" name="request" value={request.request} />
+                    <button
+                        type="submit"
+                        disabled={processing}
+                        className="cursor-pointer self-start rounded-lg bg-stone-900 px-4 py-2 font-medium text-white hover:bg-stone-700 disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white"
+                    >
+                        Allow
+                    </button>
+                </>
+            )}
+        </Form>
+    );
+}
+
+function NewBadge() {
+    return (
+        <span className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+            New
+        </span>
+    );
+}
+
+function Approvals({ approvals }: { approvals: Approval[] }) {
+    return (
+        <section aria-labelledby="approvals" className="flex flex-col gap-3">
+            <h2 id="approvals" className="text-lg font-medium">
+                Allowed plugins
+            </h2>
+            <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
+                {approvals.map(({ plugin, permissions }) => (
+                    <li key={plugin} className="flex items-baseline justify-between gap-4 py-3">
+                        <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+                            <span className="font-medium">{describePlugin(plugin)}</span>
+                            <span className="text-stone-600 dark:text-stone-400">
+                                {describePermissions(permissions)}
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => router.delete(`/plugins/${plugin}/approval`, { preserveScroll: true })}
+                            className="cursor-pointer underline underline-offset-4"
+                        >
+                            Remove<span className="sr-only"> permission for {describePlugin(plugin)}</span>
+                        </button>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function describePermissions({ hosts, secrets }: Approval['permissions']): string {
+    const contacts = `Contacts ${hosts.join(', ')}.`;
+    const sends = Object.entries(secrets).map(([secret, host]) => `Sends ${secret} to ${host}.`);
+
+    return [contacts, ...sends].join(' ');
 }
 
 function Hardware({ device }: { device: Device }) {

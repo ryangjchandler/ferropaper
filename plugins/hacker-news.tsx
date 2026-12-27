@@ -1,5 +1,7 @@
 export const refresh = 15 * 60;
 
+export const permissions: Permissions = { hosts: ['hn.algolia.com'] };
+
 interface FrontPage {
     hits: {
         title: string;

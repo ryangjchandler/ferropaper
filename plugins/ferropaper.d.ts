@@ -87,14 +87,25 @@ interface FetchOptions {
     body?: string;
 }
 
-/** Send a request to a host that `permissions.json` allows this plugin to contact. */
+/**
+ * What a plugin asks to do, in an export named `permissions`. Someone allows it on the home page before the plugin runs,
+ * and again when it asks for more. Ferropaper reads this without running the plugin, so write every value out in full.
+ */
+interface Permissions {
+    /** Hosts to contact, such as `api.example.com`, or `192.168.1.10:8123` with an unusual port. */
+    hosts?: string[];
+    /** Each secret's name, and the one host in `hosts` that it may be sent to. */
+    secrets?: Record<string, string>;
+}
+
+/** Send a request to one of the hosts in this plugin's `permissions`. */
 declare function fetch(url: string, options?: FetchOptions): Promise<FetchResponse>;
 
 /**
  * A stand-in for a secret, to put in a header. Ferropaper swaps in the real value as it sends the request, so a plugin
  * never sees it.
  *
- * @param name a name from `permissions.json`, whose value is in the `PLUGIN_<name>` environment variable
+ * @param name a name from this plugin's `permissions`, whose value is in the `PLUGIN_<name>` environment variable
  */
 declare function secret(name: string): string;
 

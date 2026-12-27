@@ -5,6 +5,8 @@ const longitude = -0.1257;
 
 export const refresh = 30 * 60;
 
+export const permissions: Permissions = { hosts: ['api.open-meteo.com'] };
+
 interface Forecast {
     daily: { sunrise: string[]; sunset: string[]; daylight_duration: number[] };
 }

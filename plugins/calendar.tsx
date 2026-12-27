@@ -3,6 +3,8 @@ const bankHolidays: string | null = 'england-and-wales';
 
 export const refresh = 6 * 60 * 60;
 
+export const permissions: Permissions = { hosts: ['www.gov.uk'] };
+
 interface Holiday {
     title: string;
     date: string;

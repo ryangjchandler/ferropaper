@@ -5,6 +5,8 @@ const longitude = -0.1257;
 
 export const refresh = 15 * 60;
 
+export const permissions: Permissions = { hosts: ['api.open-meteo.com'] };
+
 interface Forecast {
     current: {
         temperature_2m: number;

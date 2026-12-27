@@ -2,19 +2,23 @@ mod access;
 mod compiler;
 mod engine;
 mod layout;
+mod permissions;
 
 use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
+use laravel::model::create;
 use laravel::prelude::*;
 use laravel::{cache, task};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use access::{Access, Secret};
+pub use permissions::Permissions;
 
 use crate::config::display::Display;
+use crate::models::PluginApproval;
 use crate::screen::{self, HEIGHT, WIDTH};
 
 /// How long to wait before asking for data again after a plugin fails to get it.
@@ -26,17 +30,118 @@ struct Fetched {
     refresh: f64,
 }
 
+/// What a plugin asks to do that it isn't allowed to yet.
+#[derive(Serialize)]
+pub struct PermissionRequest {
+    /// Everything it asks for, to send back when allowing it.
+    request: String,
+    hosts: Vec<RequestedHost>,
+    secrets: Vec<RequestedSecret>,
+}
+
+#[derive(Serialize)]
+struct RequestedHost {
+    host: String,
+    /// Whether this wasn't part of what the plugin was allowed before.
+    is_new: bool,
+}
+
+#[derive(Serialize)]
+struct RequestedSecret {
+    name: String,
+    host: String,
+    is_new: bool,
+}
+
 /// Run the named plugin and draw its screen as a PNG.
 ///
 /// The inner error is the plugin's fault, and is written for whoever is editing it.
 pub async fn render(name: &str) -> laravel::Result<Result<Vec<u8>, String>> {
     match read(name).await? {
-        Some((filename, source)) => match Access::load(name).await? {
-            Ok(access) => draw(filename, source, access).await,
-            Err(message) => Ok(Err(message)),
-        },
+        Some((filename, source)) => {
+            let requested = match Permissions::requested(&filename, &source) {
+                Ok(requested) => requested,
+                Err(message) => return Ok(Err(message)),
+            };
+            if !allowed(name).await?.unwrap_or_default().cover(&requested) {
+                return Ok(Err(format!(
+                    "{filename}: Allow this plugin's permissions on the home page"
+                )));
+            }
+
+            draw(filename, source, Access::new(requested)).await
+        }
         None => Ok(Err(format!("There is no plugins/{name}.jsx or plugins/{name}.tsx"))),
     }
+}
+
+/// What the named plugin needs permission for before it can run, if anything.
+pub async fn permission_request(name: &str) -> laravel::Result<Option<PermissionRequest>> {
+    let Some(requested) = requested(name).await? else {
+        return Ok(None);
+    };
+    let allowed = allowed(name).await?;
+    if allowed.as_ref().is_some_and(|allowed| allowed.cover(&requested)) || requested == Permissions::default() {
+        return Ok(None);
+    }
+
+    // Only point out what's new when there's something to compare with...
+    Ok(Some(PermissionRequest {
+        request: serde_json::to_string(&requested)?,
+        hosts: requested
+            .hosts
+            .into_iter()
+            .map(|host| RequestedHost {
+                is_new: allowed.as_ref().is_some_and(|allowed| !allowed.hosts.contains(&host)),
+                host,
+            })
+            .collect(),
+        secrets: requested
+            .secrets
+            .into_iter()
+            .map(|(name, host)| RequestedSecret {
+                is_new: allowed
+                    .as_ref()
+                    .is_some_and(|allowed| allowed.secrets.get(&name) != Some(&host)),
+                name,
+                host,
+            })
+            .collect(),
+    }))
+}
+
+/// Allow what the named plugin asks for, unless that's no longer what `request` says.
+pub async fn approve(name: &str, request: &str) -> laravel::Result<bool> {
+    let Some(permissions) = requested(name).await? else {
+        return Ok(false);
+    };
+    if serde_json::to_string(&permissions)? != request {
+        return Ok(false);
+    }
+
+    PluginApproval::update_or_create(
+        PluginApproval::plugin.eq(name),
+        create!(PluginApproval { permissions, .. }),
+    )
+    .await?;
+
+    Ok(true)
+}
+
+/// What the named plugin asks for, or `None` if it can't be read.
+async fn requested(name: &str) -> laravel::Result<Option<Permissions>> {
+    Ok(read(name)
+        .await?
+        .and_then(|(filename, source)| Permissions::requested(&filename, &source).ok()))
+}
+
+async fn allowed(name: &str) -> laravel::Result<Option<Permissions>> {
+    let approval = PluginApproval::query()
+        .filter(PluginApproval::plugin.eq(name))
+        .first()
+        .await?;
+
+    Ok(approval.map(|approval| approval.permissions))
 }
 
 /// Run a plugin's source code and draw its screen as a PNG.

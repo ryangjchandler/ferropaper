@@ -1,8 +1,11 @@
-// Change this to read another language's Wikipedia. Only some have this feed, such as de, fr and es.
+// Change this and the host in `permissions` to read another language's Wikipedia. Only some have this feed, such as
+// de, fr and es.
 const language = 'en';
 const count = 4;
 
 export const refresh = 60 * 60;
+
+export const permissions: Permissions = { hosts: ['en.wikipedia.org'] };
 
 interface Feed {
     selected: { year: number; text: string }[];

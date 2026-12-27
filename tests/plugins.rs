@@ -1,11 +1,11 @@
-use app::plugins::{self, Access, Secret};
+use app::plugins::{self, Access, Permissions, Secret};
 use laravel::http::{Method, client};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
 async fn draw(source: &str) -> Result<Vec<u8>, String> {
     let access = Access {
-        hosts: vec!["example.com".to_owned(), "other.example".to_owned()],
+        hosts: ["example.com".to_owned(), "other.example".to_owned()].into(),
         secrets: vec![
             Secret {
                 name: "TOKEN".to_owned(),
@@ -268,7 +268,7 @@ async fn secrets_only_go_to_their_own_host_over_https(_app: Application) {
     http.assert_nothing_sent();
 
     assert!(thrown("secret('UNSET')").await.contains("Set PLUGIN_UNSET"));
-    assert!(thrown("secret('APP_KEY')").await.contains("APP_KEY isn't in"));
+    assert!(thrown("secret('APP_KEY')").await.contains("Add APP_KEY to `secrets`"));
 }
 
 #[laravel::test]
@@ -318,4 +318,43 @@ async fn redirects_to_another_host_drop_headers(_app: Application) {
     assert!(message.ends_with("arrived"), "{message}");
     http.assert_sent(|request| request.url().ends_with("/next") && request.header("x-key") == Some("hunter2"));
     http.assert_sent(|request| request.url().ends_with("/end") && request.header("x-key").is_none());
+}
+
+#[test]
+fn permissions_are_read_without_running_the_plugin() {
+    let requested = |source: &str| Permissions::requested("demo.tsx", source);
+
+    let permissions = requested(
+        "while (true) {}
+        export const permissions = {
+            hosts: ['example.com', '192.168.1.10:8123'], 'secrets': { API_TOKEN: 'example.com' },
+        } satisfies Permissions;",
+    )
+    .unwrap();
+    assert_eq!(
+        permissions.hosts,
+        ["192.168.1.10:8123".to_owned(), "example.com".to_owned()].into()
+    );
+    assert_eq!(permissions.secrets["API_TOKEN"], "example.com");
+
+    assert_eq!(requested("const permissions = 1;"), Ok(Permissions::default()));
+
+    // Anything that could read differently from how it's used is refused...
+    for (value, expected) in [
+        ("{ hosts: [host] }", "demo.tsx:1:38: Write `permissions` out in full"),
+        ("{ hosts: [`${a}.com`] }", "Write `permissions` out in full"),
+        ("{ ...more }", "Write `permissions` out in full"),
+        ("{ host: ['example.com'] }", "unknown field `host`"),
+        ("{ hosts: ['https://example.com'] }", "must be only a host"),
+        ("{ hosts: ['example.com/path'] }", "must be only a host"),
+        ("{ hosts: ['good.example@evil.example'] }", "must be only a host"),
+        ("{ hosts: ['ex\u{0430}mple.com'] }", "must be only a host"),
+        ("{ hosts: ['example.com\\n'] }", "must be only a host"),
+        ("{ hosts: ['*'] , secrets: { 'A B': '*' } }", "must be"),
+        ("{ secrets: { API_TOKEN: 'example.com' } }", "add that to `hosts` too"),
+    ] {
+        let message = requested(&format!("export const permissions = {value};")).unwrap_err();
+
+        assert!(message.contains(expected), "{value}: {message}");
+    }
 }
