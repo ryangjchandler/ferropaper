@@ -100,7 +100,9 @@ globalThis.__data = async ({ data, refresh = 300 }, screen, previous) => {
     if (!Number.isFinite(refresh) || refresh <= 0) throw new TypeError('`refresh` must be a number of seconds');
 
     return JSON.stringify({
-        data: data ? ((await orSkip(() => data({ ...screen, previous: JSON.parse(previous) }))) ?? null) : null,
+        data: data
+            ? ((await orSkip(() => data({ ...screen, device: undefined, previous: JSON.parse(previous) }))) ?? null)
+            : null,
         refresh,
         has_data: data !== undefined,
     });
@@ -115,4 +117,19 @@ globalThis.__render = async ({ render }, screen, data) => {
     if (drawn instanceof Skip) return JSON.stringify({ skip: drawn.__skip });
 
     return JSON.stringify({ nodes: [drawn].flat(Infinity).filter((node) => node?.type), pages: pageCount });
+};
+
+globalThis.__widget = async ({ widget }, screen, data) => {
+    if (typeof widget !== 'function') throw new TypeError('The plugin must export a `widget` function');
+
+    const { data: stored } = JSON.parse(data);
+    const drawn = await orSkip(() => (stored?.__skip ? skip(stored.__skip) : widget(stored, screen)));
+    if (drawn instanceof Skip) return JSON.stringify({ skip: drawn.__skip });
+
+    const nodes = [drawn]
+        .flat(Infinity)
+        .filter((node) => node != null && typeof node !== 'boolean' && node !== '')
+        .map((node) => (node.type ? node : h(Text, null, node)));
+
+    return JSON.stringify(nodes.length === 0 ? { skip: 'It has nothing to show' } : { nodes, pages: 1 });
 };

@@ -5,7 +5,7 @@ use crate::http::handlers::{
     custom_plugins, device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies,
     playlist_item_looks, playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items,
     playlist_restorations, playlist_switches, playlists, plugin_approvals, plugins, previews, quiet_hours,
-    refresh_rate, saved_playlists, smart_skip, timelines,
+    refresh_rate, saved_playlists, smart_skip, status_bars, timelines,
 };
 
 pub fn routes(route: &mut Router) {
@@ -16,6 +16,7 @@ pub fn routes(route: &mut Router) {
     route.delete("/devices/{device:friendly_id}", device_settings::destroy);
     route.put("/devices/{device:friendly_id}/name", device_settings::update_name);
     route.put("/devices/{device:friendly_id}/size", device_settings::update_size);
+    route.put("/devices/{device:friendly_id}/status-bar", status_bars::update);
     route.put("/devices/{device:friendly_id}/refresh-rate", refresh_rate::update);
     route.put("/devices/{device:friendly_id}/quiet-hours", quiet_hours::update);
     route.delete("/devices/{device:friendly_id}/quiet-hours", quiet_hours::destroy);

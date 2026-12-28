@@ -316,10 +316,37 @@ pub fn to_svg(nodes: &[Node], (width, height): (u32, u32), page: u32, pages: u32
                 height: height as f32,
             };
 
-            Layout::new(space, page, pages).draw(node)
+            let size = Size {
+                width: length(space.width),
+                height: length(space.height),
+            };
+            let (elements, pages, _) = Layout::new(space, page, pages).draw(node, size)?;
+
+            Ok((elements, pages))
         }
         nodes => Ok((nodes.iter().map(svg).collect::<Result<_, _>>()?, pages)),
     }
+}
+
+/// Turn what a widget returned into SVG elements that fill a height, in a row that's as wide as it needs. With the
+/// elements comes that width.
+pub fn widget_to_svg(nodes: Vec<Node>, (width, height): (u32, u32)) -> Result<(String, u32), String> {
+    let row = Node::Element {
+        name: "Row".to_owned(),
+        props: Map::from_iter([("align".to_owned(), "center".into()), ("gap".to_owned(), 6.into())]),
+        children: nodes,
+    };
+    let space = Space {
+        width: width as f32,
+        height: height as f32,
+    };
+    let size = Size {
+        width: auto(),
+        height: length(space.height),
+    };
+    let (elements, _, width) = Layout::new(space, 1, 1).draw(&row, size)?;
+
+    Ok((elements, width.ceil() as u32))
 }
 
 fn is_component(name: &str) -> bool {
@@ -377,15 +404,13 @@ impl Layout {
         }
     }
 
-    fn draw(mut self, node: &Node) -> Result<(String, u32), String> {
+    /// Draw a component at some size. With the elements comes how many pages it has, and how wide it is.
+    fn draw(mut self, node: &Node, size: Size<Dimension>) -> Result<(String, u32, f32), String> {
         let root = self.add(node)?;
 
         // The outermost component fills its part of the screen...
         let mut style = self.tree.style(root).map_err(|error| error.to_string())?.clone();
-        style.size = Size {
-            width: length(self.space.width),
-            height: length(self.space.height),
-        };
+        style.size = size;
         self.tree.set_style(root, style).map_err(|error| error.to_string())?;
 
         if self.lists.is_empty() {
@@ -403,8 +428,9 @@ impl Layout {
 
         let mut output = String::new();
         self.paint(root, Point::ZERO, &mut output)?;
+        let width = self.tree.layout(root).map_err(|error| error.to_string())?.size.width;
 
-        Ok((output, self.pages))
+        Ok((output, self.pages, width))
     }
 
     fn arrange(&mut self, root: NodeId, available: Size<AvailableSpace>) -> Result<(), String> {

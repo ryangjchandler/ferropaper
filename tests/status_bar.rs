@@ -1,0 +1,214 @@
+use std::io::Cursor;
+
+use app::models::CustomPlugin;
+use laravel::model::create;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+use serde_json::Value;
+
+const MAC: &str = "A4:CF:12:9B:03:7E";
+
+struct Tester {
+    app: Application,
+    setup: Value,
+}
+
+impl Tester {
+    /// A device whose playlist has only a screen that's always black.
+    async fn new(app: &Application) -> Self {
+        app.travel_to("2026-07-01T12:00:00Z".parse::<Timestamp>().unwrap());
+        write(
+            "black",
+            "export const render = () => <rect width=\"800\" height=\"480\" />;",
+        )
+        .await;
+        let setup = app.get("/api/setup").header("ID", MAC).await.assert_ok().json();
+        let device = Self {
+            app: app.clone(),
+            setup,
+        };
+        let clock = device.items().await[0]["id"].clone();
+        app.delete(device.url(&format!("playlist-items/{clock}")))
+            .from("/")
+            .await;
+        app.post(device.url("playlist-items"))
+            .from("/")
+            .form([("layout", "full"), ("plugins[]", "black")])
+            .await
+            .assert_redirect_back_without_errors();
+
+        device
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("/devices/{}/{path}", self.setup["friendly_id"].as_str().unwrap())
+    }
+
+    async fn items(&self) -> Vec<Value> {
+        let page = self.app.get(self.url("playlist")).await;
+
+        page.assert_ok()
+            .assert_inertia()
+            .prop("items")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    async fn put(&self, path: &str, form: &[(&str, &str)]) -> TestResponse {
+        self.app.put(self.url(path)).from("/").form(form.to_vec()).await
+    }
+
+    /// Check in, and get the rows of 100 bytes that make up the screen. A white pixel is a 1.
+    async fn screen(&self) -> Vec<Vec<u8>> {
+        let display: Value = self
+            .app
+            .get("/api/display")
+            .header("ID", MAC)
+            .header("Access-Token", self.setup["api_key"].as_str().unwrap())
+            .header("Battery-Voltage", "3.8")
+            .header("RSSI", "-58")
+            .await
+            .assert_ok()
+            .json();
+        let image = self
+            .app
+            .get(display["image_url"].as_str().unwrap())
+            .await
+            .bytes()
+            .to_vec();
+        let mut reader = png::Decoder::new(Cursor::new(image)).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+
+        pixels.chunks(100).map(<[u8]>::to_vec).collect()
+    }
+}
+
+async fn write(name: &str, code: &str) {
+    create!(CustomPlugin {
+        name: name.to_owned(),
+        code: code.to_owned()
+    })
+    .await
+    .unwrap();
+}
+
+fn is(row: &[u8], color: u8) -> bool {
+    row.iter().all(|byte| *byte == color)
+}
+
+#[laravel::test]
+async fn a_status_bar_sits_above_the_screens_that_want_one(app: Application) {
+    let device = Tester::new(&app).await;
+    assert!(is(&device.screen().await[0], 0));
+
+    device
+        .put("settings", &[("shows_status_bar", "true")])
+        .await
+        .assert_redirect_back_without_errors();
+    let screen = device.screen().await;
+    // The time is on the left, the battery on the right and nothing is between them, then comes the line...
+    assert!(is(&screen[0], 255));
+    assert!(!screen[..28].iter().all(|row| is(&row[..20], 255)));
+    assert!(!screen[..28].iter().all(|row| is(&row[80..], 255)));
+    assert!(screen[..28].iter().all(|row| is(&row[20..80], 255)));
+    assert!(screen[28..].iter().all(|row| is(row, 0)));
+
+    let item = device.items().await[0]["id"].clone();
+    device
+        .put(&format!("playlist-items/{item}/look"), &[("shows_status_bar", "false")])
+        .await
+        .assert_redirect_back_without_errors();
+    assert!(is(&device.screen().await[0], 0));
+}
+
+#[laravel::test]
+async fn a_changing_status_bar_does_not_keep_a_screen_fresh(app: Application) {
+    let device = Tester::new(&app).await;
+    device.put("settings", &[("shows_status_bar", "true")]).await;
+    device.put("smart-skip", &[("stale_after_days", "1")]).await;
+
+    let first = device.screen().await;
+    app.travel(5.hours());
+    assert_ne!(device.screen().await, first);
+    assert_eq!(device.items().await[0]["is_stale"], false);
+
+    app.travel(20.hours());
+    device.screen().await;
+    assert_eq!(device.items().await[0]["is_stale"], true);
+}
+
+#[laravel::test]
+async fn anyone_can_write_a_widget(app: Application) {
+    let device = Tester::new(&app).await;
+    write(
+        "wide",
+        "export const widget = () => <svg width={600} height={20}><rect width={600} height={20} /></svg>;",
+    )
+    .await;
+    write("broken", "export const widget = () => nope();").await;
+    write(
+        "both",
+        "export const data = ({ device }: any) => typeof device;
+        export const render = () => <Text>x</Text>;
+        export const widget = (type: string, { device: { battery, wifi } }: WidgetScreen) => {
+            console.log(type, battery, wifi);
+            return `${battery}%`;
+        };",
+    )
+    .await;
+
+    // One that has no screen can't go in a playlist...
+    let playlist = app.get(device.url("playlist")).await;
+    let plugins = playlist.assert_inertia().prop("plugins").unwrap().clone();
+    assert!(plugins.as_array().unwrap().contains(&json!("both")));
+    assert!(!plugins.as_array().unwrap().contains(&json!("wide")));
+    app.post(device.url("playlist-items"))
+        .from("/")
+        .form([("layout", "full"), ("plugins[]", "wide")])
+        .await
+        .assert_redirect_back_with_errors(&["plugins"]);
+    // ...nor can a screen go in the status bar.
+    device
+        .put("status-bar", &[("left[]", "black")])
+        .await
+        .assert_redirect_back_with_errors(&["left"]);
+
+    device
+        .put(
+            "status-bar",
+            &[
+                ("left[]", "broken"),
+                ("left[]", "wide"),
+                ("right[]", "wide"),
+                ("right[]", "both"),
+            ],
+        )
+        .await
+        .assert_redirect_back_without_errors();
+    let page = app.get(device.url("settings")).await;
+    let page = page.assert_inertia().load_deferred_props().await;
+    // Those that work still show...
+    assert_eq!(
+        page.prop("bar_preview").unwrap()["problems"],
+        json!([
+            { "plugin": "broken", "message": "broken.tsx:1:29: nope is not defined", "is_skip": false },
+            { "plugin": "wide", "message": "There's no room for it in the status bar", "is_skip": true },
+        ])
+    );
+
+    // The editor draws either, and only a widget sees the readings...
+    let editor = app.get("/custom-plugins/both/edit?widget=true").await;
+    let editor = editor.assert_inertia().load_deferred_props().await;
+    assert_eq!(editor.prop("run").unwrap()["messages"][0]["text"], "undefined 80 -58");
+
+    app.delete("/custom-plugins/wide").from("/").await;
+    let page = app.get(device.url("settings")).await;
+    assert_eq!(
+        page.assert_inertia().prop("status_bar").unwrap(),
+        &json!({ "left": ["broken"], "right": ["both"] })
+    );
+}

@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::models::{CustomPlugin, Layout, PlaylistItem, PluginApproval, Slot};
 use crate::plugins::{self, Drawing, Execution, MAX_CODE, Message};
 use crate::screen::Canvas;
+use crate::status_bar::{Readings, StatusBar};
 
 /// What a new plugin starts with, unless it's a copy.
 const EXAMPLE: &str = r#"export const settings = {
@@ -88,6 +89,9 @@ pub async fn store(Valid(form): Valid<StorePlugin>) -> laravel::Result<Redirect>
 pub struct EditPlugin {
     /// The layout to draw the plugin in, where it fills the first part.
     layout: Option<Layout>,
+    /// Whether to draw its widget instead, in a status bar.
+    #[serde(default)]
+    widget: bool,
 }
 
 /// What happened when the plugin ran just now, with its default settings.
@@ -107,6 +111,9 @@ struct Run {
 pub async fn edit(Params(name): Params<String>, Query(query): Query<EditPlugin>) -> laravel::Result<Page> {
     let plugin = find(&name).await?;
     let layout = query.layout.unwrap_or(Layout::Full);
+    let has_widget = plugins::exports(&name, "widget").await?;
+    let has_screen = !has_widget || plugins::exports(&name, "render").await?;
+    let is_widget = has_widget && (query.widget || !has_screen);
 
     Ok(inertia::render(
         "CustomPlugins/Edit",
@@ -114,16 +121,24 @@ pub async fn edit(Params(name): Params<String>, Query(query): Query<EditPlugin>)
             name => plugin.name,
             code => plugin.code,
             layout,
+            has_widget,
+            has_screen,
+            is_widget,
             permission_request => plugins::permission_request(&name).await?,
-            run => inertia::defer(async move || run(name, layout).await),
+            run => inertia::defer(async move || run(name, layout, is_widget).await),
         },
     ))
 }
 
-async fn run(name: String, layout: Layout) -> laravel::Result<Run> {
-    let slot = Slot::new(name);
+async fn run(name: String, layout: Layout, is_widget: bool) -> laravel::Result<Run> {
+    let slot = Slot::new(name.clone());
     let canvas = Canvas::default();
     let part = &layout.place(canvas.size())[0];
+    let (size, readings) = if is_widget {
+        (StatusBar::widget_size(canvas.width), Some(&Readings::EXAMPLE))
+    } else {
+        ((part.width, part.height), None)
+    };
 
     let Execution {
         drawing,
@@ -132,10 +147,23 @@ async fn run(name: String, layout: Layout) -> laravel::Result<Run> {
         messages,
         took,
         ..
-    } = plugins::inspect(&slot, (part.width, part.height)).await?;
+    } = plugins::inspect(&slot, size, readings).await?;
     let is_skip = matches!(drawing, Ok(Drawing::Skipped(_)));
     let (image, problem) = match drawing {
-        Ok(Drawing::Elements(_)) => (PlaylistItem::draw_slots(layout, &[slot], canvas, 1).await?.image, None),
+        Ok(Drawing::Elements(_)) if is_widget => {
+            let bar = StatusBar {
+                left: vec![name],
+                right: Vec::new(),
+            };
+            let (image, problems) = bar.preview(&Readings::EXAMPLE, canvas).await?;
+
+            (Some(image), problems.into_iter().next().map(|problem| problem.message))
+        }
+        Ok(Drawing::Elements(_)) => {
+            let drawn = PlaylistItem::draw_slots(layout, &[slot], None, canvas, 1).await?;
+
+            (drawn.image, None)
+        }
         Ok(Drawing::Skipped(reason)) => (None, Some(reason)),
         Err(message) => (None, Some(message)),
     };

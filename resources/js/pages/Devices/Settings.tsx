@@ -1,5 +1,6 @@
 import { Form, router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
+import { StatusBar, type StatusBarProps } from '@/statusBar';
 import {
     Button,
     DevicePage,
@@ -15,7 +16,7 @@ import {
     textScales,
 } from '@/ui';
 
-interface Props {
+interface Props extends Omit<StatusBarProps, 'url'> {
     device: { id: string; name: string };
     settings: {
         name: string | null;
@@ -34,6 +35,7 @@ interface Props {
         bit_depth: number;
         text_scale: string;
         is_dark: boolean;
+        shows_status_bar: boolean;
         always_refreshes_fully: boolean;
         temperature_profile: string;
         updates_firmware: boolean;
@@ -94,7 +96,16 @@ const guestTimes = [
 
 const options = { preserveScroll: true, preserveState: true };
 
-export default function Settings({ device, settings, bit_depths, firmware, items, timezone, can_email }: Props) {
+export default function Settings({
+    device,
+    settings,
+    bit_depths,
+    firmware,
+    items,
+    timezone,
+    can_email,
+    ...statusBar
+}: Props) {
     const url = `/devices/${device.id}`;
     const settingsUrl = `${url}/settings`;
 
@@ -187,6 +198,17 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                         />
                     </div>
                 </details>
+            </Section>
+
+            <Section title="Status bar">
+                <SettingSwitch
+                    label="Show a status bar"
+                    hint="A screen can do something else: select Display on it in the playlist."
+                    url={settingsUrl}
+                    field="shows_status_bar"
+                    value={settings.shows_status_bar}
+                />
+                <StatusBar url={`${url}/status-bar`} {...statusBar} />
             </Section>
 
             <Section title="Refresh rate">

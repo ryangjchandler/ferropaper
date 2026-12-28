@@ -230,7 +230,7 @@ pub async fn show(
             switches,
             gap,
             at => query.at.map(|at| at.strftime("%Y-%m-%dT%H:%M").to_string()),
-            plugins => plugins::names().await?,
+            plugins => plugins::by_use().await?.0,
             timezone => display.timezone.clone(),
         },
     ))

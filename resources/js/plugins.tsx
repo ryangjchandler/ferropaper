@@ -79,7 +79,7 @@ export function PermissionPrompt({ plugin, request }: { plugin: string; request:
                 <>
                     <div className="flex flex-col gap-1">
                         <h3 className="text-base font-medium">{name} needs your permission</h3>
-                        <p className={`max-w-prose ${muted}`}>Playlists pass it over until you allow it to:</p>
+                        <p className={`max-w-prose ${muted}`}>It doesn’t show anywhere until you allow it to:</p>
                     </div>
                     <PermissionList {...request} />
                     {errors.request && <ErrorText>{errors.request}</ErrorText>}

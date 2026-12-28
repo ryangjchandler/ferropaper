@@ -22,8 +22,8 @@ pub async fn store(device: Device, Valid(form): Valid<StorePlaylistItem>) -> lar
     if form.plugins.len() != form.layout.slot_count() {
         invalid!(plugins => "Choose a plugin for each part of the screen.");
     }
-    let names = plugins::names().await?;
-    if form.plugins.iter().any(|plugin| !names.contains(plugin)) {
+    let (screens, _) = plugins::by_use().await?;
+    if form.plugins.iter().any(|plugin| !screens.contains(plugin)) {
         invalid!(plugins => "Choose plugins from the list.");
     }
 

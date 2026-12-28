@@ -1,5 +1,5 @@
 use laravel::db::{self, Json};
-use laravel::model::{BelongsTo, model};
+use laravel::model::{BelongsTo, model, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,7 @@ pub struct Look {
     pub bit_depth: Option<i32>,
     pub text_scale: Option<TextScale>,
     pub is_dark: Option<bool>,
+    pub shows_status_bar: Option<bool>,
 }
 
 /// A plugin in one place, with what was chosen for its settings there.
@@ -67,11 +68,18 @@ pub struct Slot {
 }
 
 impl PlaylistItem {
-    /// Take a plugin out of every playlist, with the screens it's part of.
+    /// Take a plugin out of every playlist, with the screens it's part of, and out of every status bar.
     pub async fn delete_with(plugin: &str) -> laravel::Result<()> {
         for item in Self::query().get().await? {
             if item.slots.iter().any(|slot| slot.plugin == plugin) {
                 item.delete().await?;
+            }
+        }
+        for mut device in Device::query().get().await? {
+            let mut bar = device.widgets();
+            bar.remove(plugin);
+            if bar != device.widgets() {
+                update!(device { status_bar: bar }).await?;
             }
         }
 

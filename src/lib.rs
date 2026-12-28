@@ -16,6 +16,7 @@ pub mod screen;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 mod special_function;
+mod status_bar;
 pub mod testing;
 
 pub use app::{configure, create};

@@ -73,6 +73,8 @@ A click of the button shows the next screen. Under **Button**, choose what a dou
 
 Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped, which leaves photos alone. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
 
+To show a line with the time, Wi-Fi and battery above each screen, turn on **Show a status bar**. Choose the [widgets](#status-bar-widgets) on each side below it. One screen can differ, under **Display** in the playlist. The bar shows how things were when the device last checked in, so its time is as old as the screen. A screen with a status bar doesn't wait for new data, because the bar changes sooner.
+
 To install new [TRMNL firmware](https://github.com/usetrmnl/trmnl-firmware) as it comes out, turn on **Update automatically**. This is off until you choose it, and only works for TRMNL's own devices.
 
 A nearly empty battery replaces the playlist with a low battery screen, unless you turn that off.
@@ -98,7 +100,7 @@ There's no login yet, so anyone who can open the server can change these, and al
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with 23:
+Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with 23, and three for the [status bar](#status-bar-widgets):
 
 - `agenda` shows events from iCalendar feeds, such as Google Calendar's secret address, for a day, week or month.
 - `calendar` shows the month and the next UK bank holiday.
@@ -231,6 +233,23 @@ A `<List>` has pages without any work. For anything else, such as one photo at a
 ```tsx
 export const render = (days: Forecast[]) => <Day forecast={days[pages(days.length) - 1]} />;
 ```
+
+### Status bar widgets
+
+A plugin that exports `widget` can go in a device's [status bar](#device-settings). Return some text, or components for more:
+
+```tsx
+export const widget = () => date('now', '%a %-d %b');
+```
+
+`widget` works like `render`, with the same `data`, `permissions` and `skip`. It also receives what the device last said about itself, where anything unknown is `null`:
+
+```tsx
+export const widget = (_: null, { device: { battery, charging, wifi } }: WidgetScreen) =>
+    battery !== null && battery < 20 && <Text>Charge me</Text>;
+```
+
+`battery` is a percentage and `wifi` is in dBm. A widget is as wide as it needs to be and 28 pixels tall. Return nothing to leave it out. Widgets use their default settings and can't receive webhooks yet. A plugin can export both `widget` and `render`, and one with only `widget` stays out of playlists. `time`, `wifi` and `battery` are short examples to copy.
 
 ### Skipping
 

@@ -18,6 +18,10 @@ interface Props {
     name: string;
     code: string;
     layout: string;
+    has_widget: boolean;
+    has_screen: boolean;
+    /** Whether the preview is of its widget. */
+    is_widget: boolean;
     permission_request: PermissionRequest | null;
     /** Missing until the plugin has run. */
     run?: Run;
@@ -30,7 +34,16 @@ const layouts = [
     { label: 'Quarter', value: '2x2' },
 ];
 
-export default function Edit({ name, code: saved, layout, permission_request, run }: Props) {
+export default function Edit({
+    name,
+    code: saved,
+    layout,
+    has_widget,
+    has_screen,
+    is_widget,
+    permission_request,
+    run,
+}: Props) {
     const [code, setCode] = useState(saved);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string>();
@@ -93,21 +106,25 @@ export default function Edit({ name, code: saved, layout, permission_request, ru
                         <label className="flex items-baseline gap-2">
                             <span className={muted}>Preview</span>
                             <select
-                                value={layout}
+                                value={is_widget ? 'widget' : layout}
                                 onChange={(event) =>
                                     router.get(
                                         `${url}/edit`,
-                                        { layout: event.target.value },
+                                        event.target.value === 'widget'
+                                            ? { widget: true }
+                                            : { layout: event.target.value },
                                         { preserveState: true, preserveScroll: true, replace: true },
                                     )
                                 }
                                 className="cursor-pointer rounded-md bg-white px-2 py-1 ring-1 ring-stone-900/20 dark:bg-stone-900 dark:ring-white/20 dark:scheme-dark"
                             >
-                                {layouts.map(({ label, value }) => (
-                                    <option key={value} value={value}>
-                                        {label}
-                                    </option>
-                                ))}
+                                {has_screen &&
+                                    layouts.map(({ label, value }) => (
+                                        <option key={value} value={value}>
+                                            {label}
+                                        </option>
+                                    ))}
+                                {has_widget && <option value="widget">Status bar</option>}
                             </select>
                         </label>
                         <TextButton onClick={() => router.reload({ only: ['run'] })}>Run again</TextButton>
@@ -118,8 +135,9 @@ export default function Edit({ name, code: saved, layout, permission_request, ru
                         <p className={muted}>Running</p>
                     )}
                     <p className={muted}>
-                        This runs what you last saved, with its default settings. Playlists use a change as soon as you
-                        save it.
+                        This runs what you last saved, with its default settings.{' '}
+                        {is_widget && 'The battery and Wi-Fi are examples. '}
+                        Devices use a change as soon as you save it.
                     </p>
                 </section>
             </div>

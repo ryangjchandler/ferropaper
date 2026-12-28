@@ -1,14 +1,31 @@
+use std::collections::HashMap;
+
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use laravel::config::Section;
 use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::config::display::Display;
 use crate::firmware::Firmware;
 use crate::models::{Device, TemperatureProfile, TextScale, Webhook};
+use crate::playlist::Problem;
+use crate::plugins::{self, PermissionRequest};
+use crate::screen::Canvas;
 use crate::special_function::SpecialFunction;
+use crate::status_bar::{Readings, StatusBar};
+
+/// What a device's status bar looks like now.
+#[derive(Serialize)]
+struct BarPreview {
+    /// A data URL.
+    image: String,
+    problems: Vec<Problem>,
+}
 
 pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<Page> {
     let time = |time: laravel::time::civil::Time| time.strftime("%H:%M").to_string();
@@ -41,6 +58,16 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
         None
     };
 
+    let bar = device.widgets();
+    let (_, widgets) = plugins::by_use().await?;
+    let mut requests: HashMap<String, PermissionRequest> = HashMap::new();
+    for plugin in bar.plugins() {
+        if let Some(request) = plugins::permission_request(plugin).await? {
+            requests.insert(plugin.clone(), request);
+        }
+    }
+    let preview = preview_bar(bar.clone(), device.readings(), device.canvas());
+
     Ok(inertia::render(
         "Devices/Settings",
         props! {
@@ -64,12 +91,18 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
                 "bit_depth": device.canvas().bit_depth,
                 "text_scale": device.text_scale,
                 "is_dark": device.is_dark,
+                "shows_status_bar": device.shows_status_bar,
                 "always_refreshes_fully": device.always_refreshes_fully,
                 "temperature_profile": device.temperature_profile,
                 "updates_firmware": device.updates_firmware,
                 "emails_low_battery": device.emails_low_battery,
                 "emails_when_offline": device.emails_when_offline,
             }),
+            status_bar => bar,
+            widgets,
+            permission_requests => requests,
+            // A widget can fetch data, so this can take a while...
+            bar_preview => inertia::defer(async move || preview.await),
             bit_depths => device.bit_depths(),
             firmware,
             items,
@@ -77,6 +110,15 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
             can_email => display.alert_email.is_some(),
         },
     ))
+}
+
+async fn preview_bar(bar: StatusBar, readings: Readings, canvas: Canvas) -> laravel::Result<BarPreview> {
+    let (image, problems) = bar.preview(&readings, canvas).await?;
+
+    Ok(BarPreview {
+        image: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(image)),
+        problems,
+    })
 }
 
 /// The settings to change. Those that are missing stay as they are.
@@ -96,6 +138,7 @@ pub struct UpdateSettings {
     bit_depth: Option<i32>,
     text_scale: Option<TextScale>,
     is_dark: Option<bool>,
+    shows_status_bar: Option<bool>,
     always_refreshes_fully: Option<bool>,
     temperature_profile: Option<TemperatureProfile>,
     updates_firmware: Option<bool>,
@@ -129,6 +172,7 @@ pub async fn update(mut device: Device, Valid(form): Valid<UpdateSettings>) -> l
         bit_depth: form.bit_depth.or(device.bit_depth),
         text_scale: form.text_scale.unwrap_or(device.text_scale),
         is_dark: form.is_dark.unwrap_or(device.is_dark),
+        shows_status_bar: form.shows_status_bar.unwrap_or(device.shows_status_bar),
         always_refreshes_fully: form.always_refreshes_fully.unwrap_or(device.always_refreshes_fully),
         temperature_profile: form.temperature_profile.unwrap_or(device.temperature_profile),
         updates_firmware: form.updates_firmware.unwrap_or(device.updates_firmware),

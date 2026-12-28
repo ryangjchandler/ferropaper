@@ -1,6 +1,6 @@
 import { Link, router, usePoll } from '@inertiajs/react';
 import { describePlugin } from '@/plugins';
-import { muted, Page, TextButton } from '@/ui';
+import { Badge, muted, Page, TextButton } from '@/ui';
 
 interface Approval {
     plugin: string;
@@ -17,23 +17,33 @@ interface Props {
     custom: string[];
     installed: InstalledPlugin[];
     included: string[];
+    /** The plugins that have a widget for the status bar. */
+    widgets: string[];
     approvals: Approval[];
 }
 
-export default function Index({ custom, installed, included, approvals }: Props) {
+export default function Index({ custom, installed, included, widgets, approvals }: Props) {
     usePoll(10_000);
 
     return (
         <Page title="Plugins">
-            <CustomPlugins custom={custom} />
-            <InstalledPlugins installed={installed} />
-            <IncludedPlugins included={included} />
+            <CustomPlugins custom={custom} widgets={widgets} />
+            <InstalledPlugins installed={installed} widgets={widgets} />
+            <IncludedPlugins included={included} widgets={widgets} />
             {approvals.length > 0 && <Approvals approvals={approvals} />}
         </Page>
     );
 }
 
-function CustomPlugins({ custom }: { custom: string[] }) {
+function WidgetBadge() {
+    return (
+        <span className="ml-2">
+            <Badge>Status bar</Badge>
+        </span>
+    );
+}
+
+function CustomPlugins({ custom, widgets }: { custom: string[]; widgets: string[] }) {
     return (
         <section aria-labelledby="custom" className="flex flex-col gap-3">
             <div className="flex items-baseline justify-between gap-4">
@@ -50,7 +60,10 @@ function CustomPlugins({ custom }: { custom: string[] }) {
                 <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
                     {custom.map((name) => (
                         <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
-                            <span className="min-w-0 font-medium wrap-anywhere">{describePlugin(name)}</span>
+                            <span className="min-w-0 font-medium wrap-anywhere">
+                                {describePlugin(name)}
+                                {widgets.includes(name) && <WidgetBadge />}
+                            </span>
                             <div className="flex gap-5">
                                 <Link href={`/custom-plugins/${name}/edit`} className="underline underline-offset-4">
                                     Edit<span className="sr-only"> {name}</span>
@@ -65,7 +78,7 @@ function CustomPlugins({ custom }: { custom: string[] }) {
     );
 }
 
-function IncludedPlugins({ included }: { included: string[] }) {
+function IncludedPlugins({ included, widgets }: { included: string[]; widgets: string[] }) {
     return (
         <section aria-labelledby="included" className="flex flex-col gap-3">
             <h2 id="included" className="text-lg font-medium">
@@ -74,7 +87,10 @@ function IncludedPlugins({ included }: { included: string[] }) {
             <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
                 {included.map((name) => (
                     <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
-                        <span className="font-medium">{describePlugin(name)}</span>
+                        <span className="font-medium">
+                            {describePlugin(name)}
+                            {widgets.includes(name) && <WidgetBadge />}
+                        </span>
                         <div className="flex gap-5">
                             <CopyLink name={name} />
                             <DownloadLink name={name} />
@@ -102,7 +118,7 @@ function DownloadLink({ name }: { name: string }) {
     );
 }
 
-function InstalledPlugins({ installed }: { installed: InstalledPlugin[] }) {
+function InstalledPlugins({ installed, widgets }: { installed: InstalledPlugin[]; widgets: string[] }) {
     function remove(name: string) {
         if (confirm(`Remove ${name}? This also takes it out of every playlist.`)) {
             router.delete(`/installed-plugins/${name}`, { preserveScroll: true });
@@ -126,7 +142,10 @@ function InstalledPlugins({ installed }: { installed: InstalledPlugin[] }) {
                     {installed.map(({ name, version, commit }) => (
                         <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
                             <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-                                <span className="font-medium">{name}</span>
+                                <span className="font-medium">
+                                    {name}
+                                    {widgets.includes(name) && <WidgetBadge />}
+                                </span>
                                 <span className={muted}>
                                     {version} · Commit {commit.slice(0, 7)}
                                 </span>

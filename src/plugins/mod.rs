@@ -34,6 +34,7 @@ pub use settings::{SettingSummary, Settings};
 
 use crate::config::display::Display;
 use crate::models::{CustomPlugin, InstalledPlugin, PluginApproval, Slot, Webhook};
+use crate::status_bar::Readings;
 
 /// How long to wait before asking for data again after a plugin fails to get it. This doubles each time it fails.
 const RETRY_SECONDS: i64 = 60;
@@ -179,6 +180,8 @@ pub struct Execution {
     pub drawing: Result<Drawing, String>,
     /// Whether it goes up to the page that was asked for. Otherwise it drew its last.
     pub has_page: bool,
+    /// How wide a widget is, in pixels.
+    pub width: u32,
     /// When the plugin next fetches data, if it does.
     pub refreshes_at: Option<Timestamp>,
     /// What its `data` function returned, if it has one.
@@ -196,7 +199,7 @@ pub async fn render(
     size: (u32, u32),
     page: u32,
 ) -> laravel::Result<Result<(Drawing, Option<Timestamp>, bool), String>> {
-    let run = match prepare(slot, size).await? {
+    let run = match prepare(slot, size, None).await? {
         Ok(run) => run,
         Err(message) => return Ok(Err(message)),
     };
@@ -210,14 +213,31 @@ pub async fn render(
     Ok(drawing.map(|drawing| (drawing, refreshes_at, has_page)))
 }
 
-/// Run a plugin with fresh data, for whoever is writing it.
-pub async fn inspect(slot: &Slot, size: (u32, u32)) -> laravel::Result<Execution> {
-    let run = match prepare(slot, size).await? {
+/// Run a plugin's widget with its default settings, to fill the height of a status bar. With the drawing comes how wide
+/// it is.
+pub async fn render_widget(
+    name: &str,
+    size: (u32, u32),
+    readings: &Readings,
+) -> laravel::Result<Result<(Drawing, u32), String>> {
+    let run = match prepare(&Slot::new(name.to_owned()), size, Some(readings)).await? {
+        Ok(run) => run,
+        Err(message) => return Ok(Err(message)),
+    };
+    let Execution { drawing, width, .. } = run.execute().await?;
+
+    Ok(drawing.map(|drawing| (drawing, width)))
+}
+
+/// Run a plugin with fresh data, for whoever is writing it. With readings, this runs its widget.
+pub async fn inspect(slot: &Slot, size: (u32, u32), readings: Option<&Readings>) -> laravel::Result<Execution> {
+    let run = match prepare(slot, size, readings).await? {
         Ok(run) => run,
         Err(message) => {
             return Ok(Execution {
                 drawing: Err(message),
                 has_page: false,
+                width: 0,
                 refreshes_at: None,
                 data: None,
                 messages: Vec::new(),
@@ -232,13 +252,13 @@ pub async fn inspect(slot: &Slot, size: (u32, u32)) -> laravel::Result<Execution
 
 /// Fetch a slot's data again the next time it's drawn.
 pub async fn forget(slot: &Slot, size: (u32, u32)) -> laravel::Result<()> {
-    match prepare(slot, size).await? {
+    match prepare(slot, size, None).await? {
         Ok(run) => run.forget().await,
         Err(_) => Ok(()),
     }
 }
 
-async fn prepare(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Run, String>> {
+async fn prepare(slot: &Slot, size: (u32, u32), readings: Option<&Readings>) -> laravel::Result<Result<Run, String>> {
     let Slot {
         plugin: name,
         choices,
@@ -254,9 +274,7 @@ async fn prepare(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Run, S
         Err(message) => return Ok(Err(message)),
     };
     if !is_installed(name) && !allowed(name).await?.unwrap_or_default().cover(&requested) {
-        return Ok(Err(format!(
-            "{filename}: Allow this plugin's permissions in the playlist"
-        )));
+        return Ok(Err(format!("{filename}: Allow this plugin's permissions first")));
     }
     let settings = match Settings::declared(&filename, &source) {
         Ok(settings) => settings.values(choices),
@@ -268,7 +286,7 @@ async fn prepare(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Run, S
         (Err(message), _) => return Ok(Err(message)),
     };
 
-    Ok(Ok(Run::new(
+    let mut run = Run::new(
         filename,
         source,
         Access::new(requested, &settings),
@@ -276,14 +294,18 @@ async fn prepare(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Run, S
         webhook.unwrap_or_default(),
         *refresh,
         size,
-    )))
+    );
+    if let Some(readings) = readings {
+        run.is_widget = true;
+        run.screen["device"] = json!(readings);
+    }
+
+    Ok(Ok(run))
 }
 
 /// Whether the named plugin fetches data, which is worth choosing a time for.
 pub async fn fetches(name: &str) -> laravel::Result<bool> {
-    Ok(read(name)
-        .await?
-        .is_ok_and(|(filename, source)| compiler::exports(&filename, &source, "data")))
+    exports(name, "data").await
 }
 
 /// What the named plugin accepts through a webhook, if anything.
@@ -373,8 +395,10 @@ struct Run {
     source: String,
     access: Access,
     timezone: String,
-    /// What the plugin is told about the screen, as JSON.
-    screen: String,
+    /// What the plugin is told about the screen.
+    screen: Value,
+    /// Whether to run its widget, instead of drawing a screen.
+    is_widget: bool,
     /// Which page to draw, counting from 1.
     page: u32,
     /// Whether what it was sent asks for it to be skipped, as TRMNL's private plugins can.
@@ -421,7 +445,8 @@ impl Run {
             source,
             access,
             timezone,
-            screen: screen.to_string(),
+            screen,
+            is_widget: false,
             page: 1,
             is_skipped,
             refresh,
@@ -452,6 +477,7 @@ impl Run {
             return Ok(Execution {
                 drawing: Ok(Drawing::Skipped("The data it was sent says to skip it".to_owned())),
                 has_page: false,
+                width: 0,
                 refreshes_at: None,
                 data: None,
                 messages: Vec::new(),
@@ -465,6 +491,7 @@ impl Run {
             access,
             timezone,
             screen,
+            is_widget,
             page,
             data_key,
             previous_key,
@@ -472,6 +499,7 @@ impl Run {
             refresh,
             ..
         } = self;
+        let screen = screen.to_string();
         let size: Size = serde_json::from_str(&screen)?;
         let cached: Option<Stored> = cache::get(&data_key).await?;
         let previous: Value = match &cached {
@@ -530,17 +558,23 @@ impl Run {
             };
 
             let drawing = stored.data.clone().and_then(|data| {
-                let json = call("__render", &json!({ "data": data, "page": page }).to_string())?;
+                let function = if is_widget { "__widget" } else { "__render" };
+                let json = call(function, &json!({ "data": data, "page": page }).to_string())?;
 
                 serde_json::from_str::<Rendered>(&json)
                     .map_err(|error| error.to_string())
                     .and_then(|rendered| match rendered {
+                        Rendered::Nodes { nodes, .. } if is_widget => {
+                            let (elements, width) = layout::widget_to_svg(nodes, (size.width, size.height))?;
+
+                            Ok((Drawing::Elements(elements), false, width))
+                        }
                         Rendered::Nodes { nodes, pages } => {
                             let (elements, pages) = layout::to_svg(&nodes, (size.width, size.height), page, pages)?;
 
-                            Ok((Drawing::Elements(elements), page <= pages))
+                            Ok((Drawing::Elements(elements), page <= pages, size.width))
                         }
-                        Rendered::Skipped { skip } => Ok((Drawing::Skipped(skip), false)),
+                        Rendered::Skipped { skip } => Ok((Drawing::Skipped(skip), false, 0)),
                     })
                     .map_err(|message| format!("{filename}: {message}"))
             });
@@ -549,7 +583,9 @@ impl Run {
         })
         .await?;
         let took = started.elapsed();
-        let has_page = drawing.as_ref().is_ok_and(|(_, has_page)| *has_page);
+        let (has_page, width) = drawing
+            .as_ref()
+            .map_or((false, 0), |(_, has_page, width)| (*has_page, *width));
 
         if let (Some(stored), Some(lifetime)) = (&stored, lifetime) {
             if let (Ok(data), Some(_)) = (&stored.data, stored.refreshes_at)
@@ -568,8 +604,9 @@ impl Run {
         }
 
         Ok(Execution {
-            drawing: drawing.map(|(drawing, _)| drawing),
+            drawing: drawing.map(|(drawing, ..)| drawing),
             has_page,
+            width,
             refreshes_at: stored.as_ref().and_then(|stored| stored.refreshes_at),
             data: stored
                 .filter(|stored| stored.refreshes_at.is_some())
@@ -592,6 +629,33 @@ pub async fn names() -> laravel::Result<BTreeSet<String>> {
     names.extend(CustomPlugin::query().pluck(CustomPlugin::name).await?);
 
     Ok(names)
+}
+
+/// The names of the plugins that fill a screen, and of those with a widget for the status bar. Some do both.
+pub async fn by_use() -> laravel::Result<(BTreeSet<String>, BTreeSet<String>)> {
+    let mut screens = names().await?;
+    let mut widgets = BTreeSet::new();
+
+    for name in &screens {
+        if exports(name, "widget").await? {
+            widgets.insert(name.clone());
+        }
+    }
+    for name in &widgets {
+        if !exports(name, "render").await? {
+            screens.remove(name);
+        }
+    }
+
+    Ok((screens, widgets))
+}
+
+/// Whether the named plugin exports something.
+pub async fn exports(name: &str, export: &str) -> laravel::Result<bool> {
+    Ok(read(name).await?.is_ok_and(|(filename, source)| {
+        // Parsing takes longer than looking for the word...
+        source.contains(export) && compiler::exports(&filename, &source, export)
+    }))
 }
 
 /// The names of the plugins in `plugins/`, in alphabetical order.

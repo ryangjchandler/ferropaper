@@ -64,6 +64,21 @@ interface Screen<S extends Settings = Record<never, never>> {
     previous?: any;
 }
 
+/**
+ * The status bar, passed last to `widget`. Here `width` is all the space there is, and a widget only takes what it
+ * needs. With settings, it's `WidgetScreen<typeof settings>`.
+ */
+interface WidgetScreen<S extends Settings = Record<never, never>> extends Screen<S> {
+    /** What the device said when it last checked in. Anything it didn't say is `null`. */
+    device: {
+        /** A percentage. */
+        battery: number | null;
+        charging: boolean | null;
+        /** The Wi-Fi signal in dBm, such as -58. Closer to zero is stronger. */
+        wifi: number | null;
+    };
+}
+
 type SettingValue<T> = T extends number
     ? number
     : T extends boolean

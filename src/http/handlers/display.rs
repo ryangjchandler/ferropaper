@@ -236,7 +236,7 @@ async fn identify(device: &Device) -> laravel::Result<Screen> {
 async fn guest_screen(device: &Device) -> laravel::Result<Screen> {
     let items = device.playlist().await?;
     if let Some(item) = items.iter().find(|item| Some(item.id) == device.guest_item_id)
-        && let Some(image) = item.draw(device.canvas_for(item), 1).await?.image
+        && let Some(image) = item.draw(device, device.canvas_for(item), 1).await?.image
     {
         return Ok(Screen {
             item_id: Some(item.id),
@@ -289,11 +289,11 @@ async fn playlist_screen(
         let canvas = device.canvas_for(item);
         let turns_page = function == SpecialFunction::NextPage && Some(index) == last_shown;
         let mut page = if turns_page { item.page + 1 } else { 1 };
-        let mut drawn = item.draw(canvas, page as u32).await?;
+        let mut drawn = item.draw(device, canvas, page as u32).await?;
         if !drawn.has_page {
             // After the last page comes the first...
             page = 1;
-            drawn = item.draw(canvas, 1).await?;
+            drawn = item.draw(device, canvas, 1).await?;
         }
         for problem in drawn.problems.iter().filter(|problem| !problem.is_skip) {
             tracing::error!(plugin = problem.plugin, message = problem.message, "a plugin failed");
@@ -307,7 +307,7 @@ async fn playlist_screen(
         }
 
         let reason = match drawn.image {
-            Some(image) if !turns_page && item.is_stale(&image, device.stale_after_days).await? => {
+            Some(_) if !turns_page && item.is_stale(&drawn.fingerprint, device.stale_after_days).await? => {
                 "Its screen hasn't changed for a while".to_owned()
             }
             Some(image) => {

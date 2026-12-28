@@ -11,6 +11,7 @@ pub struct UpdateLook {
     bit_depth: Option<i32>,
     text_scale: Option<TextScale>,
     is_dark: Option<bool>,
+    shows_status_bar: Option<bool>,
 }
 
 pub async fn update(
@@ -30,6 +31,7 @@ pub async fn update(
             bit_depth: form.bit_depth,
             text_scale: form.text_scale,
             is_dark: form.is_dark,
+            shows_status_bar: form.shows_status_bar,
         }
     })
     .await?;

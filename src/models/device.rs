@@ -11,6 +11,7 @@ use crate::models::{Layout, Look, PlaylistItem, PlaylistSwitch, Slot};
 use crate::schedule::Hours;
 use crate::screen::Canvas;
 use crate::special_function::SpecialFunction;
+use crate::status_bar::{self, Readings, StatusBar};
 
 /// The sides a panel can have, in pixels. Devices report their own, so this keeps a wrong one from using up memory.
 const PANEL: std::ops::RangeInclusive<u32> = 100..=3000;
@@ -81,6 +82,11 @@ pub struct Device {
     pub text_scale: TextScale,
     #[default]
     pub is_dark: bool,
+    /// Whether its screens have a status bar, unless one says otherwise.
+    #[default]
+    pub shows_status_bar: bool,
+    /// What's in it, or `None` for the usual.
+    pub status_bar: Option<StatusBar>,
     /// Whether to flash the whole panel for every image, which some panels need.
     #[default]
     pub always_refreshes_fully: bool,
@@ -199,7 +205,27 @@ impl Device {
 
     /// The image its panel needs for a playlist item, which can look different from the rest.
     pub fn canvas_for(&self, item: &PlaylistItem) -> Canvas {
-        self.canvas_with(item.look.unwrap_or_default())
+        let look = item.look.unwrap_or_default();
+        let has_bar = look.shows_status_bar.unwrap_or(self.shows_status_bar) && !self.widgets().is_empty();
+
+        Canvas {
+            bar_height: if has_bar { status_bar::HEIGHT } else { 0 },
+            ..self.canvas_with(look)
+        }
+    }
+
+    /// What's in its status bar.
+    pub fn widgets(&self) -> StatusBar {
+        self.status_bar.clone().unwrap_or_default()
+    }
+
+    /// What it last said about itself.
+    pub fn readings(&self) -> Readings {
+        Readings {
+            battery: self.battery_percent,
+            charging: self.is_charging,
+            wifi: self.wifi_signal,
+        }
     }
 
     /// The image its panel needs.
@@ -236,6 +262,7 @@ impl Device {
                 .or(self.bit_depth)
                 .unwrap_or(if self.model.as_deref() == Some("x") { 4 } else { 1 }) as u8,
             is_inverted: look.is_dark.unwrap_or(self.is_dark),
+            bar_height: 0,
         }
     }
 

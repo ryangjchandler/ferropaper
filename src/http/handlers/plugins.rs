@@ -49,6 +49,7 @@ pub async fn index() -> laravel::Result<Page> {
             custom => CustomPlugin::query().order_by(CustomPlugin::name.asc()).pluck(CustomPlugin::name).await?,
             installed,
             included => plugins::included().await?,
+            widgets => plugins::by_use().await?.1,
             approvals,
         },
     ))

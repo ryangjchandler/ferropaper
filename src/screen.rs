@@ -21,6 +21,8 @@ pub struct Canvas {
     /// 1 for black and white, 2 for four grays or 4 for sixteen.
     pub bit_depth: u8,
     pub is_inverted: bool,
+    /// How much of the top a status bar takes up, in plugins' pixels.
+    pub bar_height: u32,
 }
 
 impl Default for Canvas {
@@ -32,6 +34,7 @@ impl Default for Canvas {
             rotation: 0,
             bit_depth: 1,
             is_inverted: false,
+            bar_height: 0,
         }
     }
 }
@@ -58,12 +61,12 @@ impl Canvas {
         }
     }
 
-    /// The width and height that plugins draw in.
+    /// The width and height that plugins draw in, below any status bar.
     pub fn size(&self) -> (u32, u32) {
         let (width, height) = self.viewed();
         let shrink = |side: u32| (side as f32 / self.scale).round() as u32;
 
-        (shrink(width), shrink(height))
+        (shrink(width), shrink(height).saturating_sub(self.bar_height))
     }
 }
 

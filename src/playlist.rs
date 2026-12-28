@@ -8,7 +8,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::models::{Layout, PlaylistItem, Slot};
+use crate::models::{Device, Layout, PlaylistItem, Slot};
 use crate::plugins::{self, Access, Drawing, Permissions};
 use crate::screen::{self, Canvas, Part};
 
@@ -73,6 +73,8 @@ pub fn absences(items: &[PlaylistItem], time: Timestamp, timezone: &str) -> lara
 pub struct Drawn {
     /// There's no image if none of its slots has anything to show.
     pub image: Option<Vec<u8>>,
+    /// A hash of what its slots drew. The status bar isn't part of it, since that changes by itself.
+    pub fingerprint: String,
     pub problems: Vec<Problem>,
     /// Whether any slot goes up to the page that was asked for. The others show their last.
     pub has_page: bool,
@@ -207,12 +209,18 @@ impl PlaylistItem {
         })
     }
 
-    /// Draw one of its pages, counting from 1.
-    pub async fn draw(&self, canvas: Canvas, page: u32) -> laravel::Result<Drawn> {
-        Self::draw_slots(self.layout, &self.slots, canvas, page).await
+    /// Draw one of its pages, counting from 1, with the device's status bar if the canvas has room for one.
+    pub async fn draw(&self, device: &Device, canvas: Canvas, page: u32) -> laravel::Result<Drawn> {
+        Self::draw_slots(self.layout, &self.slots, Some(device), canvas, page).await
     }
 
-    pub async fn draw_slots(layout: Layout, slots: &[Slot], canvas: Canvas, page: u32) -> laravel::Result<Drawn> {
+    pub async fn draw_slots(
+        layout: Layout,
+        slots: &[Slot],
+        device: Option<&Device>,
+        canvas: Canvas,
+        page: u32,
+    ) -> laravel::Result<Drawn> {
         let mut parts = Vec::new();
         let mut problems = Vec::new();
         let mut refreshes = Vec::new();
@@ -232,17 +240,32 @@ impl PlaylistItem {
         if parts.is_empty() {
             return Ok(Drawn {
                 image: None,
+                fingerprint: String::new(),
                 problems,
                 has_page,
                 refreshes_at: None,
             });
         }
 
+        let drawn: Vec<&str> = parts.iter().map(|part| part.elements.as_str()).collect();
+        let fingerprint = plugins::sha256(drawn.join("\n").as_bytes());
+
         parts.extend(layout.dividers(canvas.size()));
+        if let Some(device) = device.filter(|_| canvas.bar_height > 0) {
+            for part in &mut parts {
+                part.y += canvas.bar_height;
+            }
+            let (bar, bar_problems) = device.widgets().draw(&device.readings(), canvas.size().0).await?;
+            parts.extend(bar);
+            problems.extend(bar_problems);
+            // It shows the time and the battery, which can change at any time too...
+            refreshes.push(None);
+        }
         let image = task::spawn_blocking(move || screen::render(&canvas, &parts)).await??;
 
         Ok(Drawn {
             image: Some(image),
+            fingerprint,
             problems,
             has_page,
             // A slot that doesn't fetch can change at any time...
@@ -254,14 +277,14 @@ impl PlaylistItem {
     }
 
     /// Fetch its data again now. This also brings back a screen that was skipped for staying the same.
-    pub async fn fetch_again(&mut self, canvas: Canvas) -> laravel::Result<()> {
+    pub async fn fetch_again(&mut self, device: &Device, canvas: Canvas) -> laravel::Result<()> {
         for (slot, part) in self.slots.iter().zip(self.layout.place(canvas.size())) {
             let size = (part.width, part.height);
 
             plugins::forget(slot, size).await?;
             cache::forget(&problem_key(slot, size)?).await?;
         }
-        self.draw(canvas, 1).await?;
+        self.draw(device, canvas, 1).await?;
 
         update!(self {
             changed_at: laravel::now()
@@ -269,14 +292,13 @@ impl PlaylistItem {
         .await
     }
 
-    /// Record a new image, and whether it has been the same for more than this many days.
-    pub async fn is_stale(&mut self, image: &[u8], days: Option<i32>) -> laravel::Result<bool> {
+    /// Record the hash of what it drew, and whether it has been the same for more than this many days.
+    pub async fn is_stale(&mut self, hash: &str, days: Option<i32>) -> laravel::Result<bool> {
         let now = laravel::now().timestamp();
-        let hash = plugins::sha256(image);
 
-        if self.image_hash.as_ref() != Some(&hash) {
+        if self.image_hash.as_deref() != Some(hash) {
             update!(self {
-                image_hash: hash,
+                image_hash: hash.to_owned(),
                 changed_at: now
             })
             .await?;

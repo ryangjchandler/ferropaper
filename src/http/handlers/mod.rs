@@ -23,5 +23,6 @@ pub mod saved_playlists;
 pub mod screens;
 pub mod setup;
 pub mod smart_skip;
+pub mod status_bars;
 pub mod timelines;
 pub mod webhooks;

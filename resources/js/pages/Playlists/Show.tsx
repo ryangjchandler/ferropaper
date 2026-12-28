@@ -47,7 +47,12 @@ interface Item {
     }[];
     duration: number | null;
     schedule: Schedule | null;
-    look: { bit_depth: number | null; text_scale: string | null; is_dark: boolean | null };
+    look: {
+        bit_depth: number | null;
+        text_scale: string | null;
+        is_dark: boolean | null;
+        shows_status_bar: boolean | null;
+    };
     is_important: boolean;
     is_hidden: boolean;
     absence: 'hidden' | 'out_of_schedule' | 'important_active' | null;
@@ -708,6 +713,10 @@ function LookForm({
     bitDepths: number[];
     onClose: () => void;
 }) {
+    const onOrOff = [
+        { label: 'On', value: 'true' },
+        { label: 'Off', value: 'false' },
+    ];
     const fields = [
         {
             label: 'Shades',
@@ -720,10 +729,13 @@ function LookForm({
             label: 'Dark mode',
             name: 'is_dark',
             value: look.is_dark === null ? null : String(look.is_dark),
-            options: [
-                { label: 'On', value: 'true' },
-                { label: 'Off', value: 'false' },
-            ],
+            options: onOrOff,
+        },
+        {
+            label: 'Status bar',
+            name: 'shows_status_bar',
+            value: look.shows_status_bar === null ? null : String(look.shows_status_bar),
+            options: onOrOff,
         },
     ];
 

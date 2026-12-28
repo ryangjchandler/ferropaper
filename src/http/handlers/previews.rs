@@ -13,15 +13,21 @@ pub struct Preview {
 /// Draw what a plugin would show now, with its default settings and without sending it to a device.
 pub async fn show(Params(plugin): Params<String>, Query(query): Query<Preview>) -> laravel::Result<Response> {
     let layout = query.layout.unwrap_or(Layout::Full);
-    let drawn =
-        PlaylistItem::draw_slots(layout, &[Slot::new(plugin)], Canvas::default(), query.page.unwrap_or(1)).await?;
+    let drawn = PlaylistItem::draw_slots(
+        layout,
+        &[Slot::new(plugin)],
+        None,
+        Canvas::default(),
+        query.page.unwrap_or(1),
+    )
+    .await?;
 
     png(drawn.image.or_abort(404)?)
 }
 
 /// Draw what a playlist item would show now.
 pub async fn item(device: Device, item: PlaylistItem) -> laravel::Result<Response> {
-    let drawn = item.draw(device.canvas_for(&item).upright(), 1).await?;
+    let drawn = item.draw(&device, device.canvas_for(&item).upright(), 1).await?;
 
     png(drawn.image.or_abort(404)?)
 }
