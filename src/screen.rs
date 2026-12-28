@@ -231,12 +231,8 @@ fn parse(elements: &str, width: u32, height: u32) -> laravel::Result<Tree> {
 fn encode(canvas: &Canvas, pixmap: &Pixmap, photos: &[Area]) -> laravel::Result<Vec<u8>> {
     let (width, height) = canvas.viewed();
     let lightest = (1_u32 << canvas.bit_depth) - 1;
-    let shades = shades(pixmap, photos, lightest as i32);
-    let shade = |x: u32, y: u32| {
-        let shade = u32::from(shades[(y * width + x) as usize]);
-
-        if canvas.is_inverted { lightest - shade } else { shade }
-    };
+    let shades = shades(pixmap, photos, lightest as i32, canvas.is_inverted);
+    let shade = |x: u32, y: u32| u32::from(shades[(y * width + x) as usize]);
 
     let mut bytes = Vec::new();
     for y in 0..canvas.height {
@@ -288,7 +284,7 @@ fn encode(canvas: &Canvas, pixmap: &Pixmap, photos: &[Area]) -> laravel::Result<
 ///
 /// Photos are dithered, which passes on what's lost by rounding each pixel to the ones around it. Floyd and Steinberg's
 /// shares keep that from forming patterns.
-fn shades(pixmap: &Pixmap, photos: &[Area], lightest: i32) -> Vec<u8> {
+fn shades(pixmap: &Pixmap, photos: &[Area], lightest: i32, is_inverted: bool) -> Vec<u8> {
     const WHITE: i32 = 255_000;
     let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
     let mut levels: Vec<i32> = pixmap.pixels().iter().map(|pixel| brightness(pixel) as i32).collect();
@@ -304,7 +300,13 @@ fn shades(pixmap: &Pixmap, photos: &[Area], lightest: i32) -> Vec<u8> {
     for index in 0..levels.len() {
         let level = levels[index].clamp(0, WHITE);
         let shade = (level * lightest + WHITE / 2) / WHITE;
-        shades.push(shade as u8);
+        // An inverted photo would be a negative.
+        let shown = if is_inverted && !is_photo[index] {
+            lightest - shade
+        } else {
+            shade
+        };
+        shades.push(shown as u8);
 
         if is_photo[index] {
             let lost = level - shade * WHITE / lightest;
