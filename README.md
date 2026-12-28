@@ -55,15 +55,21 @@ Under **Schedule** you can choose:
 - The days, times and dates it can show. Dates can repeat every year.
 - Whether it's important. During its times, only important screens show.
 
-The playlist passes over a screen that's hidden, outside its schedule, has nothing to show or has a problem, and the page says which. It can also skip screens that haven't changed for one to seven days. If nothing is left, the device says you're caught up. **Coming up** lists the next few hours, and **See it at** shows the playlist at another time.
+The playlist passes over a screen that's hidden, outside its schedule, has nothing to show or has a problem, and the page says which. It can also skip screens that haven't changed for one to seven days. If nothing is left, the device says you're caught up. To stay on one screen until someone presses the device's button, turn on **Keep showing the same screen**. **Coming up** lists the next few hours, and **See it at** shows the playlist at another time.
 
 ### Device settings
 
-Devices refresh every five minutes. To change that, choose another time in the device's **Settings**. Refreshing less often makes the battery last longer.
+Devices refresh every five minutes. To change that, choose another time in the device's **Settings**. Refreshing less often makes the battery last longer. When only one screen can show, the device waits for its plugin's next data instead, for up to two hours. Turn that off with **Wait for new data**.
 
-To save battery overnight, turn on quiet hours. The device refreshes once more after they start, then sleeps with that screen showing until they end. Times are in `DISPLAY_TIMEZONE`.
+To save battery overnight, turn on quiet hours. The device refreshes once more after they start, then sleeps until they end, with that screen or a sleep screen showing. Times are in `DISPLAY_TIMEZONE`.
+
+A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network or turn on guest mode. Guest mode shows one screen you choose, and nothing else, until its time is up.
+
+A nearly empty battery replaces the playlist with a low battery screen, unless you turn that off.
 
 Changes apply the next time the device checks in. Press the button on the device to make it check in straight away.
+
+To mirror a device in something else, such as a browser extension, request `/api/display/current` with the device's API key in an `Access-Token` header. This doesn't move the playlist on.
 
 There's no login yet, so anyone who can open the server can change these, and allow, install and remove plugins.
 

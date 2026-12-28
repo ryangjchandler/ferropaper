@@ -13,6 +13,7 @@ import {
     panel,
     refreshRates,
     SettingMenu,
+    SettingSwitch,
     TextButton,
 } from '@/ui';
 
@@ -42,6 +43,7 @@ interface Item {
 interface Props {
     device: { id: string; name: string };
     refresh_rate: number;
+    repeats_screen: boolean;
     stale_after_days: number | null;
     other_devices: { id: string; name: string }[];
     items: Item[];
@@ -175,6 +177,13 @@ export default function Show(props: Props) {
                     </ol>
                 )}
 
+                <SettingSwitch
+                    label="Keep showing the same screen"
+                    hint="It stays up, with fresh data, until someone presses the device’s button."
+                    url={`${url}/settings`}
+                    field="repeats_screen"
+                    value={props.repeats_screen}
+                />
                 <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
                     <SettingMenu
                         label="Skip screens that haven't changed for"

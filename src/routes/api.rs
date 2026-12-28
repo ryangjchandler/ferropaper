@@ -12,6 +12,7 @@ pub fn routes(route: &mut Router) {
         .get("/setup", setup::show)
         .middleware(Throttle::per_minute(10).bucket("setup"));
     route.get("/display", display::show);
+    route.get("/display/current", display::current);
     route.get("/screens/{filename}", screens::show);
     route.get("/previews/{*plugin}", previews::show);
     route.post("/log", logs::store);

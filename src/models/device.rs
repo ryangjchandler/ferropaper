@@ -9,6 +9,7 @@ use crate::config::display::Display;
 use crate::models::{Layout, PlaylistItem, Slot};
 use crate::schedule::Hours;
 use crate::screen::Canvas;
+use crate::special_function::SpecialFunction;
 
 #[model]
 pub struct Device {
@@ -42,6 +43,26 @@ pub struct Device {
     pub quiet_until: Option<Time>,
     /// When it wakes, if it was told to sleep through quiet hours when it last checked in.
     pub asleep_until: Option<Timestamp>,
+    /// What double-clicking its button does.
+    #[default]
+    pub special_function: SpecialFunction,
+    /// The playlist item to show guests, or `None` to show them its ID.
+    pub guest_item_id: Option<u64>,
+    /// How long guest mode lasts.
+    #[default]
+    pub guest_minutes: i32,
+    /// When guest mode ends, if it's on.
+    pub guest_until: Option<Timestamp>,
+    /// Whether it shows the same playlist item until someone presses its button.
+    #[default]
+    pub repeats_screen: bool,
+    /// Whether to sleep until there's new data when only one item can be shown.
+    #[default]
+    pub waits_for_update: bool,
+    #[default]
+    pub shows_sleep_screen: bool,
+    #[default]
+    pub shows_low_battery_screen: bool,
     /// When it should check in next, going by what it was told last time.
     pub due_at: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -142,21 +163,43 @@ impl Device {
         })
     }
 
-    /// Record what the device reported about itself, the image it's about to be sent and when it will wake.
-    pub async fn check_in(
+    /// Whether it's about to run out, by the limits TRMNL uses. An OG can't tell when it's charging, but its voltage
+    /// rises when it is.
+    pub fn has_low_battery(&self) -> bool {
+        let limit = match self.model.as_deref() {
+            Some("x") => 3,
+            Some("og" | "og_gen2") => 7,
+            _ => 10,
+        };
+
+        self.battery_percent.is_some_and(|percent| percent < limit) && self.is_charging != Some(true)
+    }
+
+    /// Record the image it's about to be sent and when it will wake.
+    pub async fn send(
         &mut self,
-        request: &Request,
-        image: Vec<u8>,
+        image: Option<Vec<u8>>,
         asleep_until: Option<Timestamp>,
         due_at: Timestamp,
     ) -> laravel::Result<()> {
         // A device skips downloading a filename it already has, so only a new image gets a new name. The firmware
         // keeps 31 characters, which must end in a ten-digit timestamp...
         let screen = match &self.last_screen {
-            Some(screen) if self.last_image.as_ref() == Some(&image) => screen.clone(),
+            Some(screen) if self.last_image == image => screen.clone(),
             _ => format!("screen-{}-{}", self.friendly_id, laravel::now().timestamp().as_second()),
         };
 
+        update!(self {
+            last_screen: screen,
+            last_image: image,
+            asleep_until: asleep_until,
+            due_at: due_at,
+        })
+        .await
+    }
+
+    /// Record what the device reported about itself.
+    pub async fn check_in(&mut self, request: &Request) -> laravel::Result<()> {
         // The firmware sends zero or less for a reading it couldn't take, and zero for an unknown signal...
         let battery_voltage = number(request, "battery-voltage").filter(|voltage| *voltage > 0.0);
         let battery_percent = number(request, "percent-charged")
@@ -175,11 +218,7 @@ impl Device {
                 .filter(|signal| *signal < 0.0)
                 .map(|signal| signal as i32),
             firmware_version: request.header("fw-version").map(str::to_owned),
-            last_screen: screen,
-            last_image: image,
             last_seen_at: laravel::now(),
-            asleep_until: asleep_until,
-            due_at: due_at,
         })
         .await
     }

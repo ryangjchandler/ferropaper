@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use laravel::{cache, task};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -35,6 +36,15 @@ const RETRY_SECONDS: i64 = 60;
 struct Fetched {
     data: Value,
     refresh: f64,
+    has_data: bool,
+}
+
+/// What a plugin's `data` function returned, kept until it runs again.
+#[derive(Clone, Serialize, Deserialize)]
+struct Stored {
+    data: Result<Value, String>,
+    /// When there will be new data, for plugins that fetch some.
+    refreshes_at: Option<Timestamp>,
 }
 
 /// What a plugin decided to show.
@@ -104,10 +114,11 @@ impl PermissionRequest {
     }
 }
 
-/// Run a plugin with what was chosen for its settings, to fill a width and height.
+/// Run a plugin with what was chosen for its settings, to fill a width and height. With the drawing comes when the
+/// plugin next fetches data, if it does.
 ///
 /// The inner error is the plugin's fault, and is written for whoever is editing it.
-pub async fn render(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Drawing, String>> {
+pub async fn render(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<(Drawing, Option<Timestamp>), String>> {
     let Slot { plugin: name, choices } = slot;
     let (filename, source) = match read(name).await? {
         Ok(plugin) => plugin,
@@ -197,7 +208,7 @@ pub async fn draw(
     access: Access,
     settings: Map<String, Value>,
     (width, height): (u32, u32),
-) -> laravel::Result<Result<Drawing, String>> {
+) -> laravel::Result<Result<(Drawing, Option<Timestamp>), String>> {
     let timezone = laravel::config().section::<Display>().timezone.clone();
     let screen = json!({ "width": width, "height": height, "timezone": timezone, "settings": settings }).to_string();
 
@@ -207,11 +218,12 @@ pub async fn draw(
     for Secret { name, host, value } in &access.secrets {
         (name, host, value.is_some()).hash(&mut hasher);
     }
-    let key = format!("plugin:{:016x}", hasher.finish());
+    let key = format!("plugin-data:{:016x}", hasher.finish());
 
-    let cached: Option<Result<Value, String>> = cache::get(&key).await?;
+    let cached: Option<Stored> = cache::get(&key).await?;
 
     let access = Arc::new(access);
+    let now = laravel::now().timestamp();
     let drawn = task::spawn_blocking(move || {
         let plugin = match compiler::compile(&filename, &source) {
             Ok(plugin) => plugin,
@@ -219,18 +231,28 @@ pub async fn draw(
         };
         let call = |function, data: &str| engine::call(&filename, &plugin, &access, function, &timezone, &screen, data);
 
-        let (data, lifetime) = match cached {
-            Some(data) => (data, None),
-            None => match call("__data", "null") {
-                Ok(json) => match serde_json::from_str::<Fetched>(&json) {
-                    Ok(fetched) => (Ok(fetched.data), Some(fetched.refresh.ceil() as i64)),
-                    Err(error) => (Err(format!("{filename}: {error}")), Some(RETRY_SECONDS)),
-                },
-                Err(message) => (Err(message), Some(RETRY_SECONDS)),
-            },
+        let (stored, lifetime) = match cached {
+            Some(stored) => (stored, None),
+            None => {
+                let fetched = call("__data", "null").and_then(|json| {
+                    serde_json::from_str::<Fetched>(&json).map_err(|error| format!("{filename}: {error}"))
+                });
+                let lifetime = fetched
+                    .as_ref()
+                    .map_or(RETRY_SECONDS, |fetched| fetched.refresh.ceil() as i64);
+                let has_data = fetched.as_ref().is_ok_and(|fetched| fetched.has_data);
+
+                (
+                    Stored {
+                        data: fetched.map(|fetched| fetched.data),
+                        refreshes_at: has_data.then(|| now.checked_add(lifetime.seconds()).ok()).flatten(),
+                    },
+                    Some(lifetime),
+                )
+            }
         };
 
-        let drawing = data.clone().and_then(|data| {
+        let drawing = stored.data.clone().and_then(|data| {
             let json = call("__render", &data.to_string())?;
 
             serde_json::from_str::<Rendered>(&json)
@@ -242,13 +264,15 @@ pub async fn draw(
                 .map_err(|message| format!("{filename}: {message}"))
         });
 
-        (drawing, lifetime.map(|lifetime| (data, lifetime)))
+        let drawing = drawing.map(|drawing| (drawing, stored.refreshes_at));
+
+        (drawing, lifetime.map(|lifetime| (stored, lifetime)))
     })
     .await?;
 
     let (drawing, fresh) = drawn;
-    if let Some((data, lifetime)) = fresh {
-        cache::put(&key, data, lifetime.seconds()).await?;
+    if let Some((stored, lifetime)) = fresh {
+        cache::put(&key, stored, lifetime.seconds()).await?;
     }
 
     Ok(drawing)

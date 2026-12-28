@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::config::display::Display;
 use crate::models::{CheckIn, Device};
 use crate::playlist::PassedOver;
+use crate::special_function::SpecialFunction;
 
 #[laravel::query]
 pub struct ShowTimeline {
@@ -21,6 +22,7 @@ struct CheckInSummary {
     time: String,
     screen: String,
     trigger: Option<String>,
+    special_function: SpecialFunction,
     passed_over: Vec<PassedOver>,
     refresh_rate: i32,
     battery_percent: Option<i32>,
@@ -55,6 +57,7 @@ pub async fn show(
             time: check_in.created_at.in_tz(timezone)?.strftime("%H:%M").to_string(),
             screen: check_in.screen,
             trigger: check_in.trigger,
+            special_function: check_in.special_function,
             passed_over: check_in.passed_over.0,
             refresh_rate: check_in.refresh_rate,
             battery_percent: check_in.battery_percent,

@@ -69,6 +69,15 @@ pub fn absences(items: &[PlaylistItem], time: Timestamp, timezone: &str) -> lara
     Ok(absences)
 }
 
+/// What an item drew.
+pub struct Drawn {
+    /// There's no image if none of its slots has anything to show.
+    pub image: Option<Vec<u8>>,
+    pub problems: Vec<Problem>,
+    /// When it first has new data, if every slot that has something to show fetches some.
+    pub refreshes_at: Option<Timestamp>,
+}
+
 /// Where to look for the next screen: items that have never been shown, then those below the last one shown, starting
 /// again from the top.
 pub fn turns(is_new: &[bool], last_shown: Option<usize>) -> Vec<usize> {
@@ -79,9 +88,23 @@ pub fn turns(is_new: &[bool], last_shown: Option<usize>) -> Vec<usize> {
     turns
 }
 
+/// Where to look for a screen when it should be one item, or the closest below it that can be shown.
+pub fn turns_from(index: usize, count: usize) -> Vec<usize> {
+    (index..count).chain(0..index).collect()
+}
+
 pub fn last_shown(items: &[PlaylistItem]) -> Option<usize> {
     (0..items.len())
         .filter(|&index| items[index].shown_at.is_some())
+        .max_by_key(|&index| items[index].shown_at)
+}
+
+/// The last item shown before the one that's showing now.
+pub fn previously_shown(items: &[PlaylistItem]) -> Option<usize> {
+    let last_shown = last_shown(items)?;
+
+    (0..items.len())
+        .filter(|&index| index != last_shown && items[index].shown_at.is_some())
         .max_by_key(|&index| items[index].shown_at)
 }
 
@@ -103,7 +126,7 @@ pub async fn notice(canvas: Canvas, title: &str, message: &str) -> laravel::Resu
     )
     .await?
     .map_err(laravel::Error::msg)?;
-    let Drawing::Elements(elements) = drawing else {
+    let (Drawing::Elements(elements), _) = drawing else {
         return Err(laravel::Error::msg("the notice screen drew nothing"));
     };
     let part = Part {
@@ -182,36 +205,45 @@ impl PlaylistItem {
         })
     }
 
-    /// Draw every slot. There's no image if none of them has anything to show.
-    pub async fn draw(&self, canvas: Canvas) -> laravel::Result<(Option<Vec<u8>>, Vec<Problem>)> {
+    pub async fn draw(&self, canvas: Canvas) -> laravel::Result<Drawn> {
         Self::draw_slots(self.layout, &self.slots, canvas).await
     }
 
-    pub async fn draw_slots(
-        layout: Layout,
-        slots: &[Slot],
-        canvas: Canvas,
-    ) -> laravel::Result<(Option<Vec<u8>>, Vec<Problem>)> {
+    pub async fn draw_slots(layout: Layout, slots: &[Slot], canvas: Canvas) -> laravel::Result<Drawn> {
         let mut parts = Vec::new();
         let mut problems = Vec::new();
+        let mut refreshes = Vec::new();
 
         for (slot, mut part) in slots.iter().zip(layout.place(canvas.size())) {
             match draw_slot(slot, (part.width, part.height)).await? {
-                Ok(elements) => {
+                Ok((elements, refreshes_at)) => {
                     part.elements = elements;
                     parts.push(part);
+                    refreshes.push(refreshes_at);
                 }
                 Err(problem) => problems.push(problem),
             }
         }
         if parts.is_empty() {
-            return Ok((None, problems));
+            return Ok(Drawn {
+                image: None,
+                problems,
+                refreshes_at: None,
+            });
         }
 
         parts.extend(layout.dividers(canvas.size()));
         let image = task::spawn_blocking(move || screen::render(&canvas, &parts)).await??;
 
-        Ok((Some(image), problems))
+        Ok(Drawn {
+            image: Some(image),
+            problems,
+            // A slot that doesn't fetch can change at any time...
+            refreshes_at: refreshes
+                .into_iter()
+                .collect::<Option<Vec<_>>>()
+                .and_then(|times| times.into_iter().min()),
+        })
     }
 
     /// Record a new image, and whether it has been the same for more than this many days.
@@ -269,7 +301,7 @@ impl PlaylistItem {
     }
 }
 
-async fn draw_slot(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<String, Problem>> {
+async fn draw_slot(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<(String, Option<Timestamp>), Problem>> {
     let problem = |message, is_skip| Problem {
         plugin: slot.plugin.clone(),
         message,
@@ -277,8 +309,8 @@ async fn draw_slot(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Stri
     };
 
     Ok(match plugins::render(slot, size).await? {
-        Ok(Drawing::Elements(elements)) => Ok(elements),
-        Ok(Drawing::Skipped(reason)) => Err(problem(reason, true)),
+        Ok((Drawing::Elements(elements), refreshes_at)) => Ok((elements, refreshes_at)),
+        Ok((Drawing::Skipped(reason), _)) => Err(problem(reason, true)),
         Err(message) => Err(problem(message, false)),
     })
 }

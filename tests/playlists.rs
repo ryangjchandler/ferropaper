@@ -440,3 +440,278 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
         .await
         .assert_redirect_back_with_errors(&["plugins"]);
 }
+
+impl Tester {
+    /// Check in as an OG whose button did `function`, or as one that woke by itself.
+    async fn press(&self, function: Option<&str>) -> Value {
+        let request = self
+            .app
+            .get("/api/display")
+            .header("ID", self.mac)
+            .header("Access-Token", self.setup["api_key"].as_str().unwrap())
+            .header("Model", "og")
+            .header("Refresh-Rate", "900");
+
+        match function {
+            Some(function) => request
+                .header("Update-Source", "button")
+                .header("special_function", function),
+            None => request.header("Update-Source", "timer"),
+        }
+        .await
+        .assert_ok()
+        .json()
+    }
+
+    async fn click(&self) -> Value {
+        self.app
+            .get("/api/display")
+            .header("ID", self.mac)
+            .header("Access-Token", self.setup["api_key"].as_str().unwrap())
+            .header("Update-Source", "button")
+            .await
+            .assert_ok()
+            .json()
+    }
+
+    async fn choose(&self, field: &str, value: &str) {
+        self.put("settings", &[(field, value)])
+            .await
+            .assert_redirect_back_without_errors();
+    }
+
+    /// What the last check-in was sent, by name.
+    async fn sent(&self) -> String {
+        self.app
+            .get(self.url("timeline"))
+            .await
+            .assert_inertia()
+            .prop("check_ins.0.screen")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+#[laravel::test]
+async fn the_button_runs_the_action_it_was_assigned(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    let device = Tester::new(&app, MAC).await;
+    device.add("test-card").await;
+    device.press(None).await;
+    app.travel(5.minutes());
+    device.press(None).await;
+    assert_eq!(device.sent().await, "Test card");
+
+    // The firmware draws nothing unless the action matches, and forgets the function unless it's repeated...
+    device.choose("special_function", "rewind").await;
+    app.travel(5.minutes());
+    assert_eq!(device.press(None).await["special_function"], "rewind");
+    assert_eq!(device.sent().await, "Clock");
+    app.travel(1.minutes());
+    assert_eq!(device.press(Some("true")).await["action"], "guest_mode");
+    assert_eq!(device.sent().await, "Test card");
+
+    device.choose("special_function", "restart_playlist").await;
+    app.travel(1.minutes());
+    device.press(None).await;
+    app.travel(1.minutes());
+    device.press(None).await;
+    assert_eq!(device.sent().await, "Test card");
+    app.travel(1.minutes());
+    assert_eq!(device.press(Some("true")).await["action"], "restart_playlist");
+    assert_eq!(device.sent().await, "Clock");
+    // The firmware keeps the refresh rate it had...
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("devices.0.next_check_in", "12:29");
+
+    device.choose("special_function", "identify").await;
+    let id = device.press(Some("true")).await;
+    assert_eq!(id["action"], "identify");
+    assert_eq!(device.sent().await, device.setup["friendly_id"].as_str().unwrap());
+
+    // An X names the function instead. Sleeping keeps the screen that's already there...
+    let asleep = device.press(Some("sleep")).await;
+    assert_eq!(asleep["action"], "sleep");
+    assert_eq!(asleep["refresh_rate"], 8 * 60 * 60);
+    assert_eq!(asleep["filename"], id["filename"]);
+}
+
+#[laravel::test]
+async fn a_screen_can_repeat_until_the_button_is_pressed(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    let device = Tester::new(&app, MAC).await;
+    device.press(None).await;
+    device.add("test-card").await;
+    device.choose("special_function", "toggle_hold").await;
+
+    device.press(Some("true")).await;
+    assert_eq!(device.sent().await, "Clock");
+    for _ in 0..2 {
+        app.travel(5.minutes());
+        device.press(None).await;
+        assert_eq!(device.sent().await, "Clock");
+    }
+
+    app.travel(1.minutes());
+    device.click().await;
+    assert_eq!(device.sent().await, "Test card");
+    app.travel(5.minutes());
+    device.press(None).await;
+    assert_eq!(device.sent().await, "Test card");
+
+    app.travel(5.minutes());
+    device.press(Some("true")).await;
+    assert_eq!(device.sent().await, "Clock");
+    app.travel(5.minutes());
+    device.press(None).await;
+    assert_eq!(device.sent().await, "Test card");
+}
+
+#[laravel::test]
+async fn guests_only_see_the_screen_chosen_for_them(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    let device = Tester::new(&app, MAC).await;
+    let card = device.add("test-card").await;
+    let other = Tester::new(&app, "A4:CF:12:9B:03:7F").await;
+    let elsewhere = other.items().await[0]["id"].to_string();
+    device
+        .put("settings", &[("guest_item_id", &elsewhere)])
+        .await
+        .assert_redirect_back_with_errors(&["guest_item_id"]);
+
+    device.choose("special_function", "guest_mode").await;
+    device.press(Some("true")).await;
+    assert_eq!(device.sent().await, device.setup["friendly_id"].as_str().unwrap());
+    device.press(Some("true")).await;
+    assert_ne!(device.sent().await, device.setup["friendly_id"].as_str().unwrap());
+
+    device.choose("guest_item_id", &card.to_string()).await;
+    device.choose("guest_minutes", "30").await;
+    app.travel(1.minutes());
+    let guest = device.press(Some("true")).await;
+    assert_eq!(guest["action"], "guest_mode");
+    assert_eq!(guest["refresh_rate"], 1800);
+
+    // Pressing the button doesn't bring the rest back...
+    app.travel(10.minutes());
+    assert_eq!(device.click().await["refresh_rate"], 1200);
+    assert_eq!(device.sent().await, "Test card");
+
+    app.travel(20.minutes());
+    device.press(None).await;
+    app.travel(5.minutes());
+    device.press(None).await;
+    assert!(
+        device
+            .items()
+            .await
+            .iter()
+            .all(|item| !item["seconds_since_shown"].is_null())
+    );
+}
+
+#[laravel::test]
+async fn sleep_and_low_battery_screens_leave_the_playlist_alone(app: Application) {
+    at(&app, "2026-07-01T23:00:00Z");
+    let device = Tester::new(&app, MAC).await;
+    let read = async |voltage: &str| {
+        app.get("/api/display")
+            .header("ID", MAC)
+            .header("Access-Token", device.setup["api_key"].as_str().unwrap())
+            .header("Model", "og")
+            .header("Battery-Voltage", voltage)
+            .await
+            .assert_ok();
+        device.sent().await
+    };
+
+    assert_eq!(read("3.60").await, "Low battery");
+    device.choose("shows_low_battery_screen", "false").await;
+    assert_eq!(read("3.60").await, "Clock");
+    device.choose("shows_low_battery_screen", "true").await;
+    // 7% is the limit for an OG...
+    assert_eq!(read("3.65").await, "Clock");
+
+    device
+        .put("quiet-hours", &[("quiet_from", "22:00"), ("quiet_until", "07:00")])
+        .await;
+    assert_eq!(read("4.00").await, "Clock");
+    device.choose("shows_sleep_screen", "true").await;
+    assert_eq!(device.press(None).await["refresh_rate"], 8 * 60 * 60);
+    assert_eq!(device.sent().await, "Asleep");
+
+    // Someone who presses the button at night wants to see something...
+    device.click().await;
+    assert_eq!(device.sent().await, "Clock");
+}
+
+#[laravel::test]
+async fn a_lone_screen_waits_for_new_data(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    let days = |value: Value| json!([value, value, value, value, value]);
+    let _http = client::fake().with(
+        "api.open-meteo.com/*",
+        json!({
+            "current": { "temperature_2m": 7.4, "apparent_temperature": 3.1, "weather_code": 2, "wind_speed_10m": 14.0 },
+            "daily": {
+                "time": ["2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04", "2026-07-05"],
+                "weather_code": days(json!(61)),
+                "temperature_2m_max": days(json!(12.6)),
+                "temperature_2m_min": days(json!(-6.8)),
+                "precipitation_probability_max": days(json!(10)),
+            },
+        }),
+    );
+    app.put("/plugins/weather/approval")
+        .from("/")
+        .form([("request", r#"{"hosts":["api.open-meteo.com"],"secrets":{}}"#)])
+        .await
+        .assert_redirect_back_without_errors();
+    let device = Tester::new(&app, MAC).await;
+    let clock = device.items().await[0]["id"].as_u64().unwrap();
+    // The clock doesn't fetch anything, so it could change at any time...
+    assert_eq!(device.check_in().await["refresh_rate"], 300);
+
+    let weather = device.add("weather").await;
+    assert_eq!(device.check_in().await["refresh_rate"], 300);
+    device
+        .put(&format!("playlist-items/{clock}/visibility"), &[("is_hidden", "true")])
+        .await;
+
+    // The weather is fetched every 15 minutes...
+    app.travel(5.minutes());
+    assert_eq!(device.check_in().await["refresh_rate"], 600);
+    assert_eq!(device.sent().await, "Weather");
+    // ...which never shortens the wait that was chosen.
+    device
+        .put(&format!("playlist-items/{weather}/schedule"), &[("duration", "3600")])
+        .await;
+    assert_eq!(device.check_in().await["refresh_rate"], 3600);
+    device
+        .put(&format!("playlist-items/{weather}/schedule"), &[("duration", "300")])
+        .await;
+    device.choose("waits_for_update", "false").await;
+    assert_eq!(device.check_in().await["refresh_rate"], 300);
+}
+
+#[laravel::test]
+async fn a_mirror_can_see_the_current_screen(app: Application) {
+    let device = Tester::new(&app, MAC).await;
+    let key = device.setup["api_key"].as_str().unwrap();
+    let current = async |key: &str| app.get("/api/display/current").header("Access-Token", key).await;
+
+    assert_eq!(current(key).await.assert_ok().json()["status"], 404);
+    let sent = device.check_in().await;
+    assert_eq!(current(key).await.json()["filename"], sent["filename"]);
+    current(&key.to_lowercase()).await.assert_status(401);
+
+    app.delete(format!("/devices/{}", device.setup["friendly_id"].as_str().unwrap()))
+        .await
+        .assert_redirect_to("/");
+    current(key).await.assert_status(401);
+    app.assert_database_count("playlist_items", 0).await;
+}

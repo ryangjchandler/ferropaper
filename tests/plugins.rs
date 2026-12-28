@@ -30,6 +30,7 @@ async fn run(source: &str) -> Result<Drawing, String> {
     plugins::draw("demo.tsx".to_owned(), source.to_owned(), access, Map::new(), (800, 480))
         .await
         .unwrap()
+        .map(|(drawing, _)| drawing)
 }
 
 async fn draw(source: &str) -> Result<Vec<u8>, String> {

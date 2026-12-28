@@ -6,6 +6,7 @@ interface CheckIn {
     time: string;
     screen: string;
     trigger: string | null;
+    special_function: string;
     passed_over: { screen: string; reason: string }[];
     refresh_rate: number;
     battery_percent: number | null;
@@ -78,9 +79,19 @@ const triggers: Record<string, string> = {
     powercycle: 'Restarted',
 };
 
-function describe({ trigger, refresh_rate, battery_percent }: CheckIn): string {
+const buttonActions: Record<string, string> = {
+    identify: 'Asked for its ID',
+    sleep: 'Asked to sleep',
+    add_wifi: 'Asked to add Wi-Fi',
+    restart_playlist: 'Asked to start the playlist again',
+    rewind: 'Asked for the previous screen',
+    guest_mode: 'Asked to turn guest mode on or off',
+    toggle_hold: 'Asked to keep or stop keeping one screen',
+};
+
+function describe({ trigger, special_function, refresh_rate, battery_percent }: CheckIn): string {
     return [
-        trigger ? (triggers[trigger] ?? `Woke by ${trigger}`) : 'Checked in',
+        buttonActions[special_function] ?? (trigger ? (triggers[trigger] ?? `Woke by ${trigger}`) : 'Checked in'),
         `told to sleep for ${formatDuration(refresh_rate)}`,
         battery_percent !== null && `battery at ${battery_percent}%`,
     ]

@@ -1,7 +1,7 @@
 use laravel::config::Section;
 use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::time::ToSpan;
+use laravel::time::{Timestamp, ToSpan};
 use serde_json::{Value, json};
 
 use crate::config::display::Display;
@@ -9,105 +9,136 @@ use crate::http::handlers::screens;
 use crate::models::{CheckIn, Device, LogEntry, LogSource};
 use crate::playlist::{self, PassedOver};
 use crate::schedule::Schedule;
+use crate::screen::Canvas;
+use crate::special_function::SpecialFunction;
 
 /// How long to keep a device's check-ins.
 const HISTORY_DAYS: i64 = 30;
+/// How long the sleep function lasts.
+const SLEEP_HOURS: i64 = 8;
+/// The longest to wait for a plugin's new data, in seconds.
+const MAX_WAIT: i64 = 2 * 60 * 60;
+
+/// What to send a device.
+struct Screen {
+    title: String,
+    /// `None` to keep what it's showing.
+    image: Option<Vec<u8>>,
+    item_id: Option<u64>,
+    /// How many seconds to show it, unless something else decides.
+    duration: Option<i32>,
+    /// When it could show something new, if it's the only item that can be shown.
+    refreshes_at: Option<Timestamp>,
+    passed_over: Vec<PassedOver>,
+}
+
+impl Screen {
+    fn new(title: impl Into<String>, image: Option<Vec<u8>>) -> Self {
+        Self {
+            title: title.into(),
+            image,
+            item_id: None,
+            duration: None,
+            refreshes_at: None,
+            passed_over: Vec::new(),
+        }
+    }
+
+    async fn notice(canvas: Canvas, title: &str, message: &str) -> laravel::Result<Self> {
+        Ok(Self::new(title, Some(playlist::notice(canvas, title, message).await?)))
+    }
+}
 
 pub async fn show(display: Section<Display>, request: Request) -> laravel::Result<Json<Value>> {
     let mut device = Device::authenticate(&request).await?;
     let now = laravel::now().timestamp();
-    let canvas = device.canvas();
+    let timezone = display.timezone.as_str();
+    let function = SpecialFunction::requested(&request, &device);
+    // Otherwise someone is there, having pressed its button or turned it on...
+    let woke_on_time = request.header("update-source").is_none_or(|source| source == "timer");
 
-    let mut items = device.playlist().await?;
-    let absences = playlist::absences(&items, now, &display.timezone)?;
-    let mut shown = None;
-    let mut passed_over = Vec::new();
-    let mut has_failed = false;
-
-    let is_new: Vec<bool> = items.iter().map(|item| item.shown_at.is_none()).collect();
-    for index in playlist::turns(&is_new, playlist::last_shown(&items)) {
-        if absences[index].is_some() {
-            continue;
+    device.check_in(&request).await?;
+    match function {
+        SpecialFunction::GuestMode => {
+            // Using it again ends it early...
+            let until = match device.guest_until.filter(|until| *until > now) {
+                Some(_) => None,
+                None => Some(now.checked_add(i64::from(device.guest_minutes).minutes())?),
+            };
+            update!(device { guest_until: until }).await?;
         }
-
-        let (image, problems) = items[index].draw(canvas).await?;
-        for problem in problems.iter().filter(|problem| !problem.is_skip) {
-            tracing::error!(plugin = problem.plugin, message = problem.message, "a plugin failed");
-            LogEntry::record(
-                device.id,
-                LogSource::Plugin,
-                problem.message.clone(),
-                json!({ "plugin": problem.plugin, "screen": items[index].title() }),
-            )
+        SpecialFunction::ToggleHold => {
+            let repeats_screen = !device.repeats_screen;
+            update!(device {
+                repeats_screen: repeats_screen
+            })
             .await?;
         }
-
-        let reason = match image {
-            Some(image) if items[index].is_stale(&image, device.stale_after_days).await? => {
-                "Its screen hasn't changed for a while".to_owned()
-            }
-            Some(image) => {
-                shown = Some((index, image));
-                break;
-            }
-            None => {
-                has_failed |= problems.iter().any(|problem| !problem.is_skip);
-                problems
-                    .into_iter()
-                    .next()
-                    .map_or_else(String::new, |problem| problem.message)
-            }
-        };
-        passed_over.push(PassedOver {
-            screen: items[index].title(),
-            reason,
-        });
+        _ => {}
     }
 
-    let (item, title, image) = match shown {
-        Some((index, image)) => {
-            let item = &mut items[index];
-            update!(item { shown_at: now }).await?;
-
-            (Some(&items[index]), items[index].title(), image)
-        }
-        // A broken plugin shouldn't blank the display, so send the last screen that worked...
-        None if has_failed && device.last_image.is_some() => (
-            None,
-            "The last screen that worked".to_owned(),
-            device.last_image.clone().unwrap_or_default(),
-        ),
-        None => {
-            let (title, message) = if has_failed {
-                ("Nothing to show yet", "Open Ferropaper to see what went wrong.")
-            } else {
-                ("You're caught up!", "Nothing is scheduled right now.")
-            };
-
-            (None, title.to_owned(), playlist::notice(canvas, title, message).await?)
-        }
-    };
-
-    let asleep_until = match device.quiet_hours() {
-        Some(quiet_hours) => Schedule::daily(quiet_hours).end_after(now, &display.timezone)?,
+    let guest_until = device.guest_until.filter(|until| *until > now);
+    let quiet_until = match device.quiet_hours() {
+        Some(quiet_hours) => Schedule::daily(quiet_hours).end_after(now, timezone)?,
         None => None,
     };
-    // A device's clock drifts, so it can wake just before quiet hours end. Don't send it back for a few seconds...
-    let refresh_rate = match asleep_until {
-        Some(end) => (end.as_second() - now.as_second()).max(60) as i32,
-        None => item.and_then(|item| item.duration).unwrap_or(device.refresh_rate),
-    };
-    let due_at = now.checked_add(i64::from(refresh_rate).seconds())?;
+    let canvas = device.canvas();
 
-    let item_id = item.map(|item| item.id);
-    device.check_in(&request, image, asleep_until, due_at).await?;
+    let screen = match function {
+        SpecialFunction::Sleep => Screen::new("Asleep", None),
+        SpecialFunction::AddWifi => Screen::new("Wi-Fi setup", None),
+        SpecialFunction::Identify => identify(&device).await?,
+        _ if device.shows_low_battery_screen && device.has_low_battery() => {
+            Screen::notice(canvas, "Low battery", "Charge this device soon to keep it running.").await?
+        }
+        _ if guest_until.is_some() => guest_screen(&device).await?,
+        _ => match quiet_until {
+            Some(until) if woke_on_time && device.shows_sleep_screen => {
+                let message = format!("Back at {}.", until.in_tz(timezone)?.strftime("%H:%M"));
+
+                Screen::notice(canvas, "Asleep", &message).await?
+            }
+            _ => playlist_screen(&device, function, woke_on_time, now, timezone).await?,
+        },
+    };
+
+    let asleep_until = if function == SpecialFunction::Sleep {
+        Some(now.checked_add(SLEEP_HOURS.hours())?)
+    } else {
+        quiet_until
+    };
+    let refresh_rate = if let Some(end) = asleep_until.or(guest_until) {
+        // A device's clock drifts, so it can wake just before quiet hours end. Don't send it back for a few seconds...
+        (end.as_second() - now.as_second()).max(60) as i32
+    } else {
+        let refresh_rate = screen.duration.unwrap_or(device.refresh_rate);
+
+        match screen.refreshes_at {
+            Some(refreshes_at) => {
+                let wait = (refreshes_at.as_second() - now.as_second()).min(MAX_WAIT) as i32;
+
+                refresh_rate.max(wait)
+            }
+            None => refresh_rate,
+        }
+    };
+    let sleeps_for = request
+        .header("refresh-rate")
+        .and_then(|rate| rate.parse::<i32>().ok())
+        .filter(|rate| *rate > 0 && function.keeps_refresh_rate())
+        .unwrap_or(refresh_rate);
+    let due_at = now.checked_add(i64::from(sleeps_for).seconds())?;
+
+    let image = screen.image.or_else(|| device.last_image.clone());
+    device.send(image, asleep_until, due_at).await?;
     create!(CheckIn {
         device_id: device.id,
-        playlist_item_id: item_id,
-        screen: title,
+        playlist_item_id: screen.item_id,
+        screen: screen.title,
         trigger: request.header("update-source").map(str::to_owned),
-        passed_over: passed_over,
-        refresh_rate: refresh_rate,
+        special_function: function,
+        passed_over: screen.passed_over,
+        refresh_rate: sleeps_for,
         battery_percent: device.battery_percent,
         wifi_signal: device.wifi_signal,
         created_at: now,
@@ -124,12 +155,155 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
 
     Ok(Json(json!({
         "status": 0,
+        "action": function.action(),
         "image_url": route!(screens::show, filename)?,
         "filename": filename,
         "refresh_rate": refresh_rate,
         "reset_firmware": false,
         "update_firmware": false,
         "firmware_url": null,
-        "special_function": "none",
+        // The device forgets which function it was assigned unless every answer repeats it...
+        "special_function": device.special_function,
     })))
+}
+
+/// What a device is showing, without moving its playlist on. Browser extensions and other mirrors ask for this with
+/// only an API key.
+pub async fn current(request: Request) -> laravel::Result<Json<Value>> {
+    let api_key = request.header("access-token").or_abort(401)?;
+    let device = Device::query()
+        .filter(Device::api_key.eq(api_key))
+        .first()
+        .await?
+        // MySQL compares strings without case, so check the key here...
+        .filter(|device| device.api_key == api_key)
+        .or_abort(401)?;
+
+    Ok(Json(match device.last_screen {
+        Some(filename) => json!({
+            "status": 200,
+            "image_url": route!(screens::show, filename.as_str())?,
+            "filename": filename,
+            "refresh_rate": device.refresh_rate,
+            "rendered_at": device.last_seen_at,
+        }),
+        None => json!({ "status": 404, "message": "No screen currently being displayed" }),
+    }))
+}
+
+async fn identify(device: &Device) -> laravel::Result<Screen> {
+    let message = match &device.name {
+        Some(name) => format!("This is {name}, in Ferropaper."),
+        None => "Look for this ID in Ferropaper.".to_owned(),
+    };
+
+    Screen::notice(device.canvas(), &device.friendly_id, &message).await
+}
+
+/// The screen chosen for guests, whenever it's scheduled. It never falls back to anything private.
+async fn guest_screen(device: &Device) -> laravel::Result<Screen> {
+    let items = device.playlist().await?;
+    if let Some(item) = items.iter().find(|item| Some(item.id) == device.guest_item_id)
+        && let Some(image) = item.draw(device.canvas()).await?.image
+    {
+        return Ok(Screen {
+            item_id: Some(item.id),
+            ..Screen::new(item.title(), Some(image))
+        });
+    }
+
+    identify(device).await
+}
+
+/// The next screen from the playlist.
+async fn playlist_screen(
+    device: &Device,
+    function: SpecialFunction,
+    woke_on_time: bool,
+    now: Timestamp,
+    timezone: &str,
+) -> laravel::Result<Screen> {
+    let canvas = device.canvas();
+    let mut items = device.playlist().await?;
+    let absences = playlist::absences(&items, now, timezone)?;
+    let is_alone = absences.iter().filter(|absence| absence.is_none()).count() == 1;
+    let last_shown = playlist::last_shown(&items);
+
+    let start = match function {
+        SpecialFunction::RestartPlaylist => Some(0),
+        SpecialFunction::Rewind => playlist::previously_shown(&items).or(last_shown),
+        SpecialFunction::ToggleHold if device.repeats_screen => last_shown,
+        SpecialFunction::None if device.repeats_screen && woke_on_time => last_shown,
+        _ => None,
+    };
+    let turns = match start {
+        Some(index) => playlist::turns_from(index, items.len()),
+        None => {
+            let is_new: Vec<bool> = items.iter().map(|item| item.shown_at.is_none()).collect();
+
+            playlist::turns(&is_new, last_shown)
+        }
+    };
+
+    let mut passed_over = Vec::new();
+    let mut has_failed = false;
+    for index in turns {
+        if absences[index].is_some() {
+            continue;
+        }
+
+        let item = &mut items[index];
+        let drawn = item.draw(canvas).await?;
+        for problem in drawn.problems.iter().filter(|problem| !problem.is_skip) {
+            tracing::error!(plugin = problem.plugin, message = problem.message, "a plugin failed");
+            LogEntry::record(
+                device.id,
+                LogSource::Plugin,
+                problem.message.clone(),
+                json!({ "plugin": problem.plugin, "screen": item.title() }),
+            )
+            .await?;
+        }
+
+        let reason = match drawn.image {
+            Some(image) if item.is_stale(&image, device.stale_after_days).await? => {
+                "Its screen hasn't changed for a while".to_owned()
+            }
+            Some(image) => {
+                update!(item { shown_at: now }).await?;
+
+                return Ok(Screen {
+                    title: item.title(),
+                    image: Some(image),
+                    item_id: Some(item.id),
+                    duration: item.duration,
+                    refreshes_at: drawn.refreshes_at.filter(|_| device.waits_for_update && is_alone),
+                    passed_over,
+                });
+            }
+            None => {
+                has_failed |= drawn.problems.iter().any(|problem| !problem.is_skip);
+                drawn
+                    .problems
+                    .into_iter()
+                    .next()
+                    .map_or_else(String::new, |problem| problem.message)
+            }
+        };
+        passed_over.push(PassedOver {
+            screen: item.title(),
+            reason,
+        });
+    }
+
+    let screen = if has_failed && device.last_image.is_some() {
+        // A broken plugin shouldn't blank the display...
+        Screen::new("The last screen that worked", None)
+    } else if has_failed {
+        Screen::notice(canvas, "Nothing to show yet", "Open Ferropaper to see what went wrong.").await?
+    } else {
+        Screen::notice(canvas, "You're caught up!", "Nothing is scheduled right now.").await?
+    };
+
+    Ok(Screen { passed_over, ..screen })
 }

@@ -132,6 +132,7 @@ pub async fn show(
         props! {
             device => device.label(),
             refresh_rate => device.refresh_rate,
+            repeats_screen => device.repeats_screen,
             stale_after_days => device.stale_after_days,
             other_devices => others,
             items => summaries,
@@ -162,7 +163,11 @@ fn upcoming(
 
     while time < end && upcoming.len() < MAX_AHEAD {
         let absences = playlist::absences(items, time, timezone)?;
-        let next = playlist::turns(&is_new, last_shown)
+        let turns = match last_shown.filter(|_| device.repeats_screen) {
+            Some(index) => playlist::turns_from(index, items.len()),
+            None => playlist::turns(&is_new, last_shown),
+        };
+        let next = turns
             .into_iter()
             .find(|&index| absences[index].is_none() && can_show[index]);
         if let Some(index) = next {

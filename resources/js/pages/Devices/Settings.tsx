@@ -1,6 +1,17 @@
 import { Form, router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
-import { Button, DevicePage, Field, inputStyle, muted, panel, refreshRates, SettingMenu, TextButton } from '@/ui';
+import {
+    Button,
+    DevicePage,
+    Field,
+    inputStyle,
+    muted,
+    panel,
+    refreshRates,
+    SettingMenu,
+    SettingSwitch,
+    TextButton,
+} from '@/ui';
 
 interface Props {
     device: { id: string; name: string };
@@ -8,14 +19,42 @@ interface Props {
         name: string | null;
         refresh_rate: number;
         quiet_hours: { from: string; until: string } | null;
+        shows_sleep_screen: boolean;
+        shows_low_battery_screen: boolean;
+        waits_for_update: boolean;
+        special_function: string;
+        guest_item_id: number | null;
+        guest_minutes: number;
     };
+    items: { id: number; title: string }[];
     timezone: string;
 }
 
+const buttonActions = [
+    { label: 'Show the next screen', value: 'none' },
+    { label: 'Turn guest mode on or off', value: 'guest_mode' },
+    { label: 'Go back to the previous screen', value: 'rewind' },
+    { label: 'Start the playlist again', value: 'restart_playlist' },
+    { label: 'Keep or stop keeping one screen', value: 'toggle_hold' },
+    { label: 'Sleep for 8 hours', value: 'sleep' },
+    { label: 'Show the device’s ID', value: 'identify' },
+    { label: 'Add a Wi-Fi network', value: 'add_wifi' },
+];
+
+const guestTimes = [
+    { label: '30 minutes', value: 30 },
+    { label: '1 hour', value: 60 },
+    { label: '2 hours', value: 120 },
+    { label: '4 hours', value: 240 },
+    { label: '8 hours', value: 480 },
+    { label: '24 hours', value: 1_440 },
+];
+
 const options = { preserveScroll: true, preserveState: true };
 
-export default function Settings({ device, settings, timezone }: Props) {
+export default function Settings({ device, settings, items, timezone }: Props) {
     const url = `/devices/${device.id}`;
+    const settingsUrl = `${url}/settings`;
 
     return (
         <DevicePage title="Settings" device={device}>
@@ -55,10 +94,94 @@ export default function Settings({ device, settings, timezone }: Props) {
                     Each check-in moves the playlist on to its next screen, unless a screen has its own time. Checking
                     in less often makes the battery last longer.
                 </p>
+                <SettingSwitch
+                    label="Wait for new data"
+                    hint="When only one screen can show, sleep until its plugin has something new, for up to 2 hours."
+                    url={settingsUrl}
+                    field="waits_for_update"
+                    value={settings.waits_for_update}
+                />
             </Section>
 
             <Section title="Quiet hours">
                 <QuietHours url={`${url}/quiet-hours`} hours={settings.quiet_hours} timezone={timezone} />
+                {settings.quiet_hours && (
+                    <SettingSwitch
+                        label="Show a sleep screen"
+                        hint="Otherwise the next screen in the playlist stays up until the device wakes."
+                        url={settingsUrl}
+                        field="shows_sleep_screen"
+                        value={settings.shows_sleep_screen}
+                    />
+                )}
+            </Section>
+
+            <Section title="Button">
+                <SettingMenu
+                    label="Double-click or hold for a second to"
+                    url={settingsUrl}
+                    field="special_function"
+                    value={settings.special_function}
+                    options={buttonActions}
+                />
+                {settings.special_function === 'guest_mode' && (
+                    <>
+                        <div className="flex flex-wrap gap-x-6 gap-y-3">
+                            <SettingMenu
+                                label="Show guests"
+                                url={settingsUrl}
+                                field="guest_item_id"
+                                value={settings.guest_item_id ?? ''}
+                                options={[
+                                    ...(settings.guest_item_id === null
+                                        ? [{ label: 'The device’s ID', value: '' as const }]
+                                        : []),
+                                    ...items.map(({ id, title }) => ({ label: title, value: id })),
+                                ]}
+                            />
+                            <SettingMenu
+                                label="For"
+                                url={settingsUrl}
+                                field="guest_minutes"
+                                value={settings.guest_minutes}
+                                options={guestTimes}
+                            />
+                        </div>
+                        <p className={`max-w-prose ${muted}`}>
+                            Everything else in the playlist stays off the screen for that long. Use the button the same
+                            way again to end it early.
+                        </p>
+                    </>
+                )}
+                <p className={`max-w-prose ${muted}`}>
+                    A single click always asks for the next screen. The device learns a new action when it next checks
+                    in.
+                </p>
+            </Section>
+
+            <Section title="Battery">
+                <SettingSwitch
+                    label="Show a low battery screen"
+                    hint="It replaces the playlist once the battery is nearly empty: below 7% on a TRMNL OG, 3% on a TRMNL X and 10% on others."
+                    url={settingsUrl}
+                    field="shows_low_battery_screen"
+                    value={settings.shows_low_battery_screen}
+                />
+            </Section>
+
+            <Section title="Remove this device">
+                <p className={`max-w-prose ${muted}`}>
+                    This deletes its settings, playlist and history. To connect it again afterwards, hold its button for
+                    15 seconds to reset it, then set it up like a new one.
+                </p>
+                <TextButton
+                    className="self-start text-red-700 dark:text-red-400"
+                    onClick={() => {
+                        if (confirm(`Remove ${device.name} and its playlist?`)) router.delete(url);
+                    }}
+                >
+                    Remove {device.name}
+                </TextButton>
             </Section>
         </DevicePage>
     );

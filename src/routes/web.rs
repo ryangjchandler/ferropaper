@@ -10,6 +10,8 @@ use crate::http::handlers::{
 pub fn routes(route: &mut Router) {
     route.get("/", devices::index);
     route.get("/devices/{device:friendly_id}/settings", device_settings::show);
+    route.put("/devices/{device:friendly_id}/settings", device_settings::update);
+    route.delete("/devices/{device:friendly_id}", device_settings::destroy);
     route.put("/devices/{device:friendly_id}/name", device_settings::update_name);
     route.put("/devices/{device:friendly_id}/refresh-rate", refresh_rate::update);
     route.put("/devices/{device:friendly_id}/quiet-hours", quiet_hours::update);

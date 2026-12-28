@@ -13,6 +13,7 @@ mod schedule;
 pub mod screen;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
+mod special_function;
 pub mod testing;
 
 pub use app::{configure, create};

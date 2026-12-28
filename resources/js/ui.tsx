@@ -199,7 +199,7 @@ export function SettingMenu<Value extends string | number>({
     }
 
     return (
-        <label className="flex items-baseline gap-2">
+        <label className="flex flex-wrap items-baseline gap-x-2 gap-y-1.5">
             <span className={muted}>{label}</span>
             <select
                 value={saving ?? value}
@@ -212,6 +212,47 @@ export function SettingMenu<Value extends string | number>({
                     </option>
                 ))}
             </select>
+        </label>
+    );
+}
+
+/** A checkbox that saves as soon as it changes. */
+export function SettingSwitch({
+    label,
+    hint,
+    url,
+    field,
+    value,
+}: {
+    label: string;
+    hint?: ReactNode;
+    url: string;
+    field: string;
+    value: boolean;
+}) {
+    const [saving, setSaving] = useState<boolean | null>(null);
+
+    function save(choice: boolean) {
+        setSaving(choice);
+        router.put(
+            url,
+            { [field]: choice },
+            { preserveScroll: true, preserveState: true, onFinish: () => setSaving(null) },
+        );
+    }
+
+    return (
+        <label className="flex max-w-prose cursor-pointer items-start gap-2.5">
+            <input
+                type="checkbox"
+                checked={saving ?? value}
+                onChange={(event) => save(event.target.checked)}
+                className="mt-1"
+            />
+            <span>
+                <span className="font-medium">{label}</span>
+                {hint && <span className={`block ${muted}`}>{hint}</span>}
+            </span>
         </label>
     );
 }

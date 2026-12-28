@@ -3,6 +3,7 @@ use laravel::model::model;
 use laravel::time::Timestamp;
 
 use crate::playlist::PassedOver;
+use crate::special_function::SpecialFunction;
 
 /// What a device was sent when it asked for a screen, and why.
 #[model]
@@ -14,6 +15,8 @@ pub struct CheckIn {
     pub screen: String,
     /// Why the device woke, in the firmware's words.
     pub trigger: Option<String>,
+    /// What someone asked for with its button.
+    pub special_function: SpecialFunction,
     /// The playlist items whose turn it was, but had nothing to show.
     pub passed_over: Json<Vec<PassedOver>>,
     /// How many seconds it was told to sleep.

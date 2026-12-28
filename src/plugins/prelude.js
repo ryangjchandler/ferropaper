@@ -50,7 +50,11 @@ const orSkip = async (run) => {
 globalThis.__data = async ({ data, refresh = 300 }, screen) => {
     if (!Number.isFinite(refresh) || refresh <= 0) throw new TypeError('`refresh` must be a number of seconds');
 
-    return JSON.stringify({ data: data ? ((await orSkip(() => data(screen))) ?? null) : null, refresh });
+    return JSON.stringify({
+        data: data ? ((await orSkip(() => data(screen))) ?? null) : null,
+        refresh,
+        has_data: data !== undefined,
+    });
 };
 
 globalThis.__render = async ({ render }, screen, data) => {
