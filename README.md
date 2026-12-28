@@ -75,6 +75,8 @@ Under **Display**, choose how the device hangs, whether it shows grays, how larg
 
 To show a line above each screen with when it was last updated, the Wi-Fi signal and the battery, turn on **Show a status bar**. Choose the [widgets](#status-bar-widgets) on each side below it. One screen can differ, under **Display** in the playlist. **Last updated** is when the oldest data on the screen was fetched, and plugins leave out their own times while it's there. A screen with a status bar doesn't wait for new data, because the bar changes sooner.
 
+Grays make text smoother, but a TRMNL OG flashes for every screen that has them. Turn on **Black and white after a button press** to skip that flash while you're waiting, and get the grays back at the next scheduled refresh. The firmware only does this when the device refreshes at least every 30 minutes.
+
 To install new [TRMNL firmware](https://github.com/usetrmnl/trmnl-firmware) as it comes out, turn on **Update automatically**. This is off until you choose it, and only works for TRMNL's own devices.
 
 A nearly empty battery replaces the playlist with a low battery screen, unless you turn that off.

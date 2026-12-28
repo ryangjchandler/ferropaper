@@ -82,6 +82,9 @@ pub struct Device {
     pub text_scale: TextScale,
     #[default]
     pub is_dark: bool,
+    /// Whether a press of its button gets black and white instead of grays, which the panel shows without flashing.
+    #[default]
+    pub is_quick_when_pressed: bool,
     /// Whether its screens have a status bar, unless one says otherwise.
     #[default]
     pub shows_status_bar: bool,

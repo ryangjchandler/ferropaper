@@ -35,6 +35,7 @@ interface Props extends Omit<StatusBarProps, 'url'> {
         bit_depth: number;
         text_scale: string;
         is_dark: boolean;
+        is_quick_when_pressed: boolean;
         shows_status_bar: boolean;
         always_refreshes_fully: boolean;
         temperature_profile: string;
@@ -160,9 +161,18 @@ export default function Settings({
                     />
                 </div>
                 {settings.bit_depth > 1 && (
-                    <p className={`max-w-prose ${muted}`}>
-                        Grays look smoother, but some panels flash each time they show them.
-                    </p>
+                    <>
+                        <p className={`max-w-prose ${muted}`}>
+                            Grays look smoother, but the panel flashes each time it shows them.
+                        </p>
+                        <SettingSwitch
+                            label="Black and white after a button press"
+                            hint="Shows what you asked for sooner. The next scheduled refresh brings the grays back."
+                            url={settingsUrl}
+                            field="is_quick_when_pressed"
+                            value={settings.is_quick_when_pressed}
+                        />
+                    </>
                 )}
                 <SettingSwitch
                     label="Dark mode"

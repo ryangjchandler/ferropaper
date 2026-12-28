@@ -1132,3 +1132,32 @@ async fn each_place_can_choose_how_often_it_fetches(app: Application) {
     app.travel(2.minutes());
     assert!(preview().await != first);
 }
+
+#[laravel::test]
+async fn a_button_press_can_be_quicker_than_a_scheduled_refresh(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    let device = Tester::new(&app, MAC).await;
+    device.choose("bit_depth", "2").await;
+    device.choose("special_function", "next_page").await;
+    device.put("refresh-rate", &[("refresh_rate", "1800")]).await;
+    let sent = async |display: Value| {
+        let image = app.get(display["image_url"].as_str().unwrap()).await.bytes().to_vec();
+        let reader = png::Decoder::new(std::io::Cursor::new(image)).read_info().unwrap();
+
+        (reader.info().bit_depth as u8, display["refresh_rate"].as_i64().unwrap())
+    };
+
+    assert_eq!(sent(device.click().await).await, (2, 1800));
+    app.travel(1.minutes());
+    device.choose("is_quick_when_pressed", "true").await;
+    // The firmware flashes black and white screens too at 30 minutes, but not a second sooner...
+    assert_eq!(sent(device.click().await).await, (1, 1799));
+    app.travel(1.minutes());
+    assert_eq!(sent(device.press(Some("true")).await).await, (1, 1799));
+    app.travel(1.minutes());
+    assert_eq!(sent(device.press(None).await).await, (2, 1800));
+
+    device.put("refresh-rate", &[("refresh_rate", "3600")]).await;
+    app.travel(1.minutes());
+    assert_eq!(sent(device.click().await).await, (1, 3600));
+}

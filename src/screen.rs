@@ -302,7 +302,12 @@ fn shades(pixmap: &Pixmap, photos: &[Area], lightest: i32, is_inverted: bool) ->
     let mut shades = Vec::with_capacity(levels.len());
     for index in 0..levels.len() {
         let level = levels[index].clamp(0, WHITE);
-        let shade = (level * lightest + WHITE / 2) / WHITE;
+        let shade = if lightest == 1 && !is_photo[index] {
+            // Rounding to the closest would lose thin strokes, such as the one through a small dollar sign.
+            i32::from(level >= WHITE * 3 / 5)
+        } else {
+            (level * lightest + WHITE / 2) / WHITE
+        };
         // An inverted photo would be a negative.
         let shown = if is_inverted && !is_photo[index] {
             lightest - shade

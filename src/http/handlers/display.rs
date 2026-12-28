@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::config::display::Display;
 use crate::http::handlers::screens;
 use crate::mail;
-use crate::models::{CheckIn, Device, LogEntry, LogSource, PlaylistSwitch};
+use crate::models::{CheckIn, Device, LogEntry, LogSource, PlaylistItem, PlaylistSwitch};
 use crate::playlist::{self, PassedOver};
 use crate::schedule::Schedule;
 use crate::screen::Canvas;
@@ -17,6 +17,8 @@ use crate::special_function::SpecialFunction;
 const HISTORY_DAYS: i64 = 30;
 /// How long the sleep function lasts.
 const SLEEP_HOURS: i64 = 8;
+/// From this refresh rate on, in seconds, the firmware flashes the panel for black and white screens too.
+const FLASHES_FROM: i32 = 30 * 60;
 /// The longest to wait for a plugin's new data, in seconds.
 const MAX_WAIT: i64 = 2 * 60 * 60;
 
@@ -95,7 +97,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         _ if device.shows_low_battery_screen && device.has_low_battery() => {
             Screen::notice(canvas, "Low battery", "Charge this device soon to keep it running.").await?
         }
-        _ if guest_until.is_some() => guest_screen(&device).await?,
+        _ if guest_until.is_some() => guest_screen(&device, woke_on_time).await?,
         _ => match quiet_until {
             Some(until) if woke_on_time && device.shows_sleep_screen => {
                 let message = format!("Back at {}.", until.in_tz(timezone)?.strftime("%H:%M"));
@@ -125,6 +127,11 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
             }
             None => refresh_rate,
         }
+    };
+    let refresh_rate = if device.is_quick_when_pressed && !woke_on_time && refresh_rate == FLASHES_FROM {
+        FLASHES_FROM - 1
+    } else {
+        refresh_rate
     };
     let sleeps_for = request
         .header("refresh-rate")
@@ -232,11 +239,25 @@ async fn identify(device: &Device) -> laravel::Result<Screen> {
     Screen::notice(device.canvas(), &device.friendly_id, &message).await
 }
 
+/// The image to draw for an item. Someone who pressed the button is waiting for it, so theirs can be quicker to show. The
+/// next one on time is smooth again, and clears what quick ones leave on the panel.
+fn canvas_for(device: &Device, item: &PlaylistItem, woke_on_time: bool) -> Canvas {
+    let canvas = device.canvas_for(item);
+    if woke_on_time || !device.is_quick_when_pressed {
+        return canvas;
+    }
+
+    Canvas { bit_depth: 1, ..canvas }
+}
+
 /// The screen chosen for guests, whenever it's scheduled. It never falls back to anything private.
-async fn guest_screen(device: &Device) -> laravel::Result<Screen> {
+async fn guest_screen(device: &Device, woke_on_time: bool) -> laravel::Result<Screen> {
     let items = device.playlist().await?;
     if let Some(item) = items.iter().find(|item| Some(item.id) == device.guest_item_id)
-        && let Some(image) = item.draw(device, device.canvas_for(item), 1).await?.image
+        && let Some(image) = item
+            .draw(device, canvas_for(device, item, woke_on_time), 1)
+            .await?
+            .image
     {
         return Ok(Screen {
             item_id: Some(item.id),
@@ -286,7 +307,7 @@ async fn playlist_screen(
         }
 
         let item = &mut items[index];
-        let canvas = device.canvas_for(item);
+        let canvas = canvas_for(device, item, woke_on_time);
         let turns_page = function == SpecialFunction::NextPage && Some(index) == last_shown;
         let mut page = if turns_page { item.page + 1 } else { 1 };
         let mut drawn = item.draw(device, canvas, page as u32).await?;
