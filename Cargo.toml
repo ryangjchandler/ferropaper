@@ -47,6 +47,10 @@ opt-level = 3
 [profile.dev.package.tiny-skia-path]
 opt-level = 3
 
+# Plugins have a second to run, which a large calendar can use up without optimizations.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3
+
 # So is decoding and resizing a photo.
 [profile.dev.package.image]
 opt-level = 3

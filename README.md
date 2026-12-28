@@ -96,16 +96,31 @@ There's no login yet, so anyone who can open the server can change these, and al
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with eight:
+Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with 23:
 
+- `agenda` shows events from iCalendar feeds, such as Google Calendar's secret address, for a day, week or month.
 - `calendar` shows the month and the next UK bank holiday.
 - `clock` shows the time and date.
+- `countdown` shows the days until a date, or since one.
+- `crypto` shows prices and a week's chart for coins, from [CoinGecko](https://www.coingecko.com).
+- `custom-text` shows your own words, and can move through several texts.
 - `github` shows a year of [GitHub](https://github.com) contributions. Set `PLUGIN_GITHUB_TOKEN` to a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with public, read-only access.
+- `github-commits` shows a public repository's latest commits.
 - `hacker-news` shows the top six stories on [Hacker News](https://news.ycombinator.com).
+- `image` shows pictures from the addresses you enter.
 - `on-this-day` shows events from history, from [Wikipedia](https://www.wikipedia.org).
+- `poem` shows a short poem each day, from [PoetryDB](https://poetrydb.org).
+- `pushed-image` shows the last image sent to its [webhook](#webhooks).
+- `quote` shows a quote each day, from [ZenQuotes](https://zenquotes.io).
+- `rss` shows headlines from an RSS or Atom feed, or its latest story with a picture.
+- `status-pages` shows whether services are up, from their [Statuspage](https://www.atlassian.com/software/statuspage) addresses.
+- `stocks` shows prices and a month's chart for shares, indexes and currencies, from Yahoo Finance. Yahoo doesn't document this, so it may stop working.
 - `sun-and-moon` shows sunrise, sunset and the phase of the moon.
 - `test-card` shows how much detail a screen can hold.
+- `todo-list` shows a list you keep in its settings.
 - `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com).
+- `wikipedia` shows Wikipedia's featured article each day.
+- `year-progress` shows how much of the year has passed.
 
 To change a plugin's place, user or other options, or how often it fetches new data, select **Settings** on its screen in a playlist.
 
