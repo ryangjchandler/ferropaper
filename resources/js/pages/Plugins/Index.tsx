@@ -4,7 +4,7 @@ import { muted, Page, TextButton } from '@/ui';
 
 interface Approval {
     plugin: string;
-    permissions: { hosts: string[]; secrets: Record<string, string> };
+    permissions: { hosts: string[]; addresses?: string[]; secrets: Record<string, string> };
 }
 
 interface InstalledPlugin {
@@ -98,9 +98,10 @@ function Approvals({ approvals }: { approvals: Approval[] }) {
     );
 }
 
-function describePermissions({ hosts, secrets }: Approval['permissions']): string {
-    const contacts = `Contacts ${hosts.join(', ')}.`;
+function describePermissions({ hosts, addresses = [], secrets }: Approval['permissions']): string {
+    const contacts = hosts.length > 0 && `Contacts ${hosts.join(', ')}.`;
+    const entered = addresses.length > 0 && `Contacts any address entered as its ${addresses.join(' or ')} setting.`;
     const sends = Object.entries(secrets).map(([secret, host]) => `Sends ${secret} to ${host}.`);
 
-    return [contacts, ...sends].join(' ');
+    return [contacts, entered, ...sends].filter(Boolean).join(' ');
 }

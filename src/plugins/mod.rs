@@ -3,6 +3,7 @@ mod compiler;
 mod engine;
 mod github;
 mod highlight;
+mod images;
 mod layout;
 mod network;
 mod permissions;
@@ -22,15 +23,20 @@ use serde_json::{Map, Value, json};
 
 pub use access::{Access, Secret};
 pub use github::{Latest, sha256};
+pub use images::to_data_url as image_to_data_url;
 pub use permissions::Permissions;
 pub use review::Review;
 pub use settings::{SettingSummary, Settings};
 
 use crate::config::display::Display;
-use crate::models::{InstalledPlugin, PluginApproval, Slot};
+use crate::models::{InstalledPlugin, PluginApproval, Slot, Webhook};
 
 /// How long to wait before asking for data again after a plugin fails to get it.
 const RETRY_SECONDS: i64 = 60;
+/// How long a plugin can compare its data with what it returned before.
+const PREVIOUS_DAYS: i64 = 90;
+/// The most data to keep for that, in bytes of JSON.
+const MAX_PREVIOUS: usize = 256 * 1024;
 
 #[derive(Debug, Deserialize)]
 struct Fetched {
@@ -45,6 +51,30 @@ struct Stored {
     data: Result<Value, String>,
     /// When there will be new data, for plugins that fetch some.
     refreshes_at: Option<Timestamp>,
+}
+
+#[derive(Deserialize)]
+struct Size {
+    width: u32,
+    height: u32,
+}
+
+/// What other software can send to a plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookKind {
+    Data,
+    Image,
+}
+
+impl WebhookKind {
+    /// Read a plugin's `webhook` export, without running it.
+    fn declared(filename: &str, source: &str) -> Result<Option<Self>, String> {
+        compiler::exported_value(filename, source, "webhook")?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| format!("{filename}: `webhook` must be \"data\" or \"image\""))
+    }
 }
 
 /// What a plugin decided to show.
@@ -71,6 +101,7 @@ pub struct PermissionRequest {
     /// Everything it asks for, to send back when allowing it.
     request: String,
     hosts: Vec<RequestedHost>,
+    addresses: Vec<RequestedAddress>,
     secrets: Vec<RequestedSecret>,
 }
 
@@ -78,6 +109,13 @@ pub struct PermissionRequest {
 struct RequestedHost {
     host: String,
     /// Whether this wasn't part of what the plugin was allowed before.
+    is_new: bool,
+}
+
+#[derive(Serialize)]
+struct RequestedAddress {
+    /// The setting that holds it.
+    setting: String,
     is_new: bool,
 }
 
@@ -101,6 +139,14 @@ impl PermissionRequest {
                     host,
                 })
                 .collect(),
+            addresses: requested
+                .addresses
+                .into_iter()
+                .map(|setting| RequestedAddress {
+                    is_new: allowed.is_some_and(|allowed| !allowed.addresses.contains(&setting)),
+                    setting,
+                })
+                .collect(),
             secrets: requested
                 .secrets
                 .into_iter()
@@ -119,7 +165,27 @@ impl PermissionRequest {
 ///
 /// The inner error is the plugin's fault, and is written for whoever is editing it.
 pub async fn render(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<(Drawing, Option<Timestamp>), String>> {
-    let Slot { plugin: name, choices } = slot;
+    match prepare(slot, size).await? {
+        Ok(run) => run.draw().await,
+        Err(message) => Ok(Err(message)),
+    }
+}
+
+/// Fetch a slot's data again the next time it's drawn.
+pub async fn forget(slot: &Slot, size: (u32, u32)) -> laravel::Result<()> {
+    if let Ok(run) = prepare(slot, size).await? {
+        cache::forget(&run.data_key).await?;
+    }
+
+    Ok(())
+}
+
+async fn prepare(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Run, String>> {
+    let Slot {
+        plugin: name,
+        choices,
+        key,
+    } = slot;
     let (filename, source) = match read(name).await? {
         Ok(plugin) => plugin,
         Err(message) => return Ok(Err(message)),
@@ -137,8 +203,28 @@ pub async fn render(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<(Dr
         Ok(settings) => settings.values(choices),
         Err(message) => return Ok(Err(message)),
     };
+    let webhook = match (WebhookKind::declared(&filename, &source), key) {
+        (Ok(Some(_)), Some(key)) => Webhook::last_sent(key).await?,
+        (Ok(_), _) => None,
+        (Err(message), _) => return Ok(Err(message)),
+    };
 
-    draw(filename, source, Access::new(requested), settings, size).await
+    Ok(Ok(Run::new(
+        filename,
+        source,
+        Access::new(requested, &settings),
+        settings,
+        webhook.unwrap_or_default(),
+        size,
+    )))
+}
+
+/// What the named plugin accepts through a webhook, if anything.
+pub async fn webhook_kind(name: &str) -> laravel::Result<Option<WebhookKind>> {
+    Ok(read(name)
+        .await?
+        .ok()
+        .and_then(|(filename, source)| WebhookKind::declared(&filename, &source).ok().flatten()))
 }
 
 /// The named plugin's settings, or `None` if they can't be read.
@@ -207,75 +293,156 @@ pub async fn draw(
     source: String,
     access: Access,
     settings: Map<String, Value>,
-    (width, height): (u32, u32),
+    size: (u32, u32),
 ) -> laravel::Result<Result<(Drawing, Option<Timestamp>), String>> {
-    let timezone = laravel::config().section::<Display>().timezone.clone();
-    let screen = json!({ "width": width, "height": height, "timezone": timezone, "settings": settings }).to_string();
+    Run::new(filename, source, access, settings, Value::Null, size)
+        .draw()
+        .await
+}
 
-    // Changing a plugin, its settings or what it may do changes its key, so it never sees data that was stored before...
-    let mut hasher = DefaultHasher::new();
-    (&filename, &source, &screen, &access.hosts).hash(&mut hasher);
-    for Secret { name, host, value } in &access.secrets {
-        (name, host, value.is_some()).hash(&mut hasher);
+/// A plugin with everything it needs to run.
+struct Run {
+    filename: String,
+    source: String,
+    access: Access,
+    timezone: String,
+    /// What the plugin is told about the screen, as JSON.
+    screen: String,
+    /// Whether what it was sent asks for it to be skipped, as TRMNL's private plugins can.
+    is_skipped: bool,
+    /// Where its data is kept until it's due to be fetched again.
+    data_key: String,
+    /// Where its last data is kept for longer, to compare new data with.
+    previous_key: String,
+}
+
+impl Run {
+    fn new(
+        filename: String,
+        source: String,
+        access: Access,
+        settings: Map<String, Value>,
+        webhook: Value,
+        (width, height): (u32, u32),
+    ) -> Self {
+        let timezone = laravel::config().section::<Display>().timezone.clone();
+        let mut screen = json!({ "width": width, "height": height, "timezone": timezone, "settings": settings });
+
+        // Changing a plugin, its settings or what it may do changes its keys, so it never sees data from before...
+        let mut hasher = DefaultHasher::new();
+        (&filename, &source, screen.to_string(), &access.hosts).hash(&mut hasher);
+        for Secret { name, host, value } in &access.secrets {
+            (name, host, value.is_some()).hash(&mut hasher);
+        }
+        let previous_key = format!("plugin-previous:{:016x}", hasher.finish());
+
+        // ...and it gets to look at what it's sent straight away.
+        webhook.to_string().hash(&mut hasher);
+        let data_key = format!("plugin-data:{:016x}", hasher.finish());
+        let is_skipped = webhook["TRMNL_SKIP_DISPLAY"] == true;
+        screen["webhook"] = webhook;
+
+        Self {
+            filename,
+            source,
+            access,
+            timezone,
+            screen: screen.to_string(),
+            is_skipped,
+            data_key,
+            previous_key,
+        }
     }
-    let key = format!("plugin-data:{:016x}", hasher.finish());
 
-    let cached: Option<Stored> = cache::get(&key).await?;
+    async fn draw(self) -> laravel::Result<Result<(Drawing, Option<Timestamp>), String>> {
+        if self.is_skipped {
+            return Ok(Ok((
+                Drawing::Skipped("The data it was sent says to skip it".to_owned()),
+                None,
+            )));
+        }
 
-    let access = Arc::new(access);
-    let now = laravel::now().timestamp();
-    let drawn = task::spawn_blocking(move || {
-        let plugin = match compiler::compile(&filename, &source) {
-            Ok(plugin) => plugin,
-            Err(message) => return (Err(message), None),
+        let Self {
+            filename,
+            source,
+            access,
+            timezone,
+            screen,
+            data_key,
+            previous_key,
+            ..
+        } = self;
+        let size: Size = serde_json::from_str(&screen)?;
+        let cached: Option<Stored> = cache::get(&data_key).await?;
+        let previous: Value = match &cached {
+            Some(_) => Value::Null,
+            None => cache::get(&previous_key).await?.unwrap_or_default(),
         };
-        let call = |function, data: &str| engine::call(&filename, &plugin, &access, function, &timezone, &screen, data);
 
-        let (stored, lifetime) = match cached {
-            Some(stored) => (stored, None),
-            None => {
-                let fetched = call("__data", "null").and_then(|json| {
-                    serde_json::from_str::<Fetched>(&json).map_err(|error| format!("{filename}: {error}"))
-                });
-                let lifetime = fetched
-                    .as_ref()
-                    .map_or(RETRY_SECONDS, |fetched| fetched.refresh.ceil() as i64);
-                let has_data = fetched.as_ref().is_ok_and(|fetched| fetched.has_data);
+        let access = Arc::new(access);
+        let now = laravel::now().timestamp();
+        let drawn = task::spawn_blocking(move || {
+            let plugin = match compiler::compile(&filename, &source) {
+                Ok(plugin) => plugin,
+                Err(message) => return (Err(message), None),
+            };
+            let call =
+                |function, data: &str| engine::call(&filename, &plugin, &access, function, &timezone, &screen, data);
 
-                (
-                    Stored {
-                        data: fetched.map(|fetched| fetched.data),
-                        refreshes_at: has_data.then(|| now.checked_add(lifetime.seconds()).ok()).flatten(),
-                    },
-                    Some(lifetime),
-                )
+            let (stored, lifetime) = match cached {
+                Some(stored) => (stored, None),
+                None => {
+                    let fetched = call("__data", &previous.to_string()).and_then(|json| {
+                        serde_json::from_str::<Fetched>(&json).map_err(|error| format!("{filename}: {error}"))
+                    });
+                    let lifetime = fetched
+                        .as_ref()
+                        .map_or(RETRY_SECONDS, |fetched| fetched.refresh.ceil() as i64);
+                    let has_data = fetched.as_ref().is_ok_and(|fetched| fetched.has_data);
+
+                    (
+                        Stored {
+                            data: fetched.map(|fetched| fetched.data),
+                            refreshes_at: has_data.then(|| now.checked_add(lifetime.seconds()).ok()).flatten(),
+                        },
+                        Some(lifetime),
+                    )
+                }
+            };
+
+            let drawing = stored.data.clone().and_then(|data| {
+                let json = call("__render", &data.to_string())?;
+
+                serde_json::from_str::<Rendered>(&json)
+                    .map_err(|error| error.to_string())
+                    .and_then(|rendered| match rendered {
+                        Rendered::Nodes(nodes) => {
+                            layout::to_svg(&nodes, size.width, size.height).map(Drawing::Elements)
+                        }
+                        Rendered::Skipped { skip } => Ok(Drawing::Skipped(skip)),
+                    })
+                    .map_err(|message| format!("{filename}: {message}"))
+            });
+
+            let drawing = drawing.map(|drawing| (drawing, stored.refreshes_at));
+
+            (drawing, lifetime.map(|lifetime| (stored, lifetime)))
+        })
+        .await?;
+
+        let (drawing, fresh) = drawn;
+        if let Some((stored, lifetime)) = fresh {
+            if let (Ok(data), Some(_)) = (&stored.data, stored.refreshes_at)
+                && data["__skip"].is_null()
+                && data.to_string().len() <= MAX_PREVIOUS
+            {
+                cache::put(&previous_key, data, PREVIOUS_DAYS.days()).await?;
             }
-        };
+            cache::put(&data_key, stored, lifetime.seconds()).await?;
+        }
 
-        let drawing = stored.data.clone().and_then(|data| {
-            let json = call("__render", &data.to_string())?;
-
-            serde_json::from_str::<Rendered>(&json)
-                .map_err(|error| error.to_string())
-                .and_then(|rendered| match rendered {
-                    Rendered::Nodes(nodes) => layout::to_svg(&nodes, width, height).map(Drawing::Elements),
-                    Rendered::Skipped { skip } => Ok(Drawing::Skipped(skip)),
-                })
-                .map_err(|message| format!("{filename}: {message}"))
-        });
-
-        let drawing = drawing.map(|drawing| (drawing, stored.refreshes_at));
-
-        (drawing, lifetime.map(|lifetime| (stored, lifetime)))
-    })
-    .await?;
-
-    let (drawing, fresh) = drawn;
-    if let Some((stored, lifetime)) = fresh {
-        cache::put(&key, stored, lifetime.seconds()).await?;
+        Ok(drawing)
     }
-
-    Ok(drawing)
 }
 
 /// The names of every plugin in `plugins/` and every installed one, in alphabetical order.

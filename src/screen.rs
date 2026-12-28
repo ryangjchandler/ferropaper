@@ -1,7 +1,9 @@
+use std::io::Cursor;
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use resvg::tiny_skia::{Color, Pixmap, PixmapPaint, PremultipliedColorU8, Rect, Transform};
-use resvg::usvg::{FontdbResolver, Node, Options, Resolvers, Tree, fontdb};
+use resvg::usvg::{FontdbResolver, Group, ImageHrefResolver, ImageKind, Node, Options, Resolvers, Tree, fontdb};
 
 /// The size of image that the firmware refuses on a TRMNL OG.
 const OG_MAX_BYTES: usize = 90_000;
@@ -85,11 +87,40 @@ static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
     })
 });
 
+/// The longest side of an image inside a drawing. A small file can say it's enormous.
+const MAX_IMAGE_SIDE: u32 = 4096;
+
+/// Images have to be part of the drawing. By default, a path would read a file from this server.
+fn images() -> ImageHrefResolver<'static> {
+    let resolve_data = ImageHrefResolver::default_data_resolver();
+
+    ImageHrefResolver {
+        resolve_data: Box::new(move |mime, data, options, resolvers| {
+            let is_small = |data: &[u8]| {
+                image::ImageReader::new(Cursor::new(data))
+                    .with_guessed_format()
+                    .ok()
+                    .and_then(|reader| reader.into_dimensions().ok())
+                    .is_some_and(|(width, height)| width.max(height) <= MAX_IMAGE_SIDE)
+            };
+
+            resolve_data(mime, data, options, resolvers).filter(|image| match image {
+                ImageKind::PNG(data) | ImageKind::JPEG(data) | ImageKind::GIF(data) | ImageKind::WEBP(data) => {
+                    is_small(data)
+                }
+                ImageKind::SVG(_) => true,
+            })
+        }),
+        resolve_string: Box::new(|_, _, _| None),
+    }
+}
+
 /// Draw each part of a white screen, as a PNG.
 pub fn render(canvas: &Canvas, parts: &[Part]) -> laravel::Result<Vec<u8>> {
     let (width, height) = canvas.viewed();
     let mut pixmap = pixmap(width, height);
     let scaled = |length: u32| (length as f32 * canvas.scale).round() as u32;
+    let mut photos = Vec::new();
 
     for part in parts {
         // Drawing each part by itself keeps it from spilling into the others...
@@ -101,6 +132,15 @@ pub fn render(canvas: &Canvas, parts: &[Part]) -> laravel::Result<Vec<u8>> {
             Transform::from_scale(canvas.scale, canvas.scale),
             &mut drawn.as_mut(),
         );
+        find_photos(tree.root(), Transform::identity(), None, &mut |photo| {
+            let within = |side: f32, offset: u32, limit: u32| {
+                ((side * canvas.scale).round().max(0.0) as u32 + scaled(offset)).min(limit)
+            };
+            photos.push((
+                within(photo.left(), part.x, width)..within(photo.right(), part.x, width),
+                within(photo.top(), part.y, height)..within(photo.bottom(), part.y, height),
+            ));
+        });
         pixmap.draw_pixmap(
             scaled(part.x) as i32,
             scaled(part.y) as i32,
@@ -111,7 +151,40 @@ pub fn render(canvas: &Canvas, parts: &[Part]) -> laravel::Result<Vec<u8>> {
         );
     }
 
-    encode(canvas, &pixmap)
+    encode(canvas, &pixmap, &photos)
+}
+
+/// The columns and rows that a photo covers.
+type Area = (Range<u32>, Range<u32>);
+
+/// Find where a drawing has photos, without the parts that were cropped.
+fn find_photos(group: &Group, transform: Transform, crop: Option<Rect>, found: &mut impl FnMut(Rect)) {
+    let transform = transform.pre_concat(group.transform());
+    let cropped = |bounds: Rect| match crop {
+        Some(crop) => bounds.intersect(&crop),
+        None => Some(bounds),
+    };
+    let crop = match group.clip_path() {
+        Some(clip) => clip
+            .root()
+            .abs_bounding_box()
+            .and_then(|bounds| bounds.transform(transform.pre_concat(clip.transform())))
+            .and_then(cropped),
+        None => crop,
+    };
+
+    for node in group.children() {
+        match node {
+            Node::Group(group) => find_photos(group, transform, crop, found),
+            Node::Image(image) if !matches!(image.kind(), ImageKind::SVG(_)) => {
+                let bounds = image.abs_bounding_box();
+                if let Some(bounds) = crop.map_or(Some(bounds), |crop| bounds.intersect(&crop)) {
+                    found(bounds);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn pixmap(width: u32, height: u32) -> Pixmap {
@@ -148,19 +221,19 @@ fn parse(elements: &str, width: u32, height: u32) -> laravel::Result<Tree> {
     let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">{elements}</svg>"#);
     let resolvers = Resolvers {
         font: &*FONTS,
-        ..Resolvers::default()
+        image_href: images(),
     };
 
     Ok(Tree::from_str(&svg, &Options::default(), &resolvers)?)
 }
 
 /// Give each pixel the closest shade the panel has.
-fn encode(canvas: &Canvas, pixmap: &Pixmap) -> laravel::Result<Vec<u8>> {
+fn encode(canvas: &Canvas, pixmap: &Pixmap, photos: &[Area]) -> laravel::Result<Vec<u8>> {
     let (width, height) = canvas.viewed();
     let lightest = (1_u32 << canvas.bit_depth) - 1;
+    let shades = shades(pixmap, photos, lightest as i32);
     let shade = |x: u32, y: u32| {
-        let pixel = pixmap.pixel(x, y).expect("the pixel is on the screen");
-        let shade = (brightness(&pixel) * lightest + 127_500) / 255_000;
+        let shade = u32::from(shades[(y * width + x) as usize]);
 
         if canvas.is_inverted { lightest - shade } else { shade }
     };
@@ -204,10 +277,50 @@ fn encode(canvas: &Canvas, pixmap: &Pixmap) -> laravel::Result<Vec<u8>> {
                 ..*canvas
             },
             pixmap,
+            photos,
         );
     }
 
     Ok(image)
+}
+
+/// From 0 for black up to `lightest` for each pixel.
+///
+/// Photos are dithered, which passes on what's lost by rounding each pixel to the ones around it. Floyd and Steinberg's
+/// shares keep that from forming patterns.
+fn shades(pixmap: &Pixmap, photos: &[Area], lightest: i32) -> Vec<u8> {
+    const WHITE: i32 = 255_000;
+    let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
+    let mut levels: Vec<i32> = pixmap.pixels().iter().map(|pixel| brightness(pixel) as i32).collect();
+    let mut is_photo = vec![false; levels.len()];
+    for (columns, rows) in photos {
+        for y in rows.clone() {
+            is_photo[(y as usize * width + columns.start as usize)..(y as usize * width + columns.end as usize)]
+                .fill(true);
+        }
+    }
+
+    let mut shades = Vec::with_capacity(levels.len());
+    for index in 0..levels.len() {
+        let level = levels[index].clamp(0, WHITE);
+        let shade = (level * lightest + WHITE / 2) / WHITE;
+        shades.push(shade as u8);
+
+        if is_photo[index] {
+            let lost = level - shade * WHITE / lightest;
+            let (x, y) = (index % width, index / width);
+            for (dx, dy, share) in [(1_isize, 0, 7), (-1, 1, 3), (0, 1, 5), (1, 1, 1)] {
+                let Some(x) = x.checked_add_signed(dx).filter(|x| *x < width) else {
+                    continue;
+                };
+                if y + dy < height && is_photo[(y + dy) * width + x] {
+                    levels[(y + dy) * width + x] += lost * share / 16;
+                }
+            }
+        }
+    }
+
+    shades
 }
 
 /// From 0 for black to 255,000 for white.

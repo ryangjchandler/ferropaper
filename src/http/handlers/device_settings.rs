@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::config::display::Display;
 use crate::firmware::Firmware;
-use crate::models::{Device, TemperatureProfile, TextScale};
+use crate::models::{Device, TemperatureProfile, TextScale, Webhook};
 use crate::special_function::SpecialFunction;
 
 pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<Page> {
@@ -134,6 +134,7 @@ pub async fn update(mut device: Device, Valid(form): Valid<UpdateSettings>) -> l
 /// Forget a device, with its playlist and history.
 pub async fn destroy(device: Device) -> laravel::Result<Redirect> {
     device.delete().await?;
+    Webhook::prune().await?;
 
     Ok(Redirect::to("/"))
 }

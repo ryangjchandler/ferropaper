@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use app::plugins::{self, Access, Drawing, Permissions, Secret, Settings};
 use app::screen::{self, Canvas, Part};
 use laravel::http::{Method, client};
@@ -25,6 +27,7 @@ async fn run(source: &str) -> Result<Drawing, String> {
                 value: None,
             },
         ],
+        entered_hosts: BTreeSet::from(["entered.example".to_owned()]),
     };
 
     plugins::draw("demo.tsx".to_owned(), source.to_owned(), access, Map::new(), (800, 480))
@@ -344,6 +347,38 @@ async fn plugins_only_contact_hosts_they_are_allowed_to(_app: Application) {
 }
 
 #[laravel::test]
+async fn entered_addresses_can_move_but_not_into_the_local_network(_app: Application) {
+    let _http = client::fake()
+        .with(
+            "entered.example/photo",
+            client::response()
+                .status(302)
+                .header("location", "https://cdn.example/photo"),
+        )
+        .with("cdn.example/*", "moved")
+        .with(
+            "entered.example/*",
+            client::response().status(302).header("location", "http://192.168.1.1/"),
+        )
+        .with("*", "secret");
+    let fetches = async |url: &str| {
+        let source = format!(
+            "export const data = async () => (await fetch('{url}')).text();
+            export const render = (text: string) => skip(text);"
+        );
+        run(&source).await
+    };
+
+    assert_eq!(
+        fetches("https://entered.example/photo").await,
+        Ok(Drawing::Skipped("moved".to_owned()))
+    );
+    let error = fetches("https://entered.example/other").await.unwrap_err();
+    assert!(error.contains("isn't allowed to contact 192.168.1.1"), "{error}");
+    assert!(fetches("https://cdn.example/photo").await.is_err());
+}
+
+#[laravel::test]
 async fn redirects_to_another_host_drop_headers(_app: Application) {
     let http = client::fake()
         .with(
@@ -426,8 +461,11 @@ fn settings_fall_back_to_defaults_that_fit() {
 
     for (field, expected) in [
         ("{ label: 'A' }", "missing field `default`"),
-        ("{ label: 'A', default: true }", "Write `settings` out in full"),
-        ("{ label: 'A', default: ['x'] }", "`default` must be text or a number"),
+        ("{ label: 'A', default: !true }", "Write `settings` out in full"),
+        ("{ label: 'A', default: { x: 1 } }", "`default` must be text"),
+        ("{ label: 'A', default: ['x'] }", "a list needs `options`"),
+        ("{ label: 'A', default: true, max: 2 }", "only a number can have"),
+        ("{ label: 'A', default: '2026-02-30', format: 'date' }", "Enter a date"),
         (
             "{ label: 'A', default: 'x', options: { y: 'Y' } }",
             "Choose one of the options",
@@ -439,6 +477,107 @@ fn settings_fall_back_to_defaults_that_fit() {
 
         assert!(message.contains(expected), "{field}: {message}");
     }
+}
+
+#[laravel::test]
+async fn forms_become_choices_of_the_right_type(_app: Application) {
+    let settings = Settings::declared(
+        "demo.tsx",
+        "export const settings = {
+            mode: { label: 'Mode', default: 'a', options: { a: 'A', b: 'B' } },
+            link: { label: 'Link', default: 'https://example.com', format: 'url', when: { mode: 'b' } },
+            days: { label: 'Days', default: ['mon'], options: { mon: 'Monday', tue: 'Tuesday' } },
+            is_on: { label: 'On', default: true },
+            notes: { label: 'Notes', default: '', optional: true, multiline: true },
+            zone: { label: 'Zone', default: 'UTC', format: 'timezone' },
+        };",
+    )
+    .unwrap();
+    let parse = |form: Value| settings.parse(&serde_json::from_value(form).unwrap());
+
+    // A browser leaves out switches that are off, lists with nothing chosen and fields that aren't shown...
+    assert_eq!(
+        parse(json!({ "mode": "a", "notes": "One\r\nTwo ", "zone": "Europe/London" })).unwrap(),
+        json!({
+            "mode": "a", "link": "https://example.com", "days": [], "is_on": false,
+            "notes": "One\nTwo", "zone": "Europe/London",
+        })
+    );
+
+    let errors =
+        parse(json!({ "mode": "b", "link": "file:///etc/passwd", "days": ["wed"], "zone": "Mars" })).unwrap_err();
+    let names: Vec<&str> = errors.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["link", "days", "zone"]);
+}
+
+/// A PNG with a gray that gets darker from left to right.
+fn gradient(width: u32, height: u32) -> Vec<u8> {
+    let image = image::GrayImage::from_fn(width, height, |x, _| image::Luma([(255 - x * 255 / width) as u8]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+
+    png.into_inner()
+}
+
+#[laravel::test]
+async fn photos_are_dithered_where_they_are_drawn(_app: Application) {
+    let _http = client::fake().with("example.com/photo", client::response().body(gradient(64, 64)));
+    let screen = draw(
+        "export const data = () => fetchImage('https://example.com/photo');
+        export const render = (photo: string) => (
+            <Row padding={100}><Image src={photo} width={200} height={100} /></Row>
+        );",
+    )
+    .await
+    .unwrap();
+    let image = image::load_from_memory(&screen).unwrap().into_luma8();
+    let dark = |left: u32, right: u32| {
+        let pixels = (left..right).flat_map(|x| (100..200).map(move |y| (x, y)));
+
+        pixels.filter(|&(x, y)| image.get_pixel(x, y).0 == [0]).count() as f32 / ((right - left) * 100) as f32
+    };
+
+    // Each quarter has as much black as its part of the photo is dark...
+    for (quarter, expected) in [(0, 0.125), (1, 0.375), (2, 0.625), (3, 0.875)] {
+        let share = dark(100 + quarter * 50, 150 + quarter * 50);
+
+        assert!((share - expected).abs() < 0.03, "quarter {quarter}: {share}");
+    }
+    assert_eq!(ink(&screen).map(|(_, top, _, bottom)| (top, bottom)), Some((100, 199)));
+}
+
+#[laravel::test]
+async fn a_drawing_cannot_read_files(app: Application) {
+    let path = std::env::temp_dir().join("ferropaper-secret.svg");
+    std::fs::write(
+        &path,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>"#,
+    )
+    .unwrap();
+    let screen = draw(&format!(
+        "export const render = () => <svg width={{99}} height={{99}}><image href='{}' width={{99}} height={{99}} /></svg>;",
+        path.display()
+    ))
+    .await
+    .unwrap();
+
+    assert_eq!(ink(&screen), None);
+    let _ = app;
+}
+
+#[laravel::test]
+async fn data_can_be_compared_with_what_came_before(app: Application) {
+    let source = "export const refresh = 60;
+        export const data = ({ previous }: any) => ({ count: (previous?.count ?? 0) + 1 });
+        export const render = ({ count }: any) => skip(String(count));";
+    let count = async || match run(source).await {
+        Ok(Drawing::Skipped(count)) => count,
+        other => panic!("{other:?}"),
+    };
+
+    assert_eq!((count().await, count().await), ("1".to_owned(), "1".to_owned()));
+    app.travel(61.seconds());
+    assert_eq!(count().await, "2");
 }
 
 #[laravel::test]

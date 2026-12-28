@@ -120,7 +120,7 @@ pub async fn notice(canvas: Canvas, title: &str, message: &str) -> laravel::Resu
     let drawing = plugins::draw(
         "notice.tsx".to_owned(),
         source.to_owned(),
-        Access::new(Permissions::default()),
+        Access::new(Permissions::default(), &Map::new()),
         words,
         (width, height),
     )
@@ -246,6 +246,22 @@ impl PlaylistItem {
         })
     }
 
+    /// Fetch its data again now. This also brings back a screen that was skipped for staying the same.
+    pub async fn fetch_again(&mut self, canvas: Canvas) -> laravel::Result<()> {
+        for (slot, part) in self.slots.iter().zip(self.layout.place(canvas.size())) {
+            let size = (part.width, part.height);
+
+            plugins::forget(slot, size).await?;
+            cache::forget(&problem_key(slot, size)?).await?;
+        }
+        self.draw(canvas).await?;
+
+        update!(self {
+            changed_at: laravel::now()
+        })
+        .await
+    }
+
     /// Record a new image, and whether it has been the same for more than this many days.
     pub async fn is_stale(&mut self, image: &[u8], days: Option<i32>) -> laravel::Result<bool> {
         let now = laravel::now().timestamp();
@@ -282,9 +298,7 @@ impl PlaylistItem {
             }
 
             let size = (part.width, part.height);
-            let mut hasher = DefaultHasher::new();
-            (serde_json::to_string(slot)?, size).hash(&mut hasher);
-            let key = format!("problem:{:016x}", hasher.finish());
+            let key = problem_key(slot, size)?;
 
             let problem: Option<Problem> = match cache::get(&key).await? {
                 Some(problem) => problem,
@@ -299,6 +313,14 @@ impl PlaylistItem {
 
         Ok(problems)
     }
+}
+
+/// Where the last problem of a slot is kept.
+fn problem_key(slot: &Slot, size: (u32, u32)) -> laravel::Result<String> {
+    let mut hasher = DefaultHasher::new();
+    (serde_json::to_string(slot)?, size).hash(&mut hasher);
+
+    Ok(format!("problem:{:016x}", hasher.finish()))
 }
 
 async fn draw_slot(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<(String, Option<Timestamp>), Problem>> {

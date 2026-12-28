@@ -5,6 +5,7 @@ use std::sync::{Arc, LazyLock};
 use laravel::http::client::reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use laravel::http::client::{self, Client, StreamedResponse, reqwest};
 use laravel::stream::StreamExt;
+use url::{Host, Url};
 
 /// Leaves redirects to whoever sends the request, because each one needs the same checks as the request.
 pub static CLIENT: LazyLock<Client> = LazyLock::new(|| {
@@ -67,6 +68,11 @@ fn is_local_name(name: &str) -> bool {
     let name = name.trim_end_matches('.');
 
     !name.contains('.') || LOCAL_ENDINGS.iter().any(|ending| name.ends_with(ending))
+}
+
+/// Whether a URL has a name that looks public. [`Resolver`] then makes sure that it is.
+pub fn has_public_name(url: &Url) -> bool {
+    matches!(url.host(), Some(Host::Domain(name)) if !is_local_name(name))
 }
 
 /// Whether an address only works on the same link. Cloud providers answer on these with a server's credentials.

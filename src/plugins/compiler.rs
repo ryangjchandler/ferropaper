@@ -98,7 +98,7 @@ pub fn exported_value(filename: &str, source: &str, name: &str) -> Result<Option
             literal(value).map_err(|offset| {
                 let (line, column) = position(source, offset).unwrap_or_default();
 
-                format!("{filename}:{line}:{column}: Write `{name}` out in full, using only text, numbers, lists and objects")
+                format!("{filename}:{line}:{column}: Write `{name}` out in full, using only text, numbers, true, false, lists and objects")
             })
         })
         .transpose()
@@ -109,6 +109,7 @@ fn literal(value: &Expression) -> Result<Value, u32> {
     match value.get_inner_expression() {
         Expression::StringLiteral(text) => text.value.as_str().map(Value::from).ok_or(text.span.start),
         Expression::NumericLiteral(number) => Ok(number.value.into()),
+        Expression::BooleanLiteral(boolean) => Ok(boolean.value.into()),
         Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::UnaryNegation => {
             match unary.argument.get_inner_expression() {
                 Expression::NumericLiteral(number) => Ok((-number.value).into()),

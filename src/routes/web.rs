@@ -2,9 +2,9 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies, playlist_item_schedules,
-    playlist_item_visibility, playlist_items, playlists, plugin_approvals, plugins, previews, quiet_hours,
-    refresh_rate, smart_skip, timelines,
+    device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies, playlist_item_refreshes,
+    playlist_item_schedules, playlist_item_visibility, playlist_items, playlists, plugin_approvals, plugins, previews,
+    quiet_hours, refresh_rate, smart_skip, timelines,
 };
 
 pub fn routes(route: &mut Router) {
@@ -31,6 +31,7 @@ pub fn routes(route: &mut Router) {
             route.put("/{playlist_item}", playlist_items::update);
             route.delete("/{playlist_item}", playlist_items::destroy);
             route.put("/{playlist_item}/position", playlist_items::reposition);
+            route.post("/{playlist_item}/refreshes", playlist_item_refreshes::store);
             route.put("/{playlist_item}/schedule", playlist_item_schedules::update);
             route.put("/{playlist_item}/visibility", playlist_item_visibility::update);
             route.post("/{playlist_item}/copies", playlist_item_copies::store);

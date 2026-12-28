@@ -1,4 +1,6 @@
+use app::models::InstalledPlugin;
 use laravel::http::client;
+use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -714,4 +716,105 @@ async fn a_mirror_can_see_the_current_screen(app: Application) {
         .assert_redirect_to("/");
     current(key).await.assert_status(401);
     app.assert_database_count("playlist_items", 0).await;
+}
+
+const SHOWS_WEBHOOK: &str = "export const webhook = 'data';
+export const render = (_: null, { webhook }: Screen) => {
+    if (!webhook) skip('Nothing was sent yet');
+    return <Text size={40}>{JSON.stringify(webhook)}</Text>;
+};";
+
+async fn install(name: &str, code: &str) {
+    create!(InstalledPlugin {
+        name: name,
+        version: "1.0.0",
+        commit: "0".repeat(40),
+        sha256: app::plugins::sha256(code),
+        filename: "plugin.tsx",
+        code: code,
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn other_software_can_send_data_to_a_screen(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    install("someone/inbox", SHOWS_WEBHOOK).await;
+    let device = Tester::new(&app, MAC).await;
+    let item = device.add("someone/inbox").await;
+    device.check_in().await;
+    assert_eq!(device.sent().await, "Clock");
+
+    let address = |item: &Value| {
+        let url = item["slots"][0]["webhook"]["url"].as_str().unwrap();
+        url[url.find("/api/").unwrap()..].to_owned()
+    };
+    let url = address(&device.items().await[1]);
+    let push = async |body: Value| app.post(&url).json(body).await;
+    let stored = async || app.get(&url).await.assert_ok().json()["merge_variables"].clone();
+
+    push(json!({ "merge_variables": { "a": { "x": 1 }, "list": [1, 2] } }))
+        .await
+        .assert_ok();
+    app.travel(5.minutes());
+    device.check_in().await;
+    assert_eq!(device.sent().await, "Someone/inbox".to_lowercase());
+
+    push(json!({ "merge_variables": { "a": { "y": 2 }, "list": [3] }, "merge_strategy": "deep_merge" })).await;
+    assert_eq!(stored().await, json!({ "a": { "x": 1, "y": 2 }, "list": [3] }));
+    push(json!({ "merge_variables": { "list": [4, 5] }, "merge_strategy": "stream", "stream_limit": 2 })).await;
+    assert_eq!(stored().await, json!({ "list": [4, 5] }));
+    push(json!({ "merge_variables": { "list": [6] }, "merge_strategy": "stream" })).await;
+    assert_eq!(stored().await, json!({ "list": [4, 5, 6] }));
+
+    // A mistake keeps what was there...
+    push(json!({ "merge_variables": [1] })).await.assert_status(422);
+    push(json!({ "merge_variables": { "a": "x".repeat(200_000) } }))
+        .await
+        .assert_status(422);
+    assert_eq!(stored().await, json!({ "list": [4, 5, 6] }));
+    app.post("/api/webhooks/unknown")
+        .json(json!({ "merge_variables": {} }))
+        .await
+        .assert_not_found();
+
+    // A copy is there to show something else, and removing a screen forgets what it was sent...
+    app.post(device.url(&format!("playlist-items/{item}/copies")))
+        .from("/")
+        .await;
+    assert_ne!(address(&device.items().await[2]), url);
+    app.delete(device.url(&format!("playlist-items/{item}")))
+        .from("/")
+        .await;
+    app.get(&url).await.assert_not_found();
+    app.assert_database_count("webhooks", 0).await;
+}
+
+#[laravel::test]
+async fn data_can_be_fetched_again_before_it_is_due(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    install(
+        "someone/counter",
+        "export const refresh = 3600;
+        export const data = ({ previous }: any) => (previous ?? 0) + 1;
+        export const render = (count: number) => <Text size={99}>{count}</Text>;",
+    )
+    .await;
+    let device = Tester::new(&app, MAC).await;
+    let item = device.add("someone/counter").await;
+    let preview = async || {
+        app.get(device.url(&format!("playlist-items/{item}/preview")))
+            .await
+            .bytes()
+            .to_vec()
+    };
+
+    let first = preview().await;
+    assert!(preview().await == first);
+    app.post(device.url(&format!("playlist-items/{item}/refreshes")))
+        .from("/")
+        .await
+        .assert_redirect_back_without_errors();
+    assert!(preview().await != first);
 }

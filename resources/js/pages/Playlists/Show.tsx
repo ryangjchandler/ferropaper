@@ -1,6 +1,14 @@
 import { Form, router, usePoll } from '@inertiajs/react';
 import { useId, useState } from 'react';
-import { describePlugin, type PermissionRequest, PermissionPrompt, type Setting, SettingField } from '@/plugins';
+import {
+    describePlugin,
+    type PermissionRequest,
+    PermissionPrompt,
+    type Setting,
+    SettingFields,
+    type WebhookAddress,
+    WebhookHelp,
+} from '@/plugins';
 import {
     Badge,
     Button,
@@ -27,7 +35,7 @@ interface Item {
     id: number;
     name: string | null;
     layout: string;
-    slots: { plugin: string; settings: Setting[] }[];
+    slots: { plugin: string; settings: Setting[]; webhook: WebhookAddress | null }[];
     duration: number | null;
     schedule: Schedule | null;
     is_important: boolean;
@@ -273,6 +281,7 @@ function PlaylistItem({
     others: Item[];
 }) {
     const [editing, setEditing] = useState<'settings' | 'schedule' | null>(null);
+    const [isRefreshing, setIsRefreshing] = useState(false);
     const title = titleOf(item);
     const options = { preserveScroll: true, preserveState: true };
     const toggle = (form: 'settings' | 'schedule') => setEditing(editing === form ? null : form);
@@ -309,6 +318,22 @@ function PlaylistItem({
                             onClick={() => router.put(`${url}/visibility`, { is_hidden: !item.is_hidden }, options)}
                         >
                             {item.is_hidden ? 'Show' : 'Hide'}
+                        </TextButton>
+                        <TextButton
+                            disabled={isRefreshing}
+                            onClick={() =>
+                                router.post(
+                                    `${url}/refreshes`,
+                                    {},
+                                    {
+                                        ...options,
+                                        onStart: () => setIsRefreshing(true),
+                                        onFinish: () => setIsRefreshing(false),
+                                    },
+                                )
+                            }
+                        >
+                            Refresh now
                         </TextButton>
                         <TextButton onClick={() => router.post(`${url}/copies`, {}, options)}>Duplicate</TextButton>
                         <TextButton
@@ -572,8 +597,8 @@ function SettingsForm({ item, url, onClose }: { item: Item; url: string; onClose
                             />
                         )}
                     </Field>
-                    {item.slots.map(({ plugin, settings }, index) => (
-                        <fieldset key={index} className="flex flex-wrap gap-4">
+                    {item.slots.map(({ plugin, settings, webhook }, index) => (
+                        <fieldset key={index} className="flex min-w-0 flex-wrap gap-4">
                             {item.slots.length > 1 && (
                                 <legend className="mb-3 font-medium">
                                     {'ABCD'[index]}: {describePlugin(plugin)}
@@ -581,15 +606,13 @@ function SettingsForm({ item, url, onClose }: { item: Item; url: string; onClose
                             )}
                             {/* Every slot has to be sent, so that the others keep their place. */}
                             <input type="hidden" name={`slots[${index}][plugin]`} value={plugin} />
-                            {settings.map((setting) => (
-                                <SettingField
-                                    key={setting.name}
-                                    setting={setting}
-                                    prefix={`slots[${index}][settings]`}
-                                    error={errors[`slots.${index}.settings.${setting.name}`]}
-                                />
-                            ))}
-                            {settings.length === 0 && item.slots.length > 1 && (
+                            <SettingFields
+                                settings={settings}
+                                prefix={`slots[${index}][settings]`}
+                                errorFor={(name) => errors[`slots.${index}.settings.${name}`]}
+                            />
+                            {webhook && <WebhookHelp {...webhook} />}
+                            {settings.length === 0 && !webhook && item.slots.length > 1 && (
                                 <p className={muted}>This plugin has no settings.</p>
                             )}
                         </fieldset>

@@ -5,12 +5,13 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::time::civil::DateTime;
+use laravel::url;
 use serde::Serialize;
 
 use crate::config::display::Display;
 use crate::models::{Device, DeviceLabel, Layout, PlaylistItem};
 use crate::playlist::{self, Absence, Problem};
-use crate::plugins::{self, PermissionRequest, SettingSummary};
+use crate::plugins::{self, PermissionRequest, SettingSummary, WebhookKind};
 use crate::schedule::Schedule;
 
 /// How far ahead to list the screens to come.
@@ -45,7 +46,14 @@ struct ItemSummary {
 #[derive(Serialize)]
 struct SlotSummary {
     plugin: String,
+    webhook: Option<WebhookSummary>,
     settings: Vec<SettingSummary>,
+}
+
+#[derive(Serialize)]
+struct WebhookSummary {
+    kind: WebhookKind,
+    url: String,
 }
 
 #[derive(Serialize)]
@@ -85,6 +93,13 @@ pub async fn show(
             }
             slots.push(SlotSummary {
                 plugin: slot.plugin.clone(),
+                webhook: plugins::webhook_kind(&slot.plugin)
+                    .await?
+                    .zip(slot.key.as_ref())
+                    .map(|(kind, key)| WebhookSummary {
+                        kind,
+                        url: url::to(&format!("/api/webhooks/{key}")).to_string(),
+                    }),
                 settings: plugins::settings(&slot.plugin)
                     .await?
                     .unwrap_or_default()

@@ -15,9 +15,27 @@ globalThis.Row = 'Row';
 globalThis.Column = 'Column';
 globalThis.Text = 'Text';
 
-globalThis.fetch = async (url, options = {}) => {
-    const { method = 'GET', headers = {}, body: content } = options;
-    const [status, body] = __fetch(JSON.stringify({ url, method, headers, body: content }));
+// An image that fills a box, cropped from its middle or whole.
+globalThis.Image = ({ src, width, height, fit = 'cover', position = 'center', background = 'white' }) => {
+    if (!(width > 0 && height > 0)) throw new TypeError('<Image> needs a `width` and `height` in pixels');
+    const y = { top: 'YMin', center: 'YMid', bottom: 'YMax' }[position];
+    const preserveAspectRatio = { cover: `xMid${y} slice`, contain: `xMid${y} meet`, fill: 'none' }[fit];
+
+    return h(
+        'svg',
+        { width, height },
+        h('rect', { width, height, fill: background }),
+        src && h('image', { href: src, width, height, preserveAspectRatio }),
+    );
+};
+
+const describeRequest = (url, { method = 'GET', headers = {}, body } = {}) =>
+    JSON.stringify({ url, method, headers, body });
+
+globalThis.fetchImage = async (url, options) => __fetchImage(describeRequest(url, options));
+
+globalThis.fetch = async (url, options) => {
+    const [status, body] = __fetch(describeRequest(url, options));
 
     return {
         status,
@@ -47,11 +65,11 @@ const orSkip = async (run) => {
     }
 };
 
-globalThis.__data = async ({ data, refresh = 300 }, screen) => {
+globalThis.__data = async ({ data, refresh = 300 }, screen, previous) => {
     if (!Number.isFinite(refresh) || refresh <= 0) throw new TypeError('`refresh` must be a number of seconds');
 
     return JSON.stringify({
-        data: data ? ((await orSkip(() => data(screen))) ?? null) : null,
+        data: data ? ((await orSkip(() => data({ ...screen, previous: JSON.parse(previous) }))) ?? null) : null,
         refresh,
         has_data: data !== undefined,
     });

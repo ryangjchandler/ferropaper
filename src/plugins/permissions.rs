@@ -13,6 +13,9 @@ use super::compiler;
 pub struct Permissions {
     /// The hosts it may contact.
     pub hosts: BTreeSet<String>,
+    /// The settings that hold addresses it may contact too, whatever someone enters there.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub addresses: BTreeSet<String>,
     /// The secrets it may send, and the one host that each may go to.
     pub secrets: BTreeMap<String, String>,
 }
@@ -36,6 +39,7 @@ impl Permissions {
     /// Whether these allow everything that another set asks for.
     pub fn cover(&self, requested: &Self) -> bool {
         self.hosts.is_superset(&requested.hosts)
+            && self.addresses.is_superset(&requested.addresses)
             && requested
                 .secrets
                 .iter()

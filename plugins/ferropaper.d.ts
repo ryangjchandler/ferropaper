@@ -4,17 +4,40 @@
  * What people can choose for each screen, in an export named `settings`, under names the plugin picks. Ferropaper reads
  * this without running the plugin, so write every value out in full.
  */
-type Settings = Record<string, TextSetting | NumberSetting>;
+type Settings = Record<string, TextSetting | NumberSetting | SwitchSetting | ListSetting>;
 
-interface TextSetting {
+interface Setting {
     label: string;
+    /** Something to say below it. */
+    hint?: string;
+    /** Only show this setting while others have these values, as in `{ mode: 'custom' }`. */
+    when?: Record<string, string | number | boolean>;
+}
+
+interface TextSetting extends Setting {
     default: string;
     /** The values to choose from, with a label for each. Leave this out to allow any text. */
     options?: Record<string, string>;
+    /** Allow several lines, and up to 10,000 characters instead of 200. */
+    multiline?: boolean;
+    /** Allow no text at all. */
+    optional?: boolean;
+    /** `date` is like `2026-12-26`, `time` like `09:30` and `timezone` like `Europe/London`. */
+    format?: 'date' | 'time' | 'url' | 'timezone';
 }
 
-interface NumberSetting {
-    label: string;
+/** Something that's on or off. */
+interface SwitchSetting extends Setting {
+    default: boolean;
+}
+
+/** Any number of the options. */
+interface ListSetting extends Setting {
+    default: string[];
+    options: Record<string, string>;
+}
+
+interface NumberSetting extends Setting {
     default: number;
     min?: number;
     max?: number;
@@ -29,8 +52,25 @@ interface Screen<S extends Settings = Record<never, never>> {
     /** An IANA time zone, such as `Europe/London`. */
     timezone: string;
     /** What was chosen for each setting, or its default. */
-    settings: { [name in keyof S]: S[name]['default'] extends number ? number : string };
+    settings: { [name in keyof S]: SettingValue<S[name]['default']> };
+    /**
+     * For a plugin that exports `webhook`, what was last sent to it: an object, or an image for `<Image>`. It's `null`
+     * until something arrives.
+     */
+    // eslint-disable-next-line typescript/no-explicit-any
+    webhook: any;
+    /** Only for `data`: what it returned last time, or `null`. */
+    // eslint-disable-next-line typescript/no-explicit-any
+    previous?: any;
 }
+
+type SettingValue<T> = T extends number
+    ? number
+    : T extends boolean
+      ? boolean
+      : T extends readonly unknown[]
+        ? string[]
+        : string;
 
 /** What `render` receives from a plugin's `data` function: `DataOf<typeof data>`. */
 type DataOf<T extends (screen: never) => unknown> = Awaited<ReturnType<T>>;
@@ -85,6 +125,21 @@ declare function Column(props: BoxProps): JSX.Element;
 /** Text that wraps to fit its container. */
 declare function Text(props: TextProps): JSX.Element;
 
+/** An image from `fetchImage` or a webhook. Black and white screens dither it. */
+declare function Image(props: {
+    src: string | null | undefined;
+    /** In pixels. */
+    width: number;
+    /** In pixels. */
+    height: number;
+    /** `cover` fills the box and crops the rest, `contain` shows all of it and `fill` stretches it. Defaults to `cover`. */
+    fit?: 'cover' | 'contain' | 'fill';
+    /** Which part to keep when it's cropped. Defaults to `center`. */
+    position?: 'top' | 'center' | 'bottom';
+    /** Shows around an image that doesn't fill the box. Defaults to `white`. */
+    background?: Color;
+}): JSX.Element;
+
 /**
  * Format a date or time in the screen's time zone.
  *
@@ -119,12 +174,20 @@ interface FetchOptions {
 interface Permissions {
     /** Hosts to contact, such as `api.example.com`, or `192.168.1.10:8123` with an unusual port. */
     hosts?: string[];
+    /**
+     * Names of settings with addresses to contact, such as a feed's. Each needs `format: 'url'`, and holds one address
+     * for each line. Where those redirect to is allowed too, except for your own network.
+     */
+    addresses?: string[];
     /** Each secret's name, and the one host in `hosts` that it may be sent to. */
     secrets?: Record<string, string>;
 }
 
 /** Send a request to one of the hosts in this plugin's `permissions`. */
 declare function fetch(url: string, options?: FetchOptions): Promise<FetchResponse>;
+
+/** Fetch a PNG, JPEG, WebP or GIF for `<Image>`, from one of the hosts in this plugin's `permissions`. */
+declare function fetchImage(url: string, options?: FetchOptions): Promise<string>;
 
 /**
  * A stand-in for a secret, to put in a header. Ferropaper swaps in the real value as it sends the request, so a plugin

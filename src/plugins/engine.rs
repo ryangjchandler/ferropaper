@@ -39,6 +39,7 @@ pub fn call(
     runtime.set_interrupt_handler(Some(Box::new(is_over_time.clone())));
     let context = Context::full(&runtime).map_err(|error| error.to_string())?;
 
+    let image_wait = waited.clone();
     context.with(|ctx| {
         let run = || -> rquickjs::Result<String> {
             let globals = ctx.globals();
@@ -67,6 +68,26 @@ pub fn call(
                         response
                             .map(|(status, body)| List((status, body)))
                             .map_err(|message| Exception::throw_message(&ctx, &message))
+                    }
+                })?,
+            )?;
+            globals.set(
+                "__fetchImage",
+                Function::new(ctx.clone(), {
+                    let access = access.clone();
+                    let waited = image_wait;
+                    move |ctx: Ctx<'_>, request: String| {
+                        let started = Instant::now();
+                        let image = serde_json::from_str(&request)
+                            .map_err(|_| "`fetchImage` needs a URL, and text for each header and the body".to_owned())
+                            .and_then(|request| {
+                                let limit = FETCH_LIMIT.saturating_sub(waited.get());
+
+                                Handle::current().block_on(access.fetch_image(request, limit))
+                            });
+                        waited.set(waited.get() + started.elapsed());
+
+                        image.map_err(|message| Exception::throw_message(&ctx, &message))
                     }
                 })?,
             )?;

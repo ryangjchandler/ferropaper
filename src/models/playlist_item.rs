@@ -42,6 +42,9 @@ pub struct PlaylistItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Slot {
     pub plugin: String,
+    /// Tells this place apart from every other, and is the secret part of its webhook's address.
+    #[serde(default)]
+    pub key: Option<String>,
     /// The chosen text or number under each setting's name.
     #[serde(default)]
     pub choices: Value,
@@ -52,8 +55,13 @@ impl Slot {
     pub fn new(plugin: String) -> Self {
         Self {
             plugin,
+            key: Some(Self::new_key()),
             choices: Value::Null,
         }
+    }
+
+    pub fn new_key() -> String {
+        laravel::str::random(32)
     }
 }
 

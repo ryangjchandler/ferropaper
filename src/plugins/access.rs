@@ -4,10 +4,11 @@ use std::time::{Duration, Instant};
 use laravel::http::Method;
 use laravel::http::client;
 use serde::Deserialize;
+use serde_json::{Map, Value};
 use url::{Host, Url};
 
-use super::network;
 use super::permissions::Permissions;
+use super::{images, network};
 
 const MAX_REDIRECTS: usize = 5;
 /// The largest response a plugin can read, in bytes.
@@ -16,6 +17,8 @@ const MAX_RESPONSE: usize = 5 * 1024 * 1024;
 /// What one plugin may contact, and the secrets it may send there.
 pub struct Access {
     pub hosts: BTreeSet<String>,
+    /// The hosts of the addresses someone entered in its settings.
+    pub entered_hosts: BTreeSet<String>,
     pub secrets: Vec<Secret>,
 }
 
@@ -36,8 +39,16 @@ pub struct Outgoing {
 
 impl Access {
     /// Give a plugin what it was allowed, with its secrets' values from the environment.
-    pub fn new(permissions: Permissions) -> Self {
+    pub fn new(permissions: Permissions, settings: &Map<String, Value>) -> Self {
         Self {
+            entered_hosts: permissions
+                .addresses
+                .iter()
+                .filter_map(|name| settings.get(name)?.as_str())
+                .flat_map(str::lines)
+                .filter_map(|address| Url::parse(address.trim()).ok())
+                .map(|url| host(&url))
+                .collect(),
             hosts: permissions.hosts,
             secrets: permissions
                 .secrets
@@ -71,8 +82,25 @@ impl Access {
         Ok(secret.stand_in())
     }
 
-    /// Send a plugin's request and follow its redirects, returning the last status and body.
+    /// Send a plugin's request and return the response's status and text.
     pub async fn fetch(&self, outgoing: Outgoing, limit: Duration) -> Result<(u16, String), String> {
+        let (status, body) = self.send(outgoing, limit).await?;
+
+        Ok((status, self.hide(String::from_utf8_lossy(&body).into_owned())))
+    }
+
+    /// Send a plugin's request for an image, and return that as a data URL.
+    pub async fn fetch_image(&self, outgoing: Outgoing, limit: Duration) -> Result<String, String> {
+        let (status, body) = self.send(outgoing, limit).await?;
+        if !(200..300).contains(&status) {
+            return Err(format!("The image couldn't be fetched: status {status}"));
+        }
+
+        images::to_data_url(&body)
+    }
+
+    /// Send a plugin's request and follow its redirects, returning the last status and body.
+    async fn send(&self, outgoing: Outgoing, limit: Duration) -> Result<(u16, Vec<u8>), String> {
         let started = Instant::now();
         let Outgoing {
             url,
@@ -88,9 +116,15 @@ impl Access {
             _ => return Err("`fetch` can only send GET and POST requests".to_owned()),
         };
 
-        for _ in 0..=MAX_REDIRECTS {
+        // Photos and feeds often move, and nobody can know where to. That can't be a way into the local network...
+        let may_move = self.entered_hosts.contains(&host(&url));
+
+        for redirects in 0..=MAX_REDIRECTS {
             let host = host(&url);
-            if !self.hosts.contains(&host) {
+            let is_allowed = self.hosts.contains(&host)
+                || self.entered_hosts.contains(&host)
+                || (redirects > 0 && may_move && network::has_public_name(&url));
+            if !is_allowed {
                 return Err(format!(
                     "This plugin isn't allowed to contact {host}. Add it to `hosts` in its `permissions`"
                 ));
@@ -132,7 +166,7 @@ impl Access {
                 .map_err(describe)?
                 .ok_or_else(|| format!("{host} sent more than {} MB", MAX_RESPONSE / 1024 / 1024))?;
 
-                return Ok((status, self.hide(String::from_utf8_lossy(&body).into_owned())));
+                return Ok((status, body));
             };
 
             // Headers were written for the first site, so they stay there...

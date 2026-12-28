@@ -4,8 +4,9 @@ use laravel::db;
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::{InvalidInput, invalid};
+use serde_json::Value;
 
-use crate::models::{Device, Layout, PlaylistItem, Slot};
+use crate::models::{Device, Layout, PlaylistItem, Slot, Webhook};
 use crate::plugins;
 
 #[laravel::input]
@@ -45,7 +46,7 @@ pub struct UpdatePlaylistItem {
 #[laravel::input]
 pub struct SlotSettings {
     #[serde(default)]
-    settings: HashMap<String, Option<String>>,
+    settings: HashMap<String, Value>,
 }
 
 pub async fn update(
@@ -58,6 +59,7 @@ pub async fn update(
     let mut is_valid = true;
 
     for (index, (slot, input)) in slots.iter_mut().zip(&form.slots).enumerate() {
+        slot.key.get_or_insert_with(Slot::new_key);
         // A plugin that can't be read keeps what was chosen before...
         let Some(settings) = plugins::settings(&slot.plugin).await? else {
             continue;
@@ -88,6 +90,7 @@ pub async fn update(
 
 pub async fn destroy(_device: Device, item: PlaylistItem) -> laravel::Result<Redirect> {
     item.delete().await?;
+    Webhook::prune().await?;
 
     Ok(Redirect::back())
 }

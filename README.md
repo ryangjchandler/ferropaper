@@ -49,6 +49,8 @@ Each device has a playlist, and moves on to the next screen every time it checks
 
 A screen holds one [plugin](#plugins), or is split into halves and quarters with a plugin in each. Each place has its own settings, so a playlist can show the weather in two cities.
 
+**Refresh now** fetches a screen's data again without waiting. The device shows it the next time it checks in.
+
 Under **Schedule** you can choose:
 
 - How long a screen stays, from five minutes to a day, instead of the device's refresh rate.
@@ -149,7 +151,14 @@ export const settings = {
 export function render(data: Office, { settings: { room, unit, limit } }: Screen<typeof settings>) {
 ```
 
-Each setting is text or a number, whichever its `default` is. `options` limits text to a list, and `min` and `max` limit a number. If an update removes an option someone chose, that screen goes back to the default. Settings aren't private, so use a [secret](#hosts-and-secrets) for a password or token.
+Each setting is text, a number, a switch or a list, whichever its `default` is. `options` limits text to a list, or gives a list its values, and `min` and `max` limit a number. Text can also be `multiline`, `optional`, or in a `format`: `date`, `time`, `url` or `timezone`. Any setting can have a `hint`, and can show only `when` others have certain values:
+
+```tsx
+    source: { label: 'Source', default: 'office', options: { office: 'The office', other: 'Another place' } },
+    feed: { label: 'Feed', default: '', optional: true, format: 'url', when: { source: 'other' } },
+```
+
+ If an update removes an option someone chose, that screen goes back to the default. Settings aren't private, so use a [secret](#hosts-and-secrets) for a password or token.
 
 ### Sizes and skipping
 
@@ -162,6 +171,38 @@ export function render(trains: Train[]) {
     if (trains.length === 0) skip('No more trains today');
 ```
 
+### Images
+
+`fetchImage` fetches a PNG, JPEG, WebP or GIF, and `<Image>` draws it. Black and white screens dither it:
+
+```tsx
+export const data = () => fetchImage('https://example.com/photo.jpg');
+
+export const render = (photo: string, { width, height }: Screen) => <Image src={photo} width={width} height={height} />;
+```
+
+### Webhooks
+
+A plugin that exports `webhook` can be sent what it shows, instead of fetching it. `webhook = 'data'` takes JSON and `webhook = 'image'` takes a picture:
+
+```tsx
+export const webhook = 'data';
+
+export const render = (_: null, { webhook }: Screen) => <Text size={80}>{webhook?.title ?? 'Waiting'}</Text>;
+```
+
+Each place in a playlist has its own address, shown under **Settings**. Anyone who knows it can change that screen. It accepts what TRMNL's [private plugins](https://docs.trmnl.com/go/private-plugins/webhooks) do:
+
+```shell
+curl -H 'Content-Type: application/json' -d '{"merge_variables": {"title": "Hello"}}' https://ferropaper.example.com/api/webhooks/...
+```
+
+Each request replaces the last. Add `"merge_strategy": "deep_merge"` to change only what you send, or `"stream"` to add to the end of each list, with a `stream_limit` for how many items to keep. Data can be up to 100 KB, and an image up to 5 MB.
+
+### Comparing with last time
+
+`data` receives what it returned last time as `previous`, for up to 90 days. Use it to show what changed. It's `null` the first time, and after the plugin or its settings change.
+
 ### Hosts and secrets
 
 A plugin says which hosts it contacts and which secrets it sends them, in an export named `permissions`:
@@ -172,6 +213,8 @@ export const permissions: Permissions = {
     secrets: { OFFICE_TOKEN: 'api.example.com' },
 };
 ```
+
+To contact an address that someone enters in a setting, name the setting in `addresses`, as in `addresses: ['feed']`. The setting needs `format: 'url'`.
 
 When you first add a plugin from `plugins/` to a playlist, the page lists what it asks for. The plugin runs once you select **Allow**, and has to wait again if it later asks for more. Approvals cover the request, not the code, so check a plugin before you replace its file. To take one back, select **Remove** under **Allowed plugins**.
 
@@ -191,6 +234,7 @@ This is JSX without React. It has these components, and you can write your own:
 | --- | --- |
 | `<Row>`, `<Column>` | `width`, `height`, `grow`, `padding`, `gap`, `align`, `justify`, `background`, `border` |
 | `<Text>` | `font` (`sans`, `serif` or `pixel`), `size`, `lineHeight`, `align`, `color`, `width`, `grow` |
+| `<Image>` | `src`, `width`, `height`, `fit` (`cover`, `contain` or `fill`), `position` (`top`, `center` or `bottom`), `background` |
 | `<svg>` | Any SVG, with a `width` and `height` in pixels |
 
 Sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
