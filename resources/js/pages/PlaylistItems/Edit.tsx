@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { ChevronRight, LoaderCircle, Pencil, Plus } from 'lucide-react';
+import { LoaderCircle, Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
 import {
     type CatalogueEntry,
@@ -21,19 +21,21 @@ import {
     type Problem,
     useDraftPreview,
 } from '@/screens';
+import { type Bar, BarButtons, sides, WidgetPanel, type WidgetPlace } from '@/statusBar';
 import {
     BackLink,
     Button,
-    card,
     durations,
     ErrorText,
     Field,
     inputStyle,
     muted,
     Page,
+    panel,
     Select,
     shades,
     Slideover,
+    Switch,
     textScales,
     useUnsavedWarning,
 } from '@/ui';
@@ -73,6 +75,9 @@ interface Props {
     catalogue: CatalogueEntry[];
     /** The bits for each pixel that the device can show. */
     bit_depths: number[];
+    /** Whether its screens have a status bar, unless they say otherwise. */
+    shows_status_bar: boolean;
+    bar: Bar;
 }
 
 const emptySlot: Slot = { plugin: null, key: null, webhook_url: null, refresh: null, settings: null };
@@ -99,18 +104,26 @@ function toInput({ name, layout, slots, look }: Draft) {
     };
 }
 
-export default function Edit({ device, screen, item, catalogue, bit_depths }: Props) {
+export default function Edit({ device, screen, item, catalogue, bit_depths, shows_status_bar, bar: savedBar }: Props) {
     const [draft, setDraft] = useState(() => startFrom(item));
+    const [bar, setBar] = useState(savedBar);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [isSaving, setIsSaving] = useState(false);
     const [editing, setEditing] = useState<number | null>(null);
+    const [editingWidget, setEditingWidget] = useState<WidgetPlace | null>(null);
 
     const deviceUrl = `/devices/${device.id}`;
-    const input = toInput(draft);
+    const isBarChanged = JSON.stringify(bar) !== JSON.stringify(savedBar);
+    const input = { ...toInput(draft), ...(isBarChanged && { status_bar: bar }) };
+    const showsBar = draft.look.shows_status_bar ?? shows_status_bar;
+    const shownWidgets = showsBar
+        ? sides.flatMap((side) => bar[side].map(({ plugin }, index) => ({ side, index, plugin })))
+        : [];
     const slots = input.slots.map((_, index) => draft.slots[index]);
     const isChanged = JSON.stringify(input) !== JSON.stringify(toInput(startFrom(item)));
     const { name: _, ...drawn } = input;
-    const blocked = slots.filter(({ plugin }) => find(plugin)?.permission_request);
+    const blocked = [...slots, ...shownWidgets].filter(({ plugin }) => find(plugin)?.permission_request);
+    const generalError = errors.slots ?? errors.left ?? errors['look.bit_depth'];
     const { preview, status } = useDraftPreview(
         `${deviceUrl}/screen-previews`,
         drawn,
@@ -122,24 +135,38 @@ export default function Edit({ device, screen, item, catalogue, bit_depths }: Pr
         .map(({ plugin }) => plugin && describePlugin(plugin))
         .filter(Boolean)
         .join(', ');
-    const slotErrors = { ...errors, ...preview?.errors };
-    // What to fix, by the part it's in...
-    const notices = slots.flatMap(({ plugin }, index) => {
+    const allErrors = { ...errors, ...preview?.errors };
+    const barHint = `Every screen on ${device.name} shares this status bar, so changes show on all of them.`;
+    const used = [
+        ...slots.map(({ plugin }, index) => ({
+            place: `slots.${index}`,
+            plugin,
+            onSelect: () => setEditing(index),
+        })),
+        ...shownWidgets.map(({ side, index, plugin }) => ({
+            place: `${side}.${index}`,
+            plugin,
+            onSelect: () => setEditingWidget({ side, index }),
+        })),
+    ];
+    // What to fix, by the place it's in...
+    const notices = used.flatMap(({ place, plugin, onSelect }) => {
         if (plugin === null) return [];
-        const mistakes = Object.keys(slotErrors)
-            .filter((field) => field.startsWith(`slots.${index}.`))
+        const mistakes = Object.keys(allErrors)
+            .filter((field) => field.startsWith(`${place}.`))
             .map((field) => {
                 const setting = find(plugin)?.settings.find(({ name }) => field.endsWith(`.${name}`));
 
-                return { message: `${setting?.label ?? 'Settings'}: ${slotErrors[field]}`, is_skip: false };
+                return { message: `${setting?.label ?? 'Settings'}: ${allErrors[field]}`, is_skip: false };
             });
-        const problem = preview?.problems.find((problem) => problem.plugin === plugin);
+        const problem = preview?.problems[place];
 
-        return [...mistakes, ...(problem ? [problem] : [])].map(({ message, is_skip }) => ({
-            index,
+        // The last drawing can be from before it moved...
+        return [...mistakes, ...(problem?.plugin === plugin ? [problem] : [])].map(({ message, is_skip }) => ({
             plugin,
             message,
             is_skip,
+            onSelect,
         }));
     });
 
@@ -178,7 +205,11 @@ export default function Edit({ device, screen, item, catalogue, bit_depths }: Pr
             router.put(`${deviceUrl}/playlist-items/${item.id}`, input, {
                 ...options,
                 // New parts have their webhook's address now...
-                onSuccess: ({ props }) => setDraft(startFrom((props as unknown as Props).item)),
+                onSuccess: ({ props }) => {
+                    const { item, bar } = props as unknown as Props;
+                    setDraft(startFrom(item));
+                    setBar(bar);
+                },
             });
         } else {
             router.post(`${deviceUrl}/playlist-items`, input, options);
@@ -204,114 +235,121 @@ export default function Edit({ device, screen, item, catalogue, bit_depths }: Pr
                         </Button>
                     </div>
                 </div>
-                {(errors.slots ?? errors['look.bit_depth']) && (
-                    <ErrorText>{errors.slots ?? errors['look.bit_depth']}</ErrorText>
-                )}
+                {generalError && <ErrorText>{generalError}</ErrorText>}
             </div>
 
-            <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                <section aria-label="Preview" className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6">
-                    <DeviceFrame width={screen.width} height={screen.height}>
-                        {preview?.image && (
-                            <img
-                                src={preview.image}
-                                alt="What the device would show"
-                                className="absolute inset-0 h-full w-full"
-                            />
-                        )}
-                        {slots.map(({ plugin }, index) => (
-                            <PartButton
-                                key={index}
-                                plugin={plugin}
-                                area={areas[index]}
-                                isBare={!preview?.image}
-                                onClick={() => setEditing(index)}
-                            />
-                        ))}
-                        {status === 'drawing' && (
-                            <span className="absolute right-2 bottom-2 rounded-full bg-white p-1.5 shadow-md ring-1 ring-stone-900/10">
-                                <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
-                                <span className="sr-only">Drawing</span>
-                            </span>
-                        )}
-                    </DeviceFrame>
-                    {status === 'failed' && (
-                        <ErrorText>The preview couldn’t be drawn. It tries again after your next change.</ErrorText>
-                    )}
-                    <Notices notices={notices} onSelect={setEditing} />
-                </section>
-
-                <div className={`flex flex-col divide-y divide-stone-900/10 dark:divide-white/10 ${card}`}>
-                    <fieldset className="flex flex-col gap-3 p-5">
-                        <legend className="float-left font-medium">Layout</legend>
-                        <div className="grid grid-cols-4 gap-2">
-                            {Object.entries(layouts).map(([value, { label }]) => (
-                                <label
-                                    key={value}
-                                    title={label}
-                                    className="cursor-pointer rounded-lg p-2 text-stone-500 ring-1 ring-stone-900/15 hover:text-stone-900 has-checked:bg-stone-100 has-checked:text-stone-900 has-checked:ring-2 has-checked:ring-stone-900 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 dark:text-stone-400 dark:ring-white/20 dark:hover:text-stone-100 dark:has-checked:bg-stone-800 dark:has-checked:text-stone-100 dark:has-checked:ring-stone-100"
-                                >
-                                    <input
-                                        type="radio"
-                                        name="layout"
-                                        value={value}
-                                        checked={draft.layout === value}
-                                        onChange={() => change({ layout: value })}
-                                        className="sr-only"
-                                    />
-                                    <span className="sr-only">{label}</span>
-                                    <LayoutIcon layout={value} className="w-full" />
-                                </label>
-                            ))}
-                        </div>
-                    </fieldset>
-
-                    <section aria-labelledby="plugins" className="flex flex-col gap-2 p-5">
-                        <h2 id="plugins" className="font-medium">
-                            {slots.length === 1 ? 'Plugin' : 'Plugins'}
-                        </h2>
-                        <ul className="-mx-2 flex flex-col">
-                            {slots.map(({ plugin }, index) => (
-                                <li key={index}>
-                                    <button
-                                        type="button"
-                                        onClick={() => setEditing(index)}
-                                        className="flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left hover:bg-stone-100 dark:hover:bg-stone-800"
-                                    >
-                                        <LayoutIcon layout={draft.layout} part={index} className="w-10 shrink-0" />
-                                        <span className={`min-w-0 grow wrap-anywhere ${plugin ? '' : muted}`}>
-                                            {plugin ? describePlugin(plugin) : 'Choose a plugin'}
-                                        </span>
-                                        <ChevronRight className={`size-4 shrink-0 ${muted}`} />
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    </section>
-
-                    <div className="flex flex-col gap-4 p-5">
-                        <Field label="Name" hint="Only you see this, in the playlist." error={errors.name}>
-                            {(props) => (
+            <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+                <fieldset className="flex w-full flex-col gap-2 sm:w-auto">
+                    <legend className="float-left font-medium">Layout</legend>
+                    <div className="grid grid-cols-4 gap-2 sm:flex">
+                        {Object.entries(layouts).map(([value, { label }]) => (
+                            <label
+                                key={value}
+                                title={label}
+                                className="cursor-pointer rounded-lg bg-white p-2 text-stone-500 ring-1 ring-stone-900/15 hover:text-stone-900 has-checked:text-stone-900 has-checked:ring-2 has-checked:ring-stone-900 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 dark:bg-stone-900 dark:text-stone-400 dark:ring-white/20 dark:hover:text-stone-100 dark:has-checked:bg-stone-800 dark:has-checked:text-stone-100 dark:has-checked:ring-stone-100"
+                            >
                                 <input
-                                    {...props}
-                                    value={draft.name ?? ''}
-                                    placeholder={defaultName}
-                                    maxLength={60}
-                                    autoComplete="off"
-                                    onChange={(event) => change({ name: event.target.value })}
-                                    className={inputStyle}
+                                    type="radio"
+                                    name="layout"
+                                    value={value}
+                                    checked={draft.layout === value}
+                                    onChange={() => change({ layout: value })}
+                                    className="sr-only"
                                 />
-                            )}
-                        </Field>
-                        <LookFields
-                            look={draft.look}
-                            bitDepths={bit_depths}
-                            onChange={(changes) => change({ look: { ...draft.look, ...changes } })}
-                        />
+                                <span className="sr-only">{label}</span>
+                                <LayoutIcon layout={value} className="w-full sm:w-12" />
+                            </label>
+                        ))}
                     </div>
-                </div>
+                </fieldset>
+                <label className="flex cursor-pointer items-center gap-3 font-medium">
+                    Status bar
+                    <Switch
+                        checked={showsBar}
+                        onChange={({ target: { checked } }) =>
+                            // Goes back to following the device when they agree...
+                            change({
+                                look: {
+                                    ...draft.look,
+                                    shows_status_bar: checked === shows_status_bar ? null : checked,
+                                },
+                            })
+                        }
+                    />
+                </label>
             </div>
 
+            <section aria-label="Preview" className="flex min-w-0 flex-col gap-4">
+                <DeviceFrame width={screen.width} height={screen.height}>
+                    {preview?.image && (
+                        <img
+                            src={preview.image}
+                            alt="What the device would show"
+                            className="absolute inset-0 h-full w-full"
+                        />
+                    )}
+                    {showsBar && preview && preview.bar_height > 0 && (
+                        <BarButtons bar={bar} preview={preview} onSelect={setEditingWidget} />
+                    )}
+                    {slots.map(({ plugin }, index) => (
+                        <PartButton
+                            key={index}
+                            plugin={plugin}
+                            area={areas[index]}
+                            isBare={!preview?.image || `slots.${index}` in preview.problems}
+                            onClick={() => setEditing(index)}
+                        />
+                    ))}
+                    {status === 'drawing' && (
+                        <span className="absolute right-2 bottom-2 rounded-full bg-white p-1.5 shadow-md ring-1 ring-stone-900/10">
+                            <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
+                            <span className="sr-only">Drawing</span>
+                        </span>
+                    )}
+                </DeviceFrame>
+                {showsBar && <p className={`text-center ${muted}`}>{barHint}</p>}
+                {status === 'failed' && (
+                    <ErrorText>The preview couldn’t be drawn. It tries again after your next change.</ErrorText>
+                )}
+                <Notices notices={notices} />
+            </section>
+
+            <div className={`grid gap-5 sm:grid-cols-2 lg:grid-cols-4 ${panel}`}>
+                <Field label="Name" hint="Only you see this, in the playlist." error={errors.name}>
+                    {(props) => (
+                        <input
+                            {...props}
+                            value={draft.name ?? ''}
+                            placeholder={defaultName}
+                            maxLength={60}
+                            autoComplete="off"
+                            onChange={(event) => change({ name: event.target.value })}
+                            className={inputStyle}
+                        />
+                    )}
+                </Field>
+                <LookFields
+                    look={draft.look}
+                    bitDepths={bit_depths}
+                    onChange={(changes) => change({ look: { ...draft.look, ...changes } })}
+                />
+            </div>
+
+            {editingWidget && (
+                <WidgetPanel
+                    place={editingWidget}
+                    bar={bar}
+                    catalogue={catalogue}
+                    preview={preview}
+                    errors={allErrors}
+                    hint={barHint}
+                    onChange={(changed) => {
+                        setErrors({});
+                        setBar(changed);
+                    }}
+                    onSelect={setEditingWidget}
+                />
+            )}
             {editing !== null && editing < slots.length && (
                 <SlotEditor
                     slot={slots[editing]}
@@ -319,7 +357,7 @@ export default function Edit({ device, screen, item, catalogue, bit_depths }: Pr
                     layout={draft.layout}
                     catalogue={catalogue}
                     preview={preview}
-                    errors={slotErrors}
+                    errors={allErrors}
                     onChange={(changes) => changeSlot(editing, changes)}
                     onMove={(to) => swap(editing, to)}
                     onClose={() => setEditing(null)}
@@ -370,22 +408,16 @@ function PartButton({
     );
 }
 
-function Notices({
-    notices,
-    onSelect,
-}: {
-    notices: (Problem & { index: number })[];
-    onSelect: (index: number) => void;
-}) {
+function Notices({ notices }: { notices: (Problem & { onSelect: () => void })[] }) {
     if (notices.length === 0) return null;
 
     return (
         <ul className="flex flex-col gap-2">
-            {notices.map(({ index, plugin, message, is_skip }, position) => (
+            {notices.map(({ plugin, message, is_skip, onSelect }, position) => (
                 <li key={position}>
                     <button
                         type="button"
-                        onClick={() => onSelect(index)}
+                        onClick={onSelect}
                         className={`w-full cursor-pointer rounded-lg px-4 py-3 text-left wrap-anywhere ring-1 ${
                             is_skip
                                 ? 'bg-white ring-stone-900/10 dark:bg-stone-900 dark:ring-white/10'
@@ -410,23 +442,25 @@ function LookFields({
     bitDepths: number[];
     onChange: (changes: Partial<Look>) => void;
 }) {
-    const onOrOff = [
-        { label: 'On', value: true },
-        { label: 'Off', value: false },
-    ];
     const fields: {
         label: string;
         name: keyof Look;
         options: { label: string; value: string | number | boolean }[];
     }[] = [
-        { label: 'Status bar', name: 'shows_status_bar', options: onOrOff },
         { label: 'Size', name: 'text_scale', options: textScales },
         {
             label: 'Shades',
             name: 'bit_depth',
             options: bitDepths.map((value) => ({ label: shades[value], value })),
         },
-        { label: 'Dark mode', name: 'is_dark', options: onOrOff },
+        {
+            label: 'Dark mode',
+            name: 'is_dark',
+            options: [
+                { label: 'On', value: true },
+                { label: 'Off', value: false },
+            ],
+        },
     ];
 
     return fields.map(({ label, name, options }) => (
@@ -473,6 +507,7 @@ function SlotEditor({
     const [isChoosing, setIsChoosing] = useState(slot.plugin === null);
     const plugin = catalogue.find(({ name }) => name === slot.plugin);
     const { parts } = layouts[layout];
+    const problem = preview?.problems[`slots.${index}`];
 
     if (isChoosing || slot.plugin === null) {
         return (
@@ -517,24 +552,19 @@ function SlotEditor({
                 </>
             }
         >
-            {preview?.image && !plugin?.permission_request && (
+            {preview?.image && !problem && !plugin?.permission_request && (
                 <PreviewPart preview={{ ...preview, image: preview.image }} area={placeParts(layout, preview)[index]} />
             )}
             {plugin?.permission_request && (
                 <PermissionPrompt plugin={plugin.name} request={plugin.permission_request} />
             )}
-            {!plugin?.permission_request &&
-                preview?.problems
-                    .filter((problem) => problem.plugin === slot.plugin)
-                    .slice(0, 1)
-                    .map(({ message, is_skip }) => (
-                        <p
-                            key={message}
-                            className={`wrap-anywhere whitespace-pre-wrap ${is_skip ? muted : 'text-red-700 dark:text-red-400'}`}
-                        >
-                            {message}
-                        </p>
-                    ))}
+            {!plugin?.permission_request && problem && (
+                <p
+                    className={`wrap-anywhere whitespace-pre-wrap ${problem.is_skip ? muted : 'text-red-700 dark:text-red-400'}`}
+                >
+                    {problem.message}
+                </p>
+            )}
 
             {plugin && slot.settings && (
                 <SettingFields

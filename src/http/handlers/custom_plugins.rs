@@ -157,9 +157,12 @@ async fn run(name: String, layout: Layout, is_widget: bool) -> laravel::Result<R
                 left: vec![StatusBar::widget(&name)],
                 right: Vec::new(),
             };
-            let (image, problems) = bar.preview(&Readings::EXAMPLE, canvas).await?;
+            let drawn = bar.preview(&Readings::EXAMPLE, StatusBar::strip(canvas)).await?;
 
-            (Some(image), problems.into_iter().next().map(|problem| problem.message))
+            (
+                drawn.image,
+                drawn.problems.into_iter().next().map(|(_, problem)| problem.message),
+            )
         }
         Ok(Drawing::Elements(_)) => {
             let drawn = PlaylistItem::draw_slots(layout, &[slot], None, canvas, 1).await?;

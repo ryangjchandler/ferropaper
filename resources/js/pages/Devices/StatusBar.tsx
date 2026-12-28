@@ -1,16 +1,9 @@
 import { Link, router } from '@inertiajs/react';
-import { ArrowLeft, ArrowRight, Plus, Settings2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Settings2, X } from 'lucide-react';
 import { useState } from 'react';
-import {
-    type CatalogueEntry,
-    defaultsOf,
-    describePlugin,
-    PermissionPrompt,
-    PluginPicker,
-    SettingFields,
-    type SettingValues,
-} from '@/plugins';
-import { type DraftPreview, PreviewPart, useDraftPreview } from '@/screens';
+import { type CatalogueEntry, describePlugin } from '@/plugins';
+import { type DraftPreview, useDraftPreview } from '@/screens';
+import { type Bar, BarButtons, moveWidget, type SideName, sides, WidgetPanel, type WidgetPlace } from '@/statusBar';
 import {
     Button,
     card,
@@ -21,37 +14,24 @@ import {
     muted,
     panel,
     SettingSwitch,
-    Slideover,
     useUnsavedWarning,
 } from '@/ui';
 
-// An interface can't be sent as it is...
-type Widget = {
-    plugin: string;
-    /** Missing when the plugin can't be read. */
-    settings: SettingValues | null;
-};
-
-type SideName = 'left' | 'right';
-type Sides = Record<SideName, Widget[]>;
-
-interface Props extends Sides {
+interface Props {
     device: { id: string; name: string };
     shows_status_bar: boolean;
+    bar: Bar;
     catalogue: CatalogueEntry[];
 }
 
-const maxWidgets = 6;
-
-export default function StatusBar({ device, shows_status_bar, left, right, catalogue }: Props) {
-    const [bar, setBar] = useState<Sides>({ left, right });
+export default function StatusBar({ device, shows_status_bar, bar: saved, catalogue }: Props) {
+    const [bar, setBar] = useState(saved);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [isSaving, setIsSaving] = useState(false);
-    /** Which widget is open, or which side is getting a new one. */
-    const [editing, setEditing] = useState<{ side: SideName; index: number | null } | null>(null);
+    const [editing, setEditing] = useState<WidgetPlace | null>(null);
 
     const url = `/devices/${device.id}`;
-    const isChanged = JSON.stringify(bar) !== JSON.stringify({ left, right });
+    const isChanged = JSON.stringify(bar) !== JSON.stringify(saved);
     const used = new Set([...bar.left, ...bar.right].map(({ plugin }) => plugin));
     const blocked = catalogue.filter(({ name, permission_request }) => used.has(name) && permission_request);
     const { preview, status } = useDraftPreview(
@@ -62,9 +42,9 @@ export default function StatusBar({ device, shows_status_bar, left, right, catal
 
     useUnsavedWarning(isChanged && !isSaving, `${url}/status-bar`);
 
-    function change(side: SideName, widgets: Widget[]) {
+    function change(changed: Bar) {
         setErrors({});
-        setBar({ ...bar, [side]: widgets });
+        setBar(changed);
     }
 
     function save() {
@@ -75,17 +55,12 @@ export default function StatusBar({ device, shows_status_bar, left, right, catal
                 preserveScroll: true,
                 preserveState: true,
                 onStart: () => setIsSaving(true),
-                onSuccess: ({ props }) => {
-                    const { left, right } = props as unknown as Props;
-                    setBar({ left, right });
-                },
+                onSuccess: ({ props }) => setBar((props as unknown as Props).bar),
                 onError: setErrors,
                 onFinish: () => setIsSaving(false),
             },
         );
     }
-
-    const open = editing && editing.index !== null ? bar[editing.side][editing.index] : null;
 
     return (
         <DevicePage title="Status bar" device={device}>
@@ -116,20 +91,29 @@ export default function StatusBar({ device, shows_status_bar, left, right, catal
                 {errors.left && <ErrorText>{errors.left}</ErrorText>}
 
                 <div className={`flex flex-col gap-6 ${panel}`}>
-                    <BarPreview preview={preview} />
+                    <div className="relative rounded-md bg-white ring-1 ring-stone-900/15">
+                        {preview?.image ? (
+                            <>
+                                <img src={preview.image} alt="The status bar" className="w-full rounded-md" />
+                                <BarButtons bar={bar} preview={preview} onSelect={setEditing} />
+                            </>
+                        ) : (
+                            <div className="aspect-[800/30] w-full" />
+                        )}
+                    </div>
                     {status === 'failed' && (
                         <ErrorText>The preview couldn’t be drawn. It tries again after your next change.</ErrorText>
                     )}
                     <div className="grid gap-6 sm:grid-cols-2">
-                        {(['left', 'right'] as const).map((side) => (
+                        {sides.map((side) => (
                             <Side
                                 key={side}
                                 side={side}
-                                widgets={bar[side]}
-                                problems={preview?.problems ?? []}
+                                bar={bar}
+                                problems={preview?.problems ?? {}}
                                 errors={{ ...errors, ...preview?.errors }}
                                 catalogue={catalogue}
-                                onChange={(widgets) => change(side, widgets)}
+                                onChange={change}
                                 onOpen={(index) => setEditing({ side, index })}
                             />
                         ))}
@@ -144,61 +128,24 @@ export default function StatusBar({ device, shows_status_bar, left, right, catal
                 </p>
             </section>
 
-            {editing && editing.index === null && (
-                <Slideover title="Add a widget" onClose={() => setEditing(null)}>
-                    <PluginPicker
-                        plugins={catalogue.filter(({ is_widget }) => is_widget)}
-                        withPictures={false}
-                        onChoose={(plugin) => {
-                            const widgets = [
-                                ...bar[editing.side],
-                                { plugin: plugin.name, settings: defaultsOf(plugin) },
-                            ];
-                            change(editing.side, widgets);
-                            setEditing({ side: editing.side, index: widgets.length - 1 });
-                        }}
-                    />
-                </Slideover>
-            )}
-            {editing && editing.index !== null && open && (
-                <WidgetEditor
-                    side={editing.side}
-                    widget={open}
-                    plugin={catalogue.find(({ name }) => name === open.plugin)}
+            {editing && (
+                <WidgetPanel
+                    place={editing}
+                    bar={bar}
+                    catalogue={catalogue}
                     preview={preview}
-                    errorFor={(name) => {
-                        const field = `${editing.side}.${editing.index}.settings.${name}`;
-
-                        return preview?.errors[field] ?? errors[field];
-                    }}
-                    onChange={(settings) =>
-                        change(
-                            editing.side,
-                            bar[editing.side].map((other) => (other === open ? { ...open, settings } : other)),
-                        )
-                    }
-                    onClose={() => setEditing(null)}
+                    errors={{ ...errors, ...preview?.errors }}
+                    onChange={change}
+                    onSelect={setEditing}
                 />
             )}
         </DevicePage>
     );
 }
 
-function BarPreview({ preview }: { preview: DraftPreview | null }) {
-    return (
-        <div className="overflow-hidden rounded-md bg-white ring-1 ring-stone-900/15">
-            {preview?.image ? (
-                <img src={preview.image} alt="The status bar" className="w-full" />
-            ) : (
-                <div className="aspect-[800/30] w-full" />
-            )}
-        </div>
-    );
-}
-
 function Side({
     side,
-    widgets,
+    bar,
     problems,
     errors,
     catalogue,
@@ -206,19 +153,14 @@ function Side({
     onOpen,
 }: {
     side: SideName;
-    widgets: Widget[];
+    bar: Bar;
     problems: DraftPreview['problems'];
     errors: Record<string, string>;
     catalogue: CatalogueEntry[];
-    onChange: (widgets: Widget[]) => void;
-    /** Without an index, to add one. */
-    onOpen: (index: number | null) => void;
+    onChange: (bar: Bar) => void;
+    onOpen: (index: number) => void;
 }) {
-    function move(from: number, to: number) {
-        const moved = [...widgets];
-        [moved[from], moved[to]] = [moved[to], moved[from]];
-        onChange(moved);
-    }
+    const widgets = bar[side];
 
     return (
         <section aria-labelledby={side} className="flex min-w-0 flex-col gap-3">
@@ -232,10 +174,12 @@ function Side({
                         const isBlocked = catalogue.some(
                             (entry) => entry.name === widget.plugin && entry.permission_request,
                         );
+                        const left = moveWidget(bar, side, index, -1);
+                        const right = moveWidget(bar, side, index, 1);
                         const mistake = Object.keys(errors).find((field) => field.startsWith(`${side}.${index}.`));
                         const problem = mistake
                             ? { message: errors[mistake], is_skip: false }
-                            : problems.find(({ plugin }) => plugin === widget.plugin);
+                            : problems[`${side}.${index}`];
 
                         return (
                             <li
@@ -269,21 +213,23 @@ function Side({
                                 </button>
                                 <IconButton
                                     label={`Move ${name} left`}
-                                    disabled={index === 0}
-                                    onClick={() => move(index, index - 1)}
+                                    disabled={!left}
+                                    onClick={() => left && onChange(left.bar)}
                                 >
                                     <ArrowLeft />
                                 </IconButton>
                                 <IconButton
                                     label={`Move ${name} right`}
-                                    disabled={index === widgets.length - 1}
-                                    onClick={() => move(index, index + 1)}
+                                    disabled={!right}
+                                    onClick={() => right && onChange(right.bar)}
                                 >
                                     <ArrowRight />
                                 </IconButton>
                                 <IconButton
                                     label={`Remove ${name}`}
-                                    onClick={() => onChange(widgets.filter((other) => other !== widget))}
+                                    onClick={() =>
+                                        onChange({ ...bar, [side]: widgets.filter((other) => other !== widget) })
+                                    }
                                 >
                                     <X />
                                 </IconButton>
@@ -292,63 +238,7 @@ function Side({
                     })}
                 </ol>
             )}
-            {widgets.length < maxWidgets && (
-                <Button type="button" look="secondary" className="self-start" onClick={() => onOpen(null)}>
-                    <Plus />
-                    Add a widget
-                </Button>
-            )}
+            {widgets.length === 0 && <p className={muted}>No widgets yet</p>}
         </section>
-    );
-}
-
-function WidgetEditor({
-    side,
-    widget,
-    plugin,
-    preview,
-    errorFor,
-    onChange,
-    onClose,
-}: {
-    side: SideName;
-    widget: Widget;
-    /** Missing when its file has gone. */
-    plugin?: CatalogueEntry;
-    preview: DraftPreview | null;
-    errorFor: (name: string) => string | undefined;
-    onChange: (settings: SettingValues) => void;
-    onClose: () => void;
-}) {
-    return (
-        <Slideover
-            title={describePlugin(widget.plugin)}
-            onClose={onClose}
-            footer={
-                <Button type="button" className="ml-auto" onClick={onClose}>
-                    Done
-                </Button>
-            }
-        >
-            {preview?.image && (
-                <PreviewPart
-                    preview={{ ...preview, image: preview.image }}
-                    area={[side === 'left' ? 0 : 50, 0, 50, 100]}
-                />
-            )}
-            {plugin?.permission_request && (
-                <PermissionPrompt plugin={plugin.name} request={plugin.permission_request} />
-            )}
-            {plugin && plugin.settings.length > 0 && widget.settings ? (
-                <SettingFields
-                    settings={plugin.settings}
-                    values={widget.settings}
-                    errorFor={errorFor}
-                    onChange={onChange}
-                />
-            ) : (
-                <p className={muted}>This widget has no settings.</p>
-            )}
-        </Slideover>
     );
 }

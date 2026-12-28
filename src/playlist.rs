@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::models::{Device, Layout, PlaylistItem, Slot};
 use crate::plugins::{self, Access, Drawing, Permissions};
 use crate::screen::{self, Canvas, Part};
-use crate::status_bar::{Readings, StatusBar};
+use crate::status_bar::{PlacedWidget, Readings, StatusBar};
 
 /// Why an item can't be shown at some time, whatever it would draw.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -76,7 +76,10 @@ pub struct Drawn {
     pub image: Option<Vec<u8>>,
     /// A hash of what its slots drew. The status bar isn't part of it, since that changes by itself.
     pub fingerprint: String,
-    pub problems: Vec<Problem>,
+    /// What went wrong and where, such as in `slots.0` or `left.0`, which is in the status bar.
+    pub problems: Vec<(String, Problem)>,
+    /// Where the status bar's widgets are.
+    pub widgets: Vec<PlacedWidget>,
     /// Whether any slot goes up to the page that was asked for. The others show their last.
     pub has_page: bool,
     /// When it first has new data, if every slot that has something to show fetches some.
@@ -230,7 +233,7 @@ impl PlaylistItem {
         let bar_says_updated = bar.as_ref().is_some_and(StatusBar::says_updated);
         let mut has_page = page == 1;
 
-        for (slot, mut part) in slots.iter().zip(layout.place(canvas.size())) {
+        for (index, (slot, mut part)) in slots.iter().zip(layout.place(canvas.size())).enumerate() {
             let run = plugins::render(slot, (part.width, part.height), page, bar_says_updated).await?;
             match elements_of(slot, run.drawing) {
                 Ok(elements) => {
@@ -240,7 +243,7 @@ impl PlaylistItem {
                     refreshes.push(run.refreshes_at);
                     fetches.push(run.fetched_at);
                 }
-                Err(problem) => problems.push(problem),
+                Err(problem) => problems.push((format!("slots.{index}"), problem)),
             }
         }
         if parts.is_empty() {
@@ -248,6 +251,7 @@ impl PlaylistItem {
                 image: None,
                 fingerprint: String::new(),
                 problems,
+                widgets: Vec::new(),
                 has_page,
                 refreshes_at: None,
             });
@@ -257,6 +261,7 @@ impl PlaylistItem {
         let fingerprint = plugins::sha256(drawn.join("\n").as_bytes());
 
         parts.extend(layout.dividers(canvas.size()));
+        let mut widgets = Vec::new();
         if let Some((bar, device)) = bar.zip(device) {
             for part in &mut parts {
                 part.y += canvas.bar_height;
@@ -266,9 +271,10 @@ impl PlaylistItem {
                 updated: fetches.into_iter().flatten().min(),
                 ..device.readings()
             };
-            let (bar, bar_problems) = bar.draw(&readings, canvas.size().0).await?;
-            parts.extend(bar);
-            problems.extend(bar_problems);
+            let bar = bar.draw(&readings, canvas.size().0).await?;
+            parts.extend(bar.parts);
+            problems.extend(bar.problems);
+            widgets = bar.widgets;
             // The battery and the rest can change at any time too...
             refreshes.push(None);
         }
@@ -278,6 +284,7 @@ impl PlaylistItem {
             image: Some(image),
             fingerprint,
             problems,
+            widgets,
             has_page,
             // A slot that doesn't fetch can change at any time...
             refreshes_at: refreshes

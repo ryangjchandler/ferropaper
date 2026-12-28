@@ -14,7 +14,7 @@ use crate::status_bar::StatusBar;
 /// Every widget on each side, from left to right.
 #[laravel::input]
 #[validate(anyone)]
-pub struct UpdateStatusBar {
+pub struct StatusBarInput {
     #[serde(default)]
     #[validate(max_items(6))]
     left: Vec<Widget>,
@@ -32,22 +32,35 @@ pub struct Widget {
 
 /// A widget as the editor shows it.
 #[derive(Serialize)]
-struct WidgetSummary {
+pub struct WidgetSummary {
     plugin: String,
     /// Missing when the plugin can't be read.
     settings: Option<Map<String, Value>>,
 }
 
-pub async fn show(device: Device) -> laravel::Result<Page> {
-    let bar = device.widgets();
+/// Both sides, as the editor shows them.
+#[derive(Serialize)]
+pub struct BarSummary {
+    left: Vec<WidgetSummary>,
+    right: Vec<WidgetSummary>,
+}
 
+impl BarSummary {
+    pub async fn new(bar: &StatusBar) -> laravel::Result<Self> {
+        Ok(Self {
+            left: summarize(&bar.left).await?,
+            right: summarize(&bar.right).await?,
+        })
+    }
+}
+
+pub async fn show(device: Device) -> laravel::Result<Page> {
     Ok(inertia::render(
         "Devices/StatusBar",
         props! {
             device => device.label(),
             shows_status_bar => device.shows_status_bar,
-            left => summarize(&bar.left).await?,
-            right => summarize(&bar.right).await?,
+            bar => BarSummary::new(&device.widgets()).await?,
             catalogue => plugins::catalogue().await?,
         },
     ))
@@ -67,9 +80,9 @@ async fn summarize(widgets: &[Slot]) -> laravel::Result<Vec<WidgetSummary>> {
     Ok(summaries)
 }
 
-impl UpdateStatusBar {
+impl StatusBarInput {
     /// The bar these make, given what's there now, and what's wrong with their settings.
-    pub async fn bar(self, current: &StatusBar) -> laravel::Result<(StatusBar, Vec<(String, String)>)> {
+    pub async fn bar(&self, current: &StatusBar) -> laravel::Result<(StatusBar, Vec<(String, String)>)> {
         let (_, widgets) = plugins::by_use().await?;
         let mut bar = StatusBar {
             left: Vec::new(),
@@ -78,8 +91,8 @@ impl UpdateStatusBar {
         let mut errors = Vec::new();
 
         for (side, inputs, slots) in [
-            ("left", self.left, &mut bar.left),
-            ("right", self.right, &mut bar.right),
+            ("left", &self.left, &mut bar.left),
+            ("right", &self.right, &mut bar.right),
         ] {
             for (
                 index,
@@ -87,18 +100,18 @@ impl UpdateStatusBar {
                     plugin,
                     settings: input,
                 },
-            ) in inputs.into_iter().enumerate()
+            ) in inputs.iter().enumerate()
             {
-                let existing = current.widgets().find(|widget| widget.plugin == plugin);
+                let existing = current.widgets().find(|widget| widget.plugin == *plugin);
                 // One whose file has gone can stay until someone takes it out...
-                if !widgets.contains(&plugin) && existing.is_none() {
+                if !widgets.contains(plugin) && existing.is_none() {
                     invalid!(left => "Choose widgets from the list.");
                 }
 
-                let mut slot = StatusBar::widget(&plugin);
-                match (plugins::settings(&plugin).await?, input) {
+                let mut slot = StatusBar::widget(plugin);
+                match (plugins::settings(plugin).await?, input) {
                     (Some(settings), Some(input)) => {
-                        let (choices, problems) = settings.parse(&input);
+                        let (choices, problems) = settings.parse(input);
                         slot.choices = choices;
                         errors.extend(
                             problems
@@ -120,7 +133,7 @@ impl UpdateStatusBar {
     }
 }
 
-pub async fn update(mut device: Device, Valid(form): Valid<UpdateStatusBar>) -> laravel::Result<Redirect> {
+pub async fn update(mut device: Device, Valid(form): Valid<StatusBarInput>) -> laravel::Result<Redirect> {
     let (bar, problems) = form.bar(&device.widgets()).await?;
     if !problems.is_empty() {
         let mut errors = InvalidInput::new();

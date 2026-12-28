@@ -9,8 +9,10 @@ use laravel::validation::{InvalidInput, invalid};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::http::handlers::status_bars::{BarSummary, StatusBarInput};
 use crate::models::{Device, Layout, Look, PlaylistItem, Slot, TextScale, Webhook};
 use crate::plugins;
+use crate::status_bar::StatusBar;
 
 /// A screen as the builder edits it.
 #[derive(Serialize)]
@@ -82,6 +84,8 @@ async fn builder(device: &Device, item: Option<PlaylistItem>) -> laravel::Result
             item => draft,
             catalogue => plugins::catalogue().await?,
             bit_depths => device.bit_depths(),
+            shows_status_bar => device.shows_status_bar,
+            bar => BarSummary::new(&device.widgets()).await?,
         },
     ))
 }
@@ -98,6 +102,8 @@ pub struct ScreenInput {
     #[validate(max_items(4))]
     slots: Vec<SlotInput>,
     look: Option<LookInput>,
+    /// The device's status bar, if it changed. Every other screen shows it too.
+    pub status_bar: Option<StatusBarInput>,
 }
 
 #[laravel::input]
@@ -174,8 +180,8 @@ impl ScreenInput {
         Ok((slots, errors))
     }
 
-    /// Its slots, once everything about it can be saved.
-    async fn checked(&self, device: &Device, current: &[Slot]) -> laravel::Result<Vec<Slot>> {
+    /// Its slots and the status bar, once everything about them can be saved.
+    async fn checked(&self, device: &Device, current: &[Slot]) -> laravel::Result<(Vec<Slot>, StatusBar)> {
         if self.slots.len() != self.layout.slot_count() || self.slots.iter().any(|slot| slot.plugin.is_none()) {
             invalid!(slots => "Choose a plugin for each part of the screen.");
         }
@@ -187,7 +193,13 @@ impl ScreenInput {
             invalid!("look.bit_depth" => "This device can't show that many grays.");
         }
 
-        let (slots, problems) = self.slots(current).await?;
+        let (slots, mut problems) = self.slots(current).await?;
+        let mut bar = device.widgets();
+        if let Some(input) = &self.status_bar {
+            let (changed, bar_problems) = input.bar(&bar).await?;
+            bar = changed;
+            problems.extend(bar_problems);
+        }
         let (screens, _) = plugins::by_use().await?;
         // One whose file has gone can stay until someone takes it out...
         let is_known = |slot: &Slot| {
@@ -204,35 +216,51 @@ impl ScreenInput {
             return Err(errors.into());
         }
 
-        Ok(slots)
+        Ok((slots, bar))
     }
 }
 
-pub async fn store(device: Device, Valid(form): Valid<ScreenInput>) -> laravel::Result<Redirect> {
-    let slots = form.checked(&device, &[]).await?;
+pub async fn store(mut device: Device, Valid(form): Valid<ScreenInput>) -> laravel::Result<Redirect> {
+    let (slots, bar) = form.checked(&device, &[]).await?;
     let look = form.look();
-    let mut item = device.add_to_playlist(form.layout, slots).await?;
-    update!(item {
-        name: form.name.filter(|name| !name.is_empty()),
-        look: look
+    db::transaction(async |_| {
+        save_bar(&mut device, bar).await?;
+        let mut item = device.add_to_playlist(form.layout, slots).await?;
+        update!(item {
+            name: form.name.filter(|name| !name.is_empty()),
+            look: look
+        })
+        .await
     })
     .await?;
 
     Ok(Redirect::to(format!("/devices/{}/playlist", device.friendly_id)))
 }
 
+async fn save_bar(device: &mut Device, bar: StatusBar) -> laravel::Result<()> {
+    if bar != device.widgets() {
+        update!(device { status_bar: bar }).await?;
+    }
+
+    Ok(())
+}
+
 pub async fn update(
-    device: Device,
+    mut device: Device,
     mut item: PlaylistItem,
     Valid(form): Valid<ScreenInput>,
 ) -> laravel::Result<Redirect> {
-    let slots = form.checked(&device, &item.slots).await?;
+    let (slots, bar) = form.checked(&device, &item.slots).await?;
     let look = form.look();
-    update!(item {
-        name: form.name.filter(|name| !name.is_empty()),
-        layout: form.layout,
-        slots: slots,
-        look: look
+    db::transaction(async |_| {
+        save_bar(&mut device, bar).await?;
+        update!(item {
+            name: form.name.filter(|name| !name.is_empty()),
+            layout: form.layout,
+            slots: slots,
+            look: look
+        })
+        .await
     })
     .await?;
     Webhook::prune().await?;

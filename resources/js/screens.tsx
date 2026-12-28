@@ -118,14 +118,17 @@ export interface Problem {
 }
 
 export interface DraftPreview {
-    /** Missing when no part has anything to show. */
+    /** Missing when there's nothing to show. */
     image: string | null;
     /** In the image's pixels. */
     width: number;
     height: number;
     /** How much of the top is the status bar. */
     bar_height: number;
-    problems: Problem[];
+    /** The left edge and the width of each widget in it, in percent, by its place, such as `left.0`. */
+    widgets: Record<string, [left: number, width: number]>;
+    /** By place too, where the first part of a screen is `slots.0`. */
+    problems: Record<string, Problem>;
     /** What's wrong with its settings. It's drawn with their defaults instead. */
     errors: Record<string, string>;
 }

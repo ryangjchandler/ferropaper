@@ -919,14 +919,19 @@ async fn a_draft_is_drawn_without_saving_it(app: Application) {
         drawn["errors"],
         json!({ "slots.0.settings.clock": "Choose one of the options." })
     );
-    assert_eq!(preview(&device, json!([])).await["image"], Value::Null);
+    let hidden = json!({ "layout": "full", "slots": [], "look": { "shows_status_bar": false } });
+    let empty: Value = app.post(device.url("screen-previews")).json(hidden).await.json();
+    assert_eq!(empty["image"], Value::Null);
 
     // It shows what was sent to its webhook, but not to another device's.
     let inbox = json!([{ "plugin": "someone/inbox", "key": slot["key"] }]);
-    assert!(preview(&device, inbox.clone()).await["image"].is_string());
+    assert_eq!(
+        preview(&device, inbox.clone()).await["problems"]["slots.0"],
+        Value::Null
+    );
     let other = Tester::new(&app, "A4:CF:12:9B:03:7F").await;
     assert_eq!(
-        preview(&other, inbox).await["problems"][0]["message"],
+        preview(&other, inbox).await["problems"]["slots.0"]["message"],
         "Nothing was sent yet"
     );
 

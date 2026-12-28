@@ -316,7 +316,7 @@ async fn playlist_screen(
             page = 1;
             drawn = item.draw(device, canvas, 1).await?;
         }
-        for problem in drawn.problems.iter().filter(|problem| !problem.is_skip) {
+        for (_, problem) in drawn.problems.iter().filter(|(_, problem)| !problem.is_skip) {
             tracing::error!(plugin = problem.plugin, message = problem.message, "a plugin failed");
             LogEntry::record(
                 device.id,
@@ -351,12 +351,12 @@ async fn playlist_screen(
                 });
             }
             None => {
-                has_failed |= drawn.problems.iter().any(|problem| !problem.is_skip);
+                has_failed |= drawn.problems.iter().any(|(_, problem)| !problem.is_skip);
                 drawn
                     .problems
                     .into_iter()
                     .next()
-                    .map_or_else(String::new, |problem| problem.message)
+                    .map_or_else(String::new, |(_, problem)| problem.message)
             }
         };
         passed_over.push(PassedOver {

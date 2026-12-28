@@ -4,7 +4,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::Slot;
-use crate::playlist::Problem;
+use crate::playlist::{Drawn, Problem};
 use crate::plugins::{self, Drawing};
 use crate::screen::{self, Canvas, Part};
 
@@ -55,6 +55,22 @@ impl Readings {
     };
 }
 
+/// What a bar drew.
+pub struct DrawnBar {
+    pub parts: Vec<Part>,
+    /// Where each widget that shows is.
+    pub widgets: Vec<PlacedWidget>,
+    pub problems: Vec<(String, Problem)>,
+}
+
+/// The space a widget takes up, in plugins' pixels.
+pub struct PlacedWidget {
+    /// Its side, and its index there, such as `left.0`.
+    pub place: String,
+    pub x: u32,
+    pub width: u32,
+}
+
 impl StatusBar {
     pub fn is_empty(&self) -> bool {
         self.left.is_empty() && self.right.is_empty()
@@ -88,10 +104,11 @@ impl StatusBar {
     }
 
     /// Draw the bar across the top of a screen. A widget that fails or doesn't fit is left out.
-    pub async fn draw(&self, readings: &Readings, width: u32) -> laravel::Result<(Vec<Part>, Vec<Problem>)> {
+    pub async fn draw(&self, readings: &Readings, width: u32) -> laravel::Result<DrawnBar> {
         let size = Self::widget_size(width);
         let (mut start, mut end) = (MARGIN, width.saturating_sub(MARGIN));
         let mut problems = Vec::new();
+        let mut placed = Vec::new();
         let mut parts = vec![Part {
             x: 0,
             y: HEIGHT - LINE,
@@ -101,15 +118,25 @@ impl StatusBar {
         }];
 
         // Both sides fill up towards the middle...
-        let left = self.left.iter().map(|widget| (widget, true));
-        let right = self.right.iter().rev().map(|widget| (widget, false));
-        for (widget, is_left) in left.chain(right) {
+        let left = self
+            .left
+            .iter()
+            .enumerate()
+            .map(|(index, widget)| (format!("left.{index}"), widget, true));
+        let right = self
+            .right
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(index, widget)| (format!("right.{index}"), widget, false));
+        for (place, widget, is_left) in left.chain(right) {
             let mut report = |message, is_skip| {
-                problems.push(Problem {
+                let problem = Problem {
                     plugin: widget.plugin.clone(),
                     message,
                     is_skip,
-                });
+                };
+                problems.push((place.clone(), problem));
             };
             let (elements, width) = match plugins::render_widget(widget, size, readings).await? {
                 Ok((Drawing::Elements(elements), width)) => (elements, width),
@@ -143,22 +170,41 @@ impl StatusBar {
                 height: size.1,
                 elements,
             });
+            placed.push(PlacedWidget { place, x, width });
         }
 
-        Ok((parts, problems))
+        Ok(DrawnBar {
+            parts,
+            widgets: placed,
+            problems,
+        })
     }
 
-    /// Draw the bar by itself, as it would be on a screen like this one.
-    pub async fn preview(&self, readings: &Readings, canvas: Canvas) -> laravel::Result<(Vec<u8>, Vec<Problem>)> {
-        let upright = canvas.upright();
-        let canvas = Canvas {
+    /// The space for just the bar, on a screen like this one.
+    pub fn strip(canvas: Canvas) -> Canvas {
+        Canvas {
             height: (HEIGHT as f32 * canvas.scale).round() as u32,
             bar_height: 0,
-            ..upright
-        };
-        let (parts, problems) = self.draw(readings, canvas.size().0).await?;
+            ..canvas.upright()
+        }
+    }
+
+    /// Draw the bar by itself, with nothing below it.
+    pub async fn preview(&self, readings: &Readings, canvas: Canvas) -> laravel::Result<Drawn> {
+        let DrawnBar {
+            parts,
+            widgets,
+            problems,
+        } = self.draw(readings, canvas.size().0).await?;
         let image = task::spawn_blocking(move || screen::render(&canvas, &parts)).await??;
 
-        Ok((image, problems))
+        Ok(Drawn {
+            image: Some(image),
+            fingerprint: String::new(),
+            problems,
+            widgets,
+            has_page: true,
+            refreshes_at: None,
+        })
     }
 }

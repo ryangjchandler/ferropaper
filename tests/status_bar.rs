@@ -203,10 +203,10 @@ async fn anyone_can_write_a_widget(app: Application) {
     // Those that work still show...
     assert_eq!(
         preview.assert_ok().json()["problems"],
-        json!([
-            { "plugin": "broken", "message": "broken.tsx:1:45: nope is not defined", "is_skip": false },
-            { "plugin": "wide", "message": "There's no room for it in the status bar", "is_skip": true },
-        ])
+        json!({
+            "left.0": { "plugin": "broken", "message": "broken.tsx:1:45: nope is not defined", "is_skip": false },
+            "right.0": { "plugin": "wide", "message": "There's no room for it in the status bar", "is_skip": true },
+        })
     );
 
     // The editor draws either, and only a widget sees the readings...
@@ -218,8 +218,8 @@ async fn anyone_can_write_a_widget(app: Application) {
     app.get(device.url("status-bar"))
         .await
         .assert_inertia()
-        .equals("left", json!([{ "plugin": "broken", "settings": {} }]))
-        .equals("right", json!([{ "plugin": "both", "settings": {} }]));
+        .equals("bar.left", json!([{ "plugin": "broken", "settings": {} }]))
+        .equals("bar.right", json!([{ "plugin": "both", "settings": {} }]));
 }
 
 #[laravel::test]
@@ -274,7 +274,7 @@ async fn each_widget_has_its_own_settings(app: Application) {
     write("greeting", greeting).await;
     let values = async || {
         let page = app.get(device.url("status-bar")).await;
-        let left = page.assert_inertia().prop("left").unwrap().clone();
+        let left = page.assert_inertia().prop("bar.left").unwrap().clone();
 
         left.as_array()
             .unwrap()
@@ -299,9 +299,9 @@ async fn each_widget_has_its_own_settings(app: Application) {
     let preview = app.post(device.url("status-bar/previews")).form(bar).await;
     let problems = preview.assert_ok().json()["problems"].clone();
     let messages: Vec<&str> = problems
-        .as_array()
+        .as_object()
         .unwrap()
-        .iter()
+        .values()
         .map(|problem| problem["message"].as_str().unwrap().rsplit(": ").next().unwrap())
         .collect();
     assert_eq!(messages, ["Ada false", "Grace true", "nobody true"]);
@@ -342,4 +342,82 @@ async fn each_widget_has_its_own_settings(app: Application) {
         .assert_redirect_back_without_errors();
     edit(greeting).await;
     assert_eq!(values().await, ["Ada"]);
+}
+
+#[laravel::test]
+async fn the_status_bar_can_be_built_with_a_screen(app: Application) {
+    let device = Tester::new(&app).await;
+    write(
+        "block",
+        "export default definePlugin({
+            settings: { width: { label: 'Width', default: 100 } },
+            widget: (_, { settings: { width } }) => <svg width={width} height={20}><rect width={width} height={20} /></svg>,
+        });",
+    )
+    .await;
+    let bar = async || {
+        let page = app.get(device.url("status-bar")).await;
+
+        page.assert_inertia().prop("bar").unwrap().clone()
+    };
+    let before = bar().await;
+    let block = |width: Value| json!({ "plugin": "block", "settings": { "width": width } });
+    let screen = |plugin: Value, status_bar: Value| {
+        json!({
+            "layout": "full",
+            "slots": [{ "plugin": plugin }],
+            "look": { "shows_status_bar": true },
+            "status_bar": status_bar,
+        })
+    };
+    let preview = async |form: Value| -> Value {
+        app.post(device.url("screen-previews"))
+            .json(form)
+            .await
+            .assert_ok()
+            .json()
+    };
+
+    // It's drawn before the screen has a plugin, and says where each widget is...
+    let blocks = json!({ "left": [block(json!(80.0)), block(json!(200.0))], "right": [block(json!(40.0)), block(json!(120.0))] });
+    let drawn = preview(screen(Value::Null, blocks.clone())).await;
+    assert!(drawn["image"].is_string());
+    let place = |name: &str| {
+        let pixels = |index: usize| (drawn["widgets"][name][index].as_f64().unwrap() * 8.0).round() as u32;
+
+        (pixels(0), pixels(1))
+    };
+    assert_eq!(
+        ["left.0", "left.1", "right.0", "right.1"].map(place),
+        [(14, 80), (110, 200), (610, 40), (666, 120)]
+    );
+    // ...and keeps its room while it's empty.
+    let empty = preview(screen(json!("black"), json!({ "left": [], "right": [] }))).await;
+    assert_eq!((&empty["bar_height"], &empty["widgets"]), (&json!(30), &json!({})));
+    assert_eq!(bar().await, before);
+
+    // Both are saved, or neither is...
+    let url = device.url("playlist-items");
+    let save = async |form: Value| app.post(&url).from("/").json(form).await;
+    let count = device.items().await.len();
+    let wrong = json!({ "left": [block(json!("wide"))] });
+    save(screen(json!("black"), wrong)).await;
+    save(screen(json!("nothing"), blocks.clone())).await;
+    assert_eq!((device.items().await.len(), bar().await), (count, before));
+
+    save(screen(json!("black"), blocks.clone()))
+        .await
+        .assert_redirect_to(device.url("playlist"));
+    assert_eq!((device.items().await.len(), bar().await), (count + 1, blocks.clone()));
+
+    // ...and a screen that says nothing about the bar leaves it alone.
+    let item = device.items().await[0]["id"].clone();
+    device
+        .put(
+            &format!("playlist-items/{item}"),
+            &[("layout", "full"), ("slots[0][plugin]", "black")],
+        )
+        .await
+        .assert_redirect_back_without_errors();
+    assert_eq!(bar().await, blocks);
 }
