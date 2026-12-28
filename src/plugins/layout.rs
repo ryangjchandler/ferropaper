@@ -289,6 +289,13 @@ struct List {
     is_nested: bool,
 }
 
+/// Where a frame says which page it's on.
+struct Badge {
+    heading: NodeId,
+    id: NodeId,
+    text: NodeId,
+}
+
 /// How to show the next items in a list.
 struct Arrangement {
     /// How many there's room for.
@@ -298,9 +305,9 @@ struct Arrangement {
     lines: usize,
 }
 
-/// Turn what a plugin returned into SVG elements that fill a width and height, with one page of its lists. With them
-/// comes whether any list goes up to that page. The others show their last.
-pub fn to_svg(nodes: &[Node], width: u32, height: u32, page: u32) -> Result<(String, bool), String> {
+/// Turn what a plugin returned into SVG elements that fill a width and height, with one page of its lists. It has at
+/// least `pages` of them. With the elements comes how many there are, since the longest list can have more.
+pub fn to_svg(nodes: &[Node], (width, height): (u32, u32), page: u32, pages: u32) -> Result<(String, u32), String> {
     match nodes {
         [] => Err("`render` returned nothing to draw".to_owned()),
         [node @ Node::Element { name, .. }] if is_component(name) => {
@@ -309,9 +316,9 @@ pub fn to_svg(nodes: &[Node], width: u32, height: u32, page: u32) -> Result<(Str
                 height: height as f32,
             };
 
-            Layout::new(space, page).draw(node)
+            Layout::new(space, page, pages).draw(node)
         }
-        nodes => Ok((nodes.iter().map(svg).collect::<Result<_, _>>()?, false)),
+        nodes => Ok((nodes.iter().map(svg).collect::<Result<_, _>>()?, pages)),
     }
 }
 
@@ -348,7 +355,9 @@ struct Layout {
     space: Space,
     /// Which page of its lists to draw, counting from 1.
     page: u32,
-    has_page: bool,
+    /// How many there are.
+    pages: u32,
+    badge: Option<Badge>,
     tree: TaffyTree<Content>,
     text: TextMeasurer,
     /// Those on the outside come first.
@@ -356,18 +365,19 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(space: Space, page: u32) -> Self {
+    fn new(space: Space, page: u32, pages: u32) -> Self {
         Self {
             space,
             page,
-            has_page: false,
+            pages,
+            badge: None,
             tree: TaffyTree::new(),
             text: TextMeasurer::default(),
             lists: Vec::new(),
         }
     }
 
-    fn draw(mut self, node: &Node) -> Result<(String, bool), String> {
+    fn draw(mut self, node: &Node) -> Result<(String, u32), String> {
         let root = self.add(node)?;
 
         // The outermost component fills its part of the screen...
@@ -378,6 +388,9 @@ impl Layout {
         };
         self.tree.set_style(root, style).map_err(|error| error.to_string())?;
 
+        if self.lists.is_empty() {
+            self.number_page()?;
+        }
         self.arrange(root, Size::MAX_CONTENT)?;
 
         // A list only knows what it has room for once everything around it has a place...
@@ -385,11 +398,13 @@ impl Layout {
             self.fill(list)?;
             self.arrange(root, Size::MAX_CONTENT)?;
         }
+        self.number_page()?;
+        self.arrange(root, Size::MAX_CONTENT)?;
 
         let mut output = String::new();
         self.paint(root, Point::ZERO, &mut output)?;
 
-        Ok((output, self.has_page))
+        Ok((output, self.pages))
     }
 
     fn arrange(&mut self, root: NodeId, available: Size<AvailableSpace>) -> Result<(), String> {
@@ -417,6 +432,22 @@ impl Layout {
         .map_err(|error| error.to_string())
     }
 
+    /// Write the page in its badge, or take that away when there's only one.
+    fn number_page(&mut self) -> Result<(), String> {
+        let Some(Badge { heading, id, text }) = self.badge.take() else {
+            return Ok(());
+        };
+
+        if self.pages == 1 {
+            self.tree.remove_child(heading, id).map_err(|error| error.to_string())?;
+        } else if let Some(Content::Text { words, .. }) = self.tree.get_node_context_mut(text) {
+            *words = format!("{}/{}", self.page.min(self.pages), self.pages);
+            self.tree.mark_dirty(text).map_err(|error| error.to_string())?;
+        }
+
+        Ok(())
+    }
+
     /// Put a page of whole items in a list.
     fn fill(&mut self, list: List) -> Result<(), String> {
         let List {
@@ -434,18 +465,22 @@ impl Layout {
         let note = TextStyle::new(&note, self.space);
         let note_height = if more { note.line() + gap } else { 0.0 };
 
-        let page = if is_nested { 1 } else { self.page };
-        let (mut start, mut reached) = (0, 1);
-        let mut arrangement = self.arrange_items(&items, size, note_height)?;
-        for _ in 1..page {
-            if start + arrangement.shown >= items.len() {
+        let mut pages = Vec::new();
+        let mut next = 0;
+        loop {
+            let end = items.len().min(next + MOST_ITEMS);
+            let arrangement = self.arrange_items(&items[next..end], size, note_height)?;
+            let start = next;
+            next += arrangement.shown;
+            pages.push((start, arrangement));
+            if is_nested || next >= items.len() {
                 break;
             }
-            start += arrangement.shown;
-            arrangement = self.arrange_items(&items[start..], size, note_height)?;
-            reached += 1;
         }
-        self.has_page |= !is_nested && reached == page;
+        if !is_nested {
+            self.pages = self.pages.max(pages.len() as u32);
+        }
+        let (start, arrangement) = pages.swap_remove(pages.len().min(self.page as usize) - 1);
 
         let Arrangement { shown, columns, lines } = arrangement;
         let hidden = items.len() - start - shown;
@@ -678,16 +713,25 @@ impl Layout {
                 if let Some(note) = note {
                     heading.push(self.heading(note, Role::Detail, true)?);
                 }
+                let badge = if self.badge.is_none() {
+                    let (id, text) = self.badge()?;
+                    heading.push(id);
+                    Some((id, text))
+                } else {
+                    None
+                };
                 let heading = self.group(
                     Style {
-                        justify_content: JustifyContent::SPACE_BETWEEN,
                         align_items: AlignItems::CENTER,
-                        gap: Size::length(16.0),
+                        gap: Size::length(12.0),
                         flex_shrink: 0.0,
                         ..Style::default()
                     },
                     &heading,
                 )?;
+                if let Some((id, text)) = badge {
+                    self.badge = Some(Badge { heading, id, text });
+                }
                 let rule = self.leaf(
                     Style {
                         size: Size {
@@ -789,8 +833,9 @@ impl Layout {
             ..TextStyle::new(&props, self.space)
         };
         let style = Style {
-            // The title takes what it needs before the note.
-            flex_shrink: if is_optional { 1.0 } else { 0.0 },
+            // The title takes what it needs before the note, and the space between them.
+            flex_grow: if is_optional { 0.0 } else { 1.0 },
+            flex_shrink: if is_optional { 1000.0 } else { 1.0 },
             min_size: Size {
                 width: zero(),
                 height: auto(),
@@ -803,6 +848,48 @@ impl Layout {
         };
 
         self.leaf(style, Content::Text { words, style: text })
+    }
+
+    /// White on black, so that it stands out from the note, with its text.
+    fn badge(&mut self) -> Result<(NodeId, NodeId), String> {
+        let props = TextProps {
+            size: Some(TextSize::Role(Role::Detail)),
+            color: Color::White,
+            ..TextProps::default()
+        };
+        // Lists are arranged before anyone knows how many pages there are, so keep enough room.
+        let words = "00/00".to_owned();
+        let style = TextStyle::new(&props, self.space);
+        let text = self.leaf(Style::default(), Content::Text { words, style })?;
+        let id = self.group(
+            Style {
+                display: Display::Flex,
+                flex_shrink: 0.0,
+                justify_content: JustifyContent::CENTER,
+                // The same width for most pages, so that turning one moves nothing else in the heading...
+                min_size: Size {
+                    width: length(36.0),
+                    height: auto(),
+                },
+                padding: Rect {
+                    left: length(6.0),
+                    right: length(6.0),
+                    top: length(1.0),
+                    bottom: length(1.0),
+                },
+                ..Style::default()
+            },
+            &[text],
+        )?;
+        let content = Content::Box {
+            background: Some(Color::Black),
+            border: 0.0,
+        };
+        self.tree
+            .set_node_context(id, Some(content))
+            .map_err(|error| error.to_string())?;
+
+        Ok((id, text))
     }
 
     fn group(&mut self, style: Style, children: &[NodeId]) -> Result<NodeId, String> {
@@ -1111,6 +1198,8 @@ fn filling(gap: f32) -> Style {
 /// How wide a list has to be for two columns.
 const WIDE_LIST: f32 = 560.0;
 const COLUMN_GAP: f32 = 40.0;
+/// More than any page has room for, so that a very long list doesn't measure the rest each time.
+const MOST_ITEMS: usize = 100;
 
 fn column_width(width: f32, columns: usize) -> f32 {
     ((width - (columns - 1) as f32 * COLUMN_GAP) / columns as f32).floor()

@@ -132,7 +132,7 @@ declare function Column(props: BoxProps): JSX.Element;
 /** Text that fits its container. */
 declare function Text(props: TextProps): JSX.Element;
 
-/** A whole screen with a title, and a note beside it when there's room. */
+/** A whole screen with a title, a note beside it when there's room, and which page it's on when there are several. */
 declare function Frame(props: { title: string; note?: string; children?: LayoutChildren }): JSX.Element;
 
 /**

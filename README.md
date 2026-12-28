@@ -69,7 +69,7 @@ To save battery overnight, turn on quiet hours. The device refreshes once more a
 
 A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: show the next page, go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network, turn on guest mode or [email you](#emails) the screen. Guest mode shows one screen you choose, and nothing else, until its time is up.
 
-**Show the next page** brings up the items a list had no room for, and starts again after the last. On a split screen, every part turns together, and shorter ones stay on their last page. The next refresh goes back to the first.
+**Show the next page** brings up the items a list had no room for, which a number such as "1/6" beside a title points out, and starts again after the last. On a split screen, every part turns together, and shorter ones stay on their last page. The next refresh goes back to the first.
 
 Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped, which leaves photos alone. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
 
@@ -218,7 +218,7 @@ export const render = ({ updated, stories }: News) => (
 - `body` wraps, and gives up lines when something else needs the room.
 - `detail` stays on one small line.
 
-`<Frame>` is a whole screen with a title, a line below it and a `note` that disappears when it doesn't fit. `<List>` shows as many whole items as it has room for, in two columns if that helps. Add `more` to end it with how many are missing, such as "3 more". The device's button can [turn its pages](#device-settings). `<Chart>` draws a line through its `values`. Give `<List>`, `<Chart>` and `display` text room to fill, since they take the space that's left.
+`<Frame>` is a whole screen with a title, a line below it and a `note` that disappears when it doesn't fit. When there are more [pages](#pages), it also says which this is, such as "2/6". `<List>` shows as many whole items as it has room for, in two columns if that helps. Add `more` to end it with how many are missing, such as "3 more". The device's button can [turn its pages](#device-settings). `<Chart>` draws a line through its `values`. Give `<List>`, `<Chart>` and `display` text room to fill, since they take the space that's left.
 
 A `size` in pixels turns the fitting off, so that text can overflow. It's never smaller than 11 pixels, or 8 for the pixel font, because less isn't readable on a TRMNL.
 

@@ -41,6 +41,25 @@ debug = false
 [profile.dev.package.resvg]
 opt-level = 3
 
+# So is measuring text, which layout does for every line it tries.
+[profile.dev.package.usvg]
+opt-level = 3
+
+[profile.dev.package.harfrust]
+opt-level = 3
+
+[profile.dev.package.skrifa]
+opt-level = 3
+
+[profile.dev.package.read-fonts]
+opt-level = 3
+
+[profile.dev.package.fontdb]
+opt-level = 3
+
+[profile.dev.package.roxmltree]
+opt-level = 3
+
 [profile.dev.package.tiny-skia]
 opt-level = 3
 

@@ -100,8 +100,8 @@ pub enum Drawing {
 enum Rendered {
     Nodes {
         nodes: Vec<layout::Node>,
-        /// Whether the plugin says it goes up to the page that was asked for.
-        has_page: bool,
+        /// How many pages the plugin says it has.
+        pages: u32,
     },
     Skipped {
         skip: String,
@@ -535,10 +535,10 @@ impl Run {
                 serde_json::from_str::<Rendered>(&json)
                     .map_err(|error| error.to_string())
                     .and_then(|rendered| match rendered {
-                        Rendered::Nodes { nodes, has_page } => {
-                            let (elements, fills_page) = layout::to_svg(&nodes, size.width, size.height, page)?;
+                        Rendered::Nodes { nodes, pages } => {
+                            let (elements, pages) = layout::to_svg(&nodes, (size.width, size.height), page, pages)?;
 
-                            Ok((Drawing::Elements(elements), has_page || fills_page))
+                            Ok((Drawing::Elements(elements), page <= pages))
                         }
                         Rendered::Skipped { skip } => Ok((Drawing::Skipped(skip), false)),
                     })

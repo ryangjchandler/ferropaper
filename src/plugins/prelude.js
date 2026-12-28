@@ -77,11 +77,11 @@ globalThis.skip = (reason = 'It has nothing to show') => {
 };
 
 let page = 1;
-let hasPage = false;
+let pageCount = 1;
 
 globalThis.pages = (count) => {
-    if (!(count >= 1)) throw new TypeError('`pages` needs how many there are');
-    hasPage ||= page <= count;
+    if (!(Number.isInteger(count) && count >= 1)) throw new TypeError('`pages` needs how many there are');
+    pageCount = Math.max(pageCount, count);
 
     return Math.min(page, count);
 };
@@ -114,5 +114,5 @@ globalThis.__render = async ({ render }, screen, data) => {
     const drawn = await orSkip(() => (stored?.__skip ? skip(stored.__skip) : render(stored, screen)));
     if (drawn instanceof Skip) return JSON.stringify({ skip: drawn.__skip });
 
-    return JSON.stringify({ nodes: [drawn].flat(Infinity).filter((node) => node?.type), has_page: hasPage });
+    return JSON.stringify({ nodes: [drawn].flat(Infinity).filter((node) => node?.type), pages: pageCount });
 };

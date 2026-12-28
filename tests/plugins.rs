@@ -197,6 +197,13 @@ async fn lists_show_whole_items_and_count_the_rest(_app: Application) {
     assert_eq!(elements.matches("Item ").count(), shown);
     assert!(elements.contains(&format!(">{} more<", 100 - shown)), "{elements}");
 
+    // The title says there are more pages, but only when there are...
+    assert!(elements.contains(">1/"), "{elements}");
+    let Drawing::Elements(elements) = run(&list(3)).await.unwrap() else {
+        panic!("the plugin should draw something");
+    };
+    assert!(!elements.contains(">1/") && !elements.contains("00/00"), "{elements}");
+
     let (_, _, _, bottom) = ink(&draw(&list(100)).await.unwrap()).unwrap();
     assert!(bottom < 452, "the list reached {bottom}");
 }
