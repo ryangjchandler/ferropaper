@@ -12,7 +12,7 @@ use crate::config::display::Display;
 use crate::models::{Device, DeviceLabel, Layout, Look, PlaylistItem, PlaylistSwitch, SavedPlaylist};
 use crate::playlist::{self, Absence, Problem};
 use crate::plugins::{self, PermissionRequest, SettingSummary, WebhookKind};
-use crate::schedule::Schedule;
+use crate::schedule::{Dates, Schedule};
 
 /// How far ahead to list the screens to come.
 const HOURS_AHEAD: i64 = 6;
@@ -76,6 +76,7 @@ struct SwitchSummary {
     /// Such as `18:00`.
     time: String,
     days: Vec<i8>,
+    dates: Option<Dates>,
 }
 
 #[derive(Serialize)]
@@ -163,23 +164,22 @@ pub async fn show(
     let start = query
         .at
         .map_or_else(|| device.due_at.map_or(now, |due_at| due_at.max(now)), |_| time);
-    let mut switches = Vec::new();
-    let mut next_switch: Option<(Timestamp, String)> = None;
-    for switch in PlaylistSwitch::of(&device).await? {
-        let playlist = switch.saved_playlist.name.clone();
-        next_switch = switch
-            .next_after(time, timezone)?
-            .map(|time| (time, playlist.clone()))
-            .into_iter()
-            .chain(next_switch)
-            .min();
-        switches.push(SwitchSummary {
+    let switches = PlaylistSwitch::of(&device).await?;
+    let week_later = time.checked_add((7 * 24).hours())?;
+    let next_switch = PlaylistSwitch::changes(&switches, time, timezone)?
+        .into_iter()
+        .filter(|change| time < change.time && change.time <= week_later)
+        .min_by_key(|change| change.time);
+    let switches: Vec<SwitchSummary> = switches
+        .into_iter()
+        .map(|switch| SwitchSummary {
             id: switch.id,
-            playlist,
+            playlist: switch.saved_playlist.name.clone(),
             time: switch.time.strftime("%H:%M").to_string(),
             days: switch.days.0,
-        });
-    }
+            dates: switch.dates,
+        })
+        .collect();
     let saved: Vec<SavedSummary> = SavedPlaylist::query()
         .order_by(SavedPlaylist::name.asc())
         .get()
@@ -194,12 +194,12 @@ pub async fn show(
         .collect();
     // What comes after that is up to another playlist...
     let end = start.checked_add(HOURS_AHEAD.hours())?;
-    let end = next_switch.as_ref().map_or(end, |(time, _)| end.min(*time));
+    let end = next_switch.as_ref().map_or(end, |change| end.min(change.time));
     let upcoming = upcoming(&device, &items, &can_show, (start, end), timezone)?;
     let next_switch = match next_switch {
-        Some((time, playlist)) => Some(NextSwitch {
-            time: time.in_tz(timezone)?.strftime("%A at %H:%M").to_string(),
-            playlist,
+        Some(change) => Some(NextSwitch {
+            time: change.time.in_tz(timezone)?.strftime("%A at %H:%M").to_string(),
+            playlist: SavedPlaylist::find_or_fail(change.saved_playlist_id).await?.name,
         }),
         None => None,
     };

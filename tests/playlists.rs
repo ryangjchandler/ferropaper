@@ -960,6 +960,68 @@ async fn a_device_changes_playlist_at_set_times(app: Application) {
     assert_eq!(device.titles().await, ["clock", "test-card"]);
 }
 
+#[laravel::test(app = in_london)]
+async fn weekly_playlists_wait_for_ones_with_dates(app: Application) {
+    at(&app, "2026-12-01T12:00:00Z");
+    let device = Tester::new(&app, MAC).await;
+    device.post("saved-playlists", &[("name", "Usual")]).await;
+    device.add("test-card").await;
+    device.post("saved-playlists", &[("name", "Festive")]).await;
+    let (usual, festive) = (device.saved("Usual").await, device.saved("Festive").await);
+    device
+        .post("playlist/restorations", &[("saved_playlist_id", &usual)])
+        .await;
+
+    let dated = |last| {
+        [
+            ("saved_playlist_id", festive.as_str()),
+            ("time", "09:00"),
+            ("has_dates", "true"),
+            ("first_date", "2026-12-20"),
+            ("last_date", last),
+            ("every_year", "true"),
+        ]
+    };
+    device
+        .post("playlist-switches", &dated(""))
+        .await
+        .assert_redirect_back_with_errors(&["last_date"]);
+    device
+        .post("playlist-switches", &dated("2027-01-03"))
+        .await
+        .assert_redirect_back_without_errors();
+
+    // It starts on the first day, runs past New Year and ends at its time on the last...
+    let shows_at = async |time: &str| {
+        at(&app, time);
+        device.check_in().await;
+        device.titles().await.len()
+    };
+    assert_eq!(shows_at("2026-12-20T08:59:00Z").await, 1);
+    assert_eq!(shows_at("2026-12-20T09:00:00Z").await, 2);
+    device
+        .page("?at=2027-01-01T12:00")
+        .await
+        .assert_inertia()
+        .equals("next_switch.time", "Sunday at 09:00")
+        .equals("next_switch.playlist", "Usual");
+    assert_eq!(shows_at("2027-01-03T08:59:00Z").await, 2);
+    // ...going back to what was there before it, as there's nothing weekly.
+    assert_eq!(shows_at("2027-01-03T09:00:00Z").await, 1);
+
+    // Next year, a weekly one waits until it ends, even if the device misses the end by a few days.
+    let mut weekly = vec![("saved_playlist_id", usual.as_str()), ("time", "07:00")];
+    weekly.extend(["1", "2", "3", "4", "5", "6", "7"].map(|day| ("days[]", day)));
+    device
+        .post("playlist-switches", &weekly)
+        .await
+        .assert_redirect_back_without_errors();
+    assert_eq!(shows_at("2027-12-19T12:00:00Z").await, 1);
+    assert_eq!(shows_at("2027-12-21T12:00:00Z").await, 2);
+    assert_eq!(shows_at("2027-12-28T07:30:00Z").await, 2);
+    assert_eq!(shows_at("2028-01-06T12:00:00Z").await, 1);
+}
+
 #[laravel::test]
 async fn each_place_can_choose_how_often_it_fetches(app: Application) {
     at(&app, "2026-07-01T12:00:00Z");

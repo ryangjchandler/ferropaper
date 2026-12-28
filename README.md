@@ -59,7 +59,7 @@ Under **Schedule** you can choose:
 
 The playlist passes over a screen that's hidden, outside its schedule, has nothing to show or has a problem, and the page says which. It can also skip screens that haven't changed for one to seven days. If nothing is left, the device says you're caught up. To stay on one screen until someone presses the device's button, turn on **Keep showing the same screen**. **Coming up** lists the next few hours, and **See it at** shows the playlist at another time.
 
-Save a playlist under a name to bring it back later, on any device. **Change at set times** shows a saved playlist from a time you choose, such as evenings or weekends, until the next one takes over.
+Save a playlist under a name to bring it back later, on any device. **Change at set times** shows a saved playlist from a time you choose, such as evenings or weekends, until the next one takes over. It can also last from one date to another, such as over Christmas each year.
 
 ### Device settings
 
@@ -69,7 +69,7 @@ To save battery overnight, turn on quiet hours. The device refreshes once more a
 
 A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network, turn on guest mode or [email you](#emails) the screen. Guest mode shows one screen you choose, and nothing else, until its time is up.
 
-Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
+Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped, which leaves photos alone. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
 
 To install new [TRMNL firmware](https://github.com/usetrmnl/trmnl-firmware) as it comes out, turn on **Update automatically**. This is off until you choose it, and only works for TRMNL's own devices.
 

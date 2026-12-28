@@ -71,7 +71,7 @@ interface Props {
     upcoming: { time: string; item_id: number | null }[];
     next_switch: { time: string; playlist: string } | null;
     saved_playlists: SavedPlaylist[];
-    switches: { id: number; playlist: string; time: string; days: number[] }[];
+    switches: { id: number; playlist: string; time: string; days: number[]; dates: Schedule['dates'] }[];
     gap: string | null;
     at: string | null;
     plugins: string[];
@@ -502,15 +502,19 @@ function describeSchedule({ days: chosen, hours, dates }: Schedule): string {
         .filter(({ from, until }) => from !== until)
         .map(({ from, until }) => `${from.slice(0, 5)} to ${until.slice(0, 5)}`)
         .join(' and ');
+
+    return [describeDays(chosen), times, dates && describeDates(dates)].filter(Boolean).join(', ');
+}
+
+function describeDates({ first, last, every_year }: NonNullable<Schedule['dates']>): string {
     const format = (date: string) =>
         new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', {
             day: 'numeric',
             month: 'short',
-            year: dates?.every_year ? undefined : 'numeric',
+            year: every_year ? undefined : 'numeric',
         });
-    const range = dates && `${format(dates.first)} to ${format(dates.last)}${dates.every_year ? ' every year' : ''}`;
 
-    return [describeDays(chosen), times, range].filter(Boolean).join(', ');
+    return `${format(first)} to ${format(last)}${every_year ? ' every year' : ''}`;
 }
 
 function AddScreen({ url, plugins, onClose }: { url: string; plugins: string[]; onClose: () => void }) {
@@ -1211,6 +1215,7 @@ function Switches({
     timezone: string;
 }) {
     const [isAdding, setIsAdding] = useState(false);
+    const [hasDates, setHasDates] = useState(false);
     const options = { preserveScroll: true, preserveState: true };
 
     return (
@@ -1224,7 +1229,8 @@ function Switches({
                 </TextButton>
             </div>
             <p className={`max-w-prose ${muted}`}>
-                The device shows a saved playlist from each time until the next one, starting when it checks in.
+                The device shows a saved playlist from each time until the next one, starting when it checks in. Weekly
+                times wait while a playlist with dates is showing, then carry on.
             </p>
             {isAdding && (
                 <Form
@@ -1262,24 +1268,75 @@ function Switches({
                                     )}
                                 </Field>
                             </div>
-                            <fieldset className="flex flex-col gap-2">
-                                <legend className="mb-2 font-medium">Days</legend>
-                                <div className="flex flex-wrap gap-2">
-                                    {days.map((label, index) => (
-                                        <label key={label} className={dayStyle}>
-                                            <input
-                                                type="checkbox"
-                                                name="days[]"
-                                                value={index + 1}
-                                                defaultChecked
-                                                className="sr-only"
-                                            />
-                                            {label}
-                                        </label>
-                                    ))}
+                            <Field label="When">
+                                {(props) => (
+                                    <select
+                                        {...props}
+                                        name="has_dates"
+                                        value={String(hasDates)}
+                                        onChange={(event) => setHasDates(event.target.value === 'true')}
+                                        className={`self-start ${inputStyle}`}
+                                    >
+                                        <option value="false">Every week</option>
+                                        <option value="true">Between two dates</option>
+                                    </select>
+                                )}
+                            </Field>
+                            {hasDates ? (
+                                <div className="flex flex-col gap-3">
+                                    <div className="flex flex-wrap gap-4">
+                                        <Field label="First day" error={errors.first_date}>
+                                            {(props) => (
+                                                <input
+                                                    {...props}
+                                                    name="first_date"
+                                                    type="date"
+                                                    required
+                                                    className={`self-start ${inputStyle}`}
+                                                />
+                                            )}
+                                        </Field>
+                                        <Field
+                                            label="Last day"
+                                            hint="It ends at the same time of day."
+                                            error={errors.last_date}
+                                        >
+                                            {(props) => (
+                                                <input
+                                                    {...props}
+                                                    name="last_date"
+                                                    type="date"
+                                                    required
+                                                    className={`self-start ${inputStyle}`}
+                                                />
+                                            )}
+                                        </Field>
+                                    </div>
+                                    <label className="flex items-center gap-2 self-start">
+                                        <input type="checkbox" name="every_year" value="true" defaultChecked />
+                                        Every year
+                                    </label>
                                 </div>
-                                {errors.days && <ErrorText>{errors.days}</ErrorText>}
-                            </fieldset>
+                            ) : (
+                                <fieldset className="flex flex-col gap-2">
+                                    <legend className="mb-2 font-medium">Days</legend>
+                                    <div className="flex flex-wrap gap-2">
+                                        {days.map((label, index) => (
+                                            <label key={label} className={dayStyle}>
+                                                <input
+                                                    type="checkbox"
+                                                    name="days[]"
+                                                    value={index + 1}
+                                                    defaultChecked
+                                                    className="sr-only"
+                                                />
+                                                {label}
+                                            </label>
+                                        ))}
+                                    </div>
+                                    {errors.days && <ErrorText>{errors.days}</ErrorText>}
+                                </fieldset>
+                            )}
                             <FormButtons label="Add" processing={processing} onClose={() => setIsAdding(false)} />
                         </>
                     )}
@@ -1287,12 +1344,12 @@ function Switches({
             )}
             {switches.length > 0 && (
                 <ul className="flex flex-col divide-y divide-stone-900/10 dark:divide-white/10">
-                    {switches.map(({ id, playlist, time, days: chosen }) => (
+                    {switches.map(({ id, playlist, time, days: chosen, dates }) => (
                         <li key={id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
                             <span className="min-w-0 wrap-anywhere">
                                 <span className="font-medium">{playlist}</span>{' '}
                                 <span className={muted}>
-                                    from {time}, {describeDays(chosen)}
+                                    from {time}, {dates ? describeDates(dates) : describeDays(chosen)}
                                 </span>
                             </span>
                             <TextButton onClick={() => router.delete(`${url}/playlist-switches/${id}`, options)}>

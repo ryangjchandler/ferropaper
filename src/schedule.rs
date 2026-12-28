@@ -21,7 +21,7 @@ pub struct Hours {
 }
 
 /// The first and last days something can start on.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, db::Json)]
 pub struct Dates {
     pub first: Date,
     pub last: Date,
