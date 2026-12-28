@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use laravel::time::{Timestamp, civil};
 use rquickjs::convert::List;
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Module, Object, Promise, Runtime};
+use serde::Serialize;
 use tokio::runtime::Handle;
 
 use super::access::Access;
@@ -16,15 +17,39 @@ const TIME_LIMIT: Duration = Duration::from_secs(1);
 /// How long a plugin may wait for all of its responses.
 const FETCH_LIMIT: Duration = Duration::from_secs(10);
 const MEMORY_LIMIT: usize = 32 * 1024 * 1024;
+/// How much of what a plugin writes to its console to keep.
+const MAX_MESSAGES: usize = 100;
+const MAX_MESSAGE: usize = 2_000;
+
+/// What a plugin wrote to its console.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Message {
+    /// The method it called, such as `warn`.
+    pub level: String,
+    pub text: String,
+}
+
+/// What a plugin's functions are called with.
+pub struct Call<'a> {
+    pub filename: &'a str,
+    pub plugin: &'a Compiled,
+    pub access: &'a Arc<Access>,
+    pub timezone: &'a str,
+    pub screen: &'a str,
+    pub messages: &'a Rc<RefCell<Vec<Message>>>,
+}
 
 /// Call one of the prelude's functions with a plugin's exports. This blocks, and needs a Tokio runtime for `fetch`.
 pub fn call(
-    filename: &str,
-    plugin: &Compiled,
-    access: &Arc<Access>,
+    Call {
+        filename,
+        plugin,
+        access,
+        timezone,
+        screen,
+        messages,
+    }: &Call,
     function: &str,
-    timezone: &str,
-    screen: &str,
     data: &str,
 ) -> Result<String, String> {
     let started = Instant::now();
@@ -43,7 +68,7 @@ pub fn call(
     context.with(|ctx| {
         let run = || -> rquickjs::Result<String> {
             let globals = ctx.globals();
-            let timezone = timezone.to_owned();
+            let timezone = (*timezone).to_owned();
             globals.set(
                 "date",
                 Function::new(ctx.clone(), move |ctx: Ctx<'_>, value: String, pattern: String| {
@@ -53,7 +78,7 @@ pub fn call(
             globals.set(
                 "__fetch",
                 Function::new(ctx.clone(), {
-                    let access = access.clone();
+                    let access = Arc::clone(access);
                     move |ctx: Ctx<'_>, request: String| {
                         let started = Instant::now();
                         let response = serde_json::from_str(&request)
@@ -74,7 +99,7 @@ pub fn call(
             globals.set(
                 "__fetchImage",
                 Function::new(ctx.clone(), {
-                    let access = access.clone();
+                    let access = Arc::clone(access);
                     let waited = image_wait;
                     move |ctx: Ctx<'_>, request: String| {
                         let started = Instant::now();
@@ -94,7 +119,7 @@ pub fn call(
             globals.set(
                 "secret",
                 Function::new(ctx.clone(), {
-                    let access = access.clone();
+                    let access = Arc::clone(access);
                     move |ctx: Ctx<'_>, name: String| {
                         access
                             .stand_in(&name)
@@ -102,12 +127,27 @@ pub fn call(
                     }
                 })?,
             )?;
+            globals.set(
+                "__log",
+                Function::new(ctx.clone(), {
+                    let messages = Rc::clone(messages);
+                    move |level: String, text: String| {
+                        let mut messages = messages.borrow_mut();
+                        if messages.len() < MAX_MESSAGES {
+                            messages.push(Message {
+                                level,
+                                text: text.chars().take(MAX_MESSAGE).collect(),
+                            });
+                        }
+                    }
+                })?,
+            )?;
             ctx.eval::<(), _>(include_str!("prelude.js"))?;
 
-            let (module, evaluated) = Module::declare(ctx.clone(), filename, plugin.code.as_str())?.eval()?;
+            let (module, evaluated) = Module::declare(ctx.clone(), *filename, plugin.code.as_str())?.eval()?;
             evaluated.finish::<()>()?;
 
-            let screen = ctx.json_parse(screen)?;
+            let screen = ctx.json_parse(*screen)?;
             let exports: Object = module.namespace()?;
 
             globals

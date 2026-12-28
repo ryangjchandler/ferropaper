@@ -12,3 +12,69 @@
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
 }
+
+.editor .cm-editor {
+    height: 100%;
+    font-size: 0.8125rem;
+    @apply bg-white dark:bg-stone-900;
+}
+
+.editor .cm-editor.cm-focused {
+    outline: none;
+}
+
+.editor .cm-scroller {
+    line-height: 1.6;
+    @apply font-mono;
+}
+
+.editor .cm-content {
+    @apply caret-stone-900 dark:caret-stone-100;
+}
+
+.editor .cm-cursor {
+    @apply border-stone-900 dark:border-stone-100;
+}
+
+.editor .cm-gutters {
+    @apply border-stone-900/10 bg-white text-stone-500 dark:border-white/10 dark:bg-stone-900 dark:text-stone-400;
+}
+
+.editor .cm-activeLine,
+.editor .cm-activeLineGutter {
+    @apply bg-stone-900/5 dark:bg-white/5;
+}
+
+.editor .cm-editor .cm-selectionBackground,
+.editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+    @apply bg-sky-200 dark:bg-sky-900;
+}
+
+.editor .cm-panels,
+.editor .cm-tooltip {
+    @apply bg-stone-100 text-stone-900 dark:bg-stone-800 dark:text-stone-100;
+}
+
+.editor .tok-keyword {
+    @apply text-purple-700 dark:text-purple-300;
+}
+
+.editor :is(.tok-string, .tok-string2) {
+    @apply text-teal-800 dark:text-teal-300;
+}
+
+.editor :is(.tok-number, .tok-bool) {
+    @apply text-orange-800 dark:text-orange-300;
+}
+
+.editor .tok-comment {
+    @apply text-stone-600 dark:text-stone-400;
+}
+
+.editor .tok-typeName {
+    @apply text-blue-700 dark:text-blue-300;
+}
+
+.editor .tok-propertyName {
+    @apply text-amber-800 dark:text-amber-300;
+}

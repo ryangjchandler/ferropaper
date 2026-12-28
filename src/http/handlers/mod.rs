@@ -1,3 +1,4 @@
+pub mod custom_plugins;
 pub mod device_settings;
 pub mod devices;
 pub mod display;

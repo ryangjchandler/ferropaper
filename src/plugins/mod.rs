@@ -10,9 +10,12 @@ mod permissions;
 mod review;
 mod settings;
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use laravel::model::create;
 use laravel::prelude::*;
@@ -22,17 +25,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 pub use access::{Access, Secret};
-pub use github::{Latest, sha256};
+pub use engine::Message;
+pub use github::{Latest, MAX_CODE, sha256};
 pub use images::to_data_url as image_to_data_url;
 pub use permissions::Permissions;
 pub use review::Review;
 pub use settings::{SettingSummary, Settings};
 
 use crate::config::display::Display;
-use crate::models::{InstalledPlugin, PluginApproval, Slot, Webhook};
+use crate::models::{CustomPlugin, InstalledPlugin, PluginApproval, Slot, Webhook};
 
-/// How long to wait before asking for data again after a plugin fails to get it.
+/// How long to wait before asking for data again after a plugin fails to get it. This doubles each time it fails.
 const RETRY_SECONDS: i64 = 60;
+const MAX_RETRY_SECONDS: i64 = 60 * 60;
+/// How long to remember that a plugin keeps failing.
+const FAILURE_DAYS: i64 = 1;
 /// How long a plugin can compare its data with what it returned before.
 const PREVIOUS_DAYS: i64 = 90;
 /// The most data to keep for that, in bytes of JSON.
@@ -160,6 +167,18 @@ impl PermissionRequest {
     }
 }
 
+/// Everything that happened when a plugin ran.
+pub struct Execution {
+    /// The error is the plugin's fault, and is written for whoever is editing it.
+    pub drawing: Result<Drawing, String>,
+    /// When the plugin next fetches data, if it does.
+    pub refreshes_at: Option<Timestamp>,
+    /// What its `data` function returned, if it has one.
+    pub data: Option<Value>,
+    pub messages: Vec<Message>,
+    pub took: Duration,
+}
+
 /// Run a plugin with what was chosen for its settings, to fill a width and height. With the drawing comes when the
 /// plugin next fetches data, if it does.
 ///
@@ -171,13 +190,31 @@ pub async fn render(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<(Dr
     }
 }
 
+/// Run a plugin with fresh data, for whoever is writing it.
+pub async fn inspect(slot: &Slot, size: (u32, u32)) -> laravel::Result<Execution> {
+    let run = match prepare(slot, size).await? {
+        Ok(run) => run,
+        Err(message) => {
+            return Ok(Execution {
+                drawing: Err(message),
+                refreshes_at: None,
+                data: None,
+                messages: Vec::new(),
+                took: Duration::ZERO,
+            });
+        }
+    };
+    run.forget().await?;
+
+    run.execute().await
+}
+
 /// Fetch a slot's data again the next time it's drawn.
 pub async fn forget(slot: &Slot, size: (u32, u32)) -> laravel::Result<()> {
-    if let Ok(run) = prepare(slot, size).await? {
-        cache::forget(&run.data_key).await?;
+    match prepare(slot, size).await? {
+        Ok(run) => run.forget().await,
+        Err(_) => Ok(()),
     }
-
-    Ok(())
 }
 
 async fn prepare(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Run, String>> {
@@ -314,6 +351,8 @@ struct Run {
     data_key: String,
     /// Where its last data is kept for longer, to compare new data with.
     previous_key: String,
+    /// Where the number of times in a row that it failed to get data is kept.
+    failures_key: String,
 }
 
 impl Run {
@@ -349,17 +388,37 @@ impl Run {
             timezone,
             screen: screen.to_string(),
             is_skipped,
+            failures_key: format!("{data_key}:failures"),
             data_key,
             previous_key,
         }
     }
 
+    /// Fetch its data again next time, even if it keeps failing.
+    async fn forget(&self) -> laravel::Result<()> {
+        cache::forget(&self.data_key).await?;
+        cache::forget(&self.failures_key).await?;
+
+        Ok(())
+    }
+
     async fn draw(self) -> laravel::Result<Result<(Drawing, Option<Timestamp>), String>> {
+        let Execution {
+            drawing, refreshes_at, ..
+        } = self.execute().await?;
+
+        Ok(drawing.map(|drawing| (drawing, refreshes_at)))
+    }
+
+    async fn execute(self) -> laravel::Result<Execution> {
         if self.is_skipped {
-            return Ok(Ok((
-                Drawing::Skipped("The data it was sent says to skip it".to_owned()),
-                None,
-            )));
+            return Ok(Execution {
+                drawing: Ok(Drawing::Skipped("The data it was sent says to skip it".to_owned())),
+                refreshes_at: None,
+                data: None,
+                messages: Vec::new(),
+                took: Duration::ZERO,
+            });
         }
 
         let Self {
@@ -370,6 +429,7 @@ impl Run {
             screen,
             data_key,
             previous_key,
+            failures_key,
             ..
         } = self;
         let size: Size = serde_json::from_str(&screen)?;
@@ -379,15 +439,34 @@ impl Run {
             None => cache::get(&previous_key).await?.unwrap_or_default(),
         };
 
+        let failures: i64 = match &cached {
+            Some(_) => 0,
+            None => cache::get(&failures_key).await?.unwrap_or_default(),
+        };
+
+        let started = Instant::now();
         let access = Arc::new(access);
         let now = laravel::now().timestamp();
-        let drawn = task::spawn_blocking(move || {
+        let (drawing, messages, stored, lifetime) = task::spawn_blocking(move || {
+            let messages = Rc::new(RefCell::new(Vec::new()));
             let plugin = match compiler::compile(&filename, &source) {
                 Ok(plugin) => plugin,
-                Err(message) => return (Err(message), None),
+                Err(message) => return (Err(message), Vec::new(), None, None),
             };
-            let call =
-                |function, data: &str| engine::call(&filename, &plugin, &access, function, &timezone, &screen, data);
+            let call = |function, data: &str| {
+                engine::call(
+                    &engine::Call {
+                        filename: &filename,
+                        plugin: &plugin,
+                        access: &access,
+                        timezone: &timezone,
+                        screen: &screen,
+                        messages: &messages,
+                    },
+                    function,
+                    data,
+                )
+            };
 
             let (stored, lifetime) = match cached {
                 Some(stored) => (stored, None),
@@ -397,7 +476,7 @@ impl Run {
                     });
                     let lifetime = fetched
                         .as_ref()
-                        .map_or(RETRY_SECONDS, |fetched| fetched.refresh.ceil() as i64);
+                        .map_or(retry_seconds(failures), |fetched| fetched.refresh.ceil() as i64);
                     let has_data = fetched.as_ref().is_ok_and(|fetched| fetched.has_data);
 
                     (
@@ -424,14 +503,12 @@ impl Run {
                     .map_err(|message| format!("{filename}: {message}"))
             });
 
-            let drawing = drawing.map(|drawing| (drawing, stored.refreshes_at));
-
-            (drawing, lifetime.map(|lifetime| (stored, lifetime)))
+            (drawing, messages.take(), Some(stored), lifetime)
         })
         .await?;
+        let took = started.elapsed();
 
-        let (drawing, fresh) = drawn;
-        if let Some((stored, lifetime)) = fresh {
+        if let (Some(stored), Some(lifetime)) = (&stored, lifetime) {
             if let (Ok(data), Some(_)) = (&stored.data, stored.refreshes_at)
                 && data["__skip"].is_null()
                 && data.to_string().len() <= MAX_PREVIOUS
@@ -439,19 +516,43 @@ impl Run {
                 cache::put(&previous_key, data, PREVIOUS_DAYS.days()).await?;
             }
             cache::put(&data_key, stored, lifetime.seconds()).await?;
+
+            if stored.data.is_err() {
+                cache::put(&failures_key, failures + 1, FAILURE_DAYS.days()).await?;
+            } else if failures > 0 {
+                cache::forget(&failures_key).await?;
+            }
         }
 
-        Ok(drawing)
+        Ok(Execution {
+            drawing,
+            refreshes_at: stored.as_ref().and_then(|stored| stored.refreshes_at),
+            data: stored
+                .filter(|stored| stored.refreshes_at.is_some())
+                .and_then(|stored| stored.data.ok()),
+            messages,
+            took,
+        })
     }
 }
 
-/// The names of every plugin in `plugins/` and every installed one, in alphabetical order.
+/// How long to wait after a plugin fails, when it has already failed this many times in a row.
+fn retry_seconds(failures: i64) -> i64 {
+    (RETRY_SECONDS << failures.clamp(0, 10)).min(MAX_RETRY_SECONDS)
+}
+
+/// The names of every plugin there is, in alphabetical order.
 pub async fn names() -> laravel::Result<BTreeSet<String>> {
-    let mut names: BTreeSet<String> = InstalledPlugin::query()
-        .pluck(InstalledPlugin::name)
-        .await?
-        .into_iter()
-        .collect();
+    let mut names = included().await?;
+    names.extend(InstalledPlugin::query().pluck(InstalledPlugin::name).await?);
+    names.extend(CustomPlugin::query().pluck(CustomPlugin::name).await?);
+
+    Ok(names)
+}
+
+/// The names of the plugins in `plugins/`, in alphabetical order.
+pub async fn included() -> laravel::Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
     let mut files = tokio::fs::read_dir(laravel::config().app.base_path.join("plugins")).await?;
 
     while let Some(file) = files.next_entry().await? {
@@ -478,7 +579,7 @@ pub fn describe(name: &str) -> String {
     first.chain(words.chars().skip(1)).collect()
 }
 
-fn is_name(name: &str) -> bool {
+pub fn is_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
@@ -488,12 +589,20 @@ fn is_installed(name: &str) -> bool {
 }
 
 /// The named plugin's filename and source code, or why there's nothing to run.
-async fn read(name: &str) -> laravel::Result<Result<(String, String), String>> {
+pub async fn read(name: &str) -> laravel::Result<Result<(String, String), String>> {
     if is_installed(name) {
         return read_installed(name).await;
     }
 
     if is_name(name) {
+        let written = CustomPlugin::query()
+            .filter(CustomPlugin::name.eq(name))
+            .first()
+            .await?;
+        if let Some(plugin) = written {
+            return Ok(Ok((format!("{name}.tsx"), plugin.code)));
+        }
+
         for extension in ["jsx", "tsx"] {
             let filename = format!("{name}.{extension}");
             let path = laravel::config().app.base_path.join("plugins").join(&filename);
@@ -506,7 +615,7 @@ async fn read(name: &str) -> laravel::Result<Result<(String, String), String>> {
         }
     }
 
-    Ok(Err(format!("There is no plugins/{name}.jsx or plugins/{name}.tsx")))
+    Ok(Err(format!("There is no plugin named {name}")))
 }
 
 async fn read_installed(name: &str) -> laravel::Result<Result<(String, String), String>> {

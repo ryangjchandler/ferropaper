@@ -13,14 +13,92 @@ interface InstalledPlugin {
     commit: string;
 }
 
-export default function Index({ installed, approvals }: { installed: InstalledPlugin[]; approvals: Approval[] }) {
+interface Props {
+    custom: string[];
+    installed: InstalledPlugin[];
+    included: string[];
+    approvals: Approval[];
+}
+
+export default function Index({ custom, installed, included, approvals }: Props) {
     usePoll(10_000);
 
     return (
         <Page title="Plugins">
+            <CustomPlugins custom={custom} />
             <InstalledPlugins installed={installed} />
+            <IncludedPlugins included={included} />
             {approvals.length > 0 && <Approvals approvals={approvals} />}
         </Page>
+    );
+}
+
+function CustomPlugins({ custom }: { custom: string[] }) {
+    return (
+        <section aria-labelledby="custom" className="flex flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-4">
+                <h2 id="custom" className="text-lg font-medium">
+                    Your plugins
+                </h2>
+                <Link href="/custom-plugins/create" className="text-sm underline underline-offset-4">
+                    Write a plugin
+                </Link>
+            </div>
+            {custom.length === 0 ? (
+                <p className={`text-sm ${muted}`}>Plugins you write or upload appear here.</p>
+            ) : (
+                <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
+                    {custom.map((name) => (
+                        <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
+                            <span className="min-w-0 font-medium wrap-anywhere">{describePlugin(name)}</span>
+                            <div className="flex gap-5">
+                                <Link href={`/custom-plugins/${name}/edit`} className="underline underline-offset-4">
+                                    Edit<span className="sr-only"> {name}</span>
+                                </Link>
+                                <DownloadLink name={name} />
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+function IncludedPlugins({ included }: { included: string[] }) {
+    return (
+        <section aria-labelledby="included" className="flex flex-col gap-3">
+            <h2 id="included" className="text-lg font-medium">
+                Included plugins
+            </h2>
+            <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
+                {included.map((name) => (
+                    <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
+                        <span className="font-medium">{describePlugin(name)}</span>
+                        <div className="flex gap-5">
+                            <CopyLink name={name} />
+                            <DownloadLink name={name} />
+                        </div>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function CopyLink({ name }: { name: string }) {
+    return (
+        <Link href="/custom-plugins/create" data={{ from: name }} className="underline underline-offset-4">
+            Copy<span className="sr-only"> {name}</span>
+        </Link>
+    );
+}
+
+function DownloadLink({ name }: { name: string }) {
+    return (
+        <a href={`/plugin-files/${name}`} className="underline underline-offset-4">
+            Download<span className="sr-only"> {name}</span>
+        </a>
     );
 }
 
@@ -53,7 +131,7 @@ function InstalledPlugins({ installed }: { installed: InstalledPlugin[] }) {
                                     {version} · Commit {commit.slice(0, 7)}
                                 </span>
                             </div>
-                            <div className="flex gap-5">
+                            <div className="flex flex-wrap gap-x-5 gap-y-2">
                                 <Link
                                     href="/installed-plugins/create"
                                     data={{ source: name }}
@@ -61,6 +139,8 @@ function InstalledPlugins({ installed }: { installed: InstalledPlugin[] }) {
                                 >
                                     Check for updates<span className="sr-only"> to {name}</span>
                                 </Link>
+                                <CopyLink name={name} />
+                                <DownloadLink name={name} />
                                 <TextButton onClick={() => remove(name)}>
                                     Remove<span className="sr-only"> {name}</span>
                                 </TextButton>

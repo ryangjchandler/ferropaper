@@ -1,4 +1,5 @@
 mod check_in;
+mod custom_plugin;
 mod device;
 mod installed_plugin;
 mod log_entry;
@@ -8,6 +9,7 @@ mod user;
 mod webhook;
 
 pub use check_in::CheckIn;
+pub use custom_plugin::CustomPlugin;
 pub use device::{Device, DeviceLabel, TemperatureProfile, TextScale};
 pub use installed_plugin::InstalledPlugin;
 pub use log_entry::{LogEntry, LogSource};

@@ -78,11 +78,7 @@ pub async fn destroy(Params(name): Params<String>) -> laravel::Result<Redirect> 
     let plugin = find(&name).await?.or_abort(404)?;
 
     db::transaction(async |_| {
-        for item in PlaylistItem::query().get().await? {
-            if item.slots.iter().any(|slot| slot.plugin == name) {
-                item.delete().await?;
-            }
-        }
+        PlaylistItem::delete_with(&name).await?;
         plugin.delete().await
     })
     .await?;

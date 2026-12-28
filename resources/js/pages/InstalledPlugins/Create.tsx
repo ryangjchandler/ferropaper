@@ -119,7 +119,9 @@ function Choices({ plugins }: { plugins: string[] }) {
 
 function ReviewSection({ review }: { review: Review }) {
     const { name, version, commit, filename, permissions, installed_version, is_installed, is_replaced } = review;
-    const asksForNothing = permissions.hosts.length === 0 && permissions.secrets.length === 0;
+    const asksForNothing = [permissions.hosts, permissions.addresses, permissions.secrets].every(
+        (asked) => asked.length === 0,
+    );
 
     return (
         <section aria-labelledby="review" className="flex flex-col gap-6">

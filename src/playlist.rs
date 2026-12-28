@@ -160,7 +160,7 @@ impl Layout {
     }
 
     /// Place each part on a screen of this size.
-    fn place(self, (width, height): (u32, u32)) -> Vec<Part> {
+    pub fn place(self, (width, height): (u32, u32)) -> Vec<Part> {
         self.parts()
             .iter()
             .map(|(x, y, across, down)| Part {

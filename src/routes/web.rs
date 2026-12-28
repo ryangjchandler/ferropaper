@@ -2,9 +2,9 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies, playlist_item_refreshes,
-    playlist_item_schedules, playlist_item_visibility, playlist_items, playlists, plugin_approvals, plugins, previews,
-    quiet_hours, refresh_rate, smart_skip, timelines,
+    custom_plugins, device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies,
+    playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items, playlists,
+    plugin_approvals, plugins, previews, quiet_hours, refresh_rate, smart_skip, timelines,
 };
 
 pub fn routes(route: &mut Router) {
@@ -41,6 +41,17 @@ pub fn routes(route: &mut Router) {
     route.get("/plugins", plugins::index);
     route.put("/plugins/{plugin}/approval", plugin_approvals::update);
     route.delete("/plugins/{plugin}/approval", plugin_approvals::destroy);
+
+    route.get("/plugin-files/{*name}", plugins::download);
+
+    route.get("/custom-plugins/create", custom_plugins::create);
+    route.post("/custom-plugins", custom_plugins::store);
+    // This runs the plugin, which can make requests...
+    route
+        .get("/custom-plugins/{plugin}/edit", custom_plugins::edit)
+        .middleware(Throttle::per_minute(60).bucket("custom-plugins"));
+    route.put("/custom-plugins/{plugin}", custom_plugins::update);
+    route.delete("/custom-plugins/{plugin}", custom_plugins::destroy);
 
     // Both of these fetch from GitHub, so limit how fast...
     route

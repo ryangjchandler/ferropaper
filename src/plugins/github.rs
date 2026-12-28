@@ -14,7 +14,7 @@ use super::settings::Settings;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest plugin that can be installed, in bytes.
-const MAX_CODE: usize = 256 * 1024;
+pub const MAX_CODE: usize = 256 * 1024;
 /// Large repositories have many thousands of tags.
 const MAX_TAGS: usize = 10 * 1024 * 1024;
 

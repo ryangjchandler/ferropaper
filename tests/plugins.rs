@@ -254,6 +254,46 @@ async fn data_is_fetched_once_until_it_expires(app: Application) {
 }
 
 #[laravel::test]
+async fn a_plugin_that_keeps_failing_is_asked_less_often(app: Application) {
+    let source = "export const data = async () => (await fetch('https://example.com/')).json();
+        export const render = () => <Row />;";
+    let http = client::fake().with("example.com/*", client::failed_connection());
+
+    // Each wait is twice as long, up to an hour...
+    for (minutes, sent) in [
+        (0, 1),
+        (1, 2),
+        (1, 2),
+        (1, 3),
+        (3, 3),
+        (1, 4),
+        (59, 5),
+        (59, 6),
+        (59, 7),
+        (59, 7),
+        (1, 8),
+    ] {
+        app.travel(minutes.minutes()).travel(1.seconds());
+        error(source).await;
+        http.assert_sent_count(sent);
+    }
+    drop(http);
+
+    // ...and one success starts over.
+    app.travel(61.minutes());
+    let http = client::fake().with("example.com/*", json!(1));
+    draw(source).await.unwrap();
+    http.assert_sent_count(1);
+    drop(http);
+    let http = client::fake().with("example.com/*", client::failed_connection());
+    for sent in [1, 2] {
+        app.travel(6.minutes());
+        error(source).await;
+        http.assert_sent_count(sent);
+    }
+}
+
+#[laravel::test]
 async fn a_failed_request_does_not_reveal_the_address(_app: Application) {
     let _http = client::fake().with("example.com/*", client::failed_connection());
     let message = error(

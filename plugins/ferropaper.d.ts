@@ -256,3 +256,6 @@ declare namespace JSX {
         svg: SvgProps & { width: number | `${number}`; height: number | `${number}` };
     }
 }
+
+/** Shows in the browser's plugin editor, and nowhere else. */
+declare const console: Record<'debug' | 'log' | 'info' | 'warn' | 'error', (...values: unknown[]) => void>;

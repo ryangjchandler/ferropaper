@@ -29,6 +29,24 @@ globalThis.Image = ({ src, width, height, fit = 'cover', position = 'center', ba
     );
 };
 
+const describeValue = (value) => {
+    if (typeof value === 'string') return value;
+    if (value instanceof Error) return `${value.name}: ${value.message}`;
+
+    try {
+        return JSON.stringify(value) ?? String(value);
+    } catch {
+        return String(value);
+    }
+};
+
+globalThis.console = Object.fromEntries(
+    ['debug', 'log', 'info', 'warn', 'error'].map((level) => [
+        level,
+        (...values) => __log(level, values.map(describeValue).join(' ')),
+    ]),
+);
+
 const describeRequest = (url, { method = 'GET', headers = {}, body } = {}) =>
     JSON.stringify({ url, method, headers, body });
 

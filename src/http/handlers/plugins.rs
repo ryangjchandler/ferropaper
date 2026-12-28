@@ -1,8 +1,10 @@
+use laravel::http::Download;
 use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::models::{InstalledPlugin, PluginApproval};
-use crate::plugins::Permissions;
+use crate::models::{CustomPlugin, InstalledPlugin, PluginApproval};
+use crate::plugins::{self, Permissions};
 
 #[derive(Serialize)]
 struct ApprovalSummary {
@@ -41,5 +43,23 @@ pub async fn index() -> laravel::Result<Page> {
         })
         .collect();
 
-    Ok(inertia::render("Plugins/Index", props! { approvals, installed }))
+    Ok(inertia::render(
+        "Plugins/Index",
+        props! {
+            custom => CustomPlugin::query().order_by(CustomPlugin::name.asc()).pluck(CustomPlugin::name).await?,
+            installed,
+            included => plugins::included().await?,
+            approvals,
+        },
+    ))
+}
+
+/// Download any plugin's code.
+pub async fn download(Params(name): Params<String>) -> laravel::Result<Download> {
+    let (filename, code) = plugins::read(&name).await?.ok().or_abort(404)?;
+    let (_, extension) = filename.rsplit_once('.').or_abort(404)?;
+    // An installed plugin's name is a path...
+    let name = name.rsplit('/').next().unwrap_or_default();
+
+    Ok(Download::new(format!("{name}.{extension}"), code))
 }

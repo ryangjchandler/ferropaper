@@ -5,7 +5,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::models::Device;
+use crate::models::{Device, Webhook};
 use crate::schedule::Schedule;
 
 /// A screen in a device's playlist.
@@ -48,6 +48,19 @@ pub struct Slot {
     /// The chosen text or number under each setting's name.
     #[serde(default)]
     pub choices: Value,
+}
+
+impl PlaylistItem {
+    /// Take a plugin out of every playlist, with the screens it's part of.
+    pub async fn delete_with(plugin: &str) -> laravel::Result<()> {
+        for item in Self::query().get().await? {
+            if item.slots.iter().any(|slot| slot.plugin == plugin) {
+                item.delete().await?;
+            }
+        }
+
+        Webhook::prune().await
+    }
 }
 
 impl Slot {

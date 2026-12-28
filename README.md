@@ -94,7 +94,7 @@ There's no login yet, so anyone who can open the server can change these, and al
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file, either in `plugins/` or [installed from GitHub](#installing-plugins). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with eight:
+Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with eight:
 
 - `calendar` shows the month and the next UK bank holiday.
 - `clock` shows the time and date.
@@ -149,6 +149,10 @@ export function render({ temperature }: Office) {
 ```
 
 `refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. Both functions also receive the screen's `width`, `height`, `timezone` and [`settings`](#settings), as the last argument. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
+
+### Writing in the browser
+
+On the **Plugins** page, select **Write a plugin** to start from an example, a copy of another plugin or a file you upload. The editor shows what the plugin draws each time you save, with its errors, its data and anything it writes with `console.log`. Playlists use a change as soon as you save it, and Ferropaper keeps the code in its database. **Download** saves any plugin as a file.
 
 ### Settings
 
@@ -252,7 +256,7 @@ This is JSX without React. It has these components, and you can write your own:
 
 Sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
 
-To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter. Reload after you save the file; there's no need to rebuild. If a plugin in a playlist fails, the playlist shows where.
+To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter. Reload after you save the file; there's no need to rebuild. If a plugin in a playlist fails, the playlist shows where. When it can't get its data, Ferropaper tries again after a minute, then waits twice as long each time, up to an hour. **Refresh now** tries straight away.
 
 ### Publishing a plugin
 
