@@ -593,8 +593,11 @@ async fn the_button_turns_pages(app: Application) {
     // Nothing is missed or repeated between one page and the next.
     let mut items = Vec::new();
     for page in 1..=3 {
-        let drawn = plugins::render(&Slot::new("demo/long".to_owned()), (400, 480), page).await;
-        let Ok((Drawing::Elements(elements), _, true)) = drawn.unwrap() else {
+        let drawn = plugins::render(&Slot::new("demo/long".to_owned()), (400, 480), page, false)
+            .await
+            .unwrap();
+        assert!(drawn.has_page);
+        let Ok(Drawing::Elements(elements)) = drawn.drawing else {
             panic!("page {page} should have something on it");
         };
         items.extend(

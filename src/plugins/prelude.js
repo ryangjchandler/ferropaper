@@ -101,7 +101,9 @@ globalThis.__data = async ({ data, refresh = 300 }, screen, previous) => {
 
     return JSON.stringify({
         data: data
-            ? ((await orSkip(() => data({ ...screen, device: undefined, previous: JSON.parse(previous) }))) ?? null)
+            ? ((await orSkip(() =>
+                  data({ ...screen, device: undefined, updated: null, previous: JSON.parse(previous) }),
+              )) ?? null)
             : null,
         refresh,
         has_data: data !== undefined,
@@ -111,9 +113,9 @@ globalThis.__data = async ({ data, refresh = 300 }, screen, previous) => {
 globalThis.__render = async ({ render }, screen, data) => {
     if (typeof render !== 'function') throw new TypeError('The plugin must export a `render` function');
 
-    const { data: stored, page: wanted } = JSON.parse(data);
+    const { data: stored, page: wanted, updated } = JSON.parse(data);
     page = wanted;
-    const drawn = await orSkip(() => (stored?.__skip ? skip(stored.__skip) : render(stored, screen)));
+    const drawn = await orSkip(() => (stored?.__skip ? skip(stored.__skip) : render(stored, { ...screen, updated })));
     if (drawn instanceof Skip) return JSON.stringify({ skip: drawn.__skip });
 
     return JSON.stringify({ nodes: [drawn].flat(Infinity).filter((node) => node?.type), pages: pageCount });
@@ -122,8 +124,8 @@ globalThis.__render = async ({ render }, screen, data) => {
 globalThis.__widget = async ({ widget }, screen, data) => {
     if (typeof widget !== 'function') throw new TypeError('The plugin must export a `widget` function');
 
-    const { data: stored } = JSON.parse(data);
-    const drawn = await orSkip(() => (stored?.__skip ? skip(stored.__skip) : widget(stored, screen)));
+    const { data: stored, updated } = JSON.parse(data);
+    const drawn = await orSkip(() => (stored?.__skip ? skip(stored.__skip) : widget(stored, { ...screen, updated })));
     if (drawn instanceof Skip) return JSON.stringify({ skip: drawn.__skip });
 
     const nodes = [drawn]

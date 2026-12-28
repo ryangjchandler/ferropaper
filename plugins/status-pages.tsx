@@ -33,7 +33,6 @@ export async function data({ settings: { pages } }: Screen<typeof settings>) {
     const found = await Promise.all(addresses.map(load));
 
     return {
-        updated: date('now', '%H:%M'),
         // Problems go first, in case there isn't room for every page.
         pages: [...found.filter(({ isUp }) => !isUp), ...found.filter(({ isUp }) => isUp)],
     };
@@ -65,13 +64,13 @@ async function load(address: string): Promise<Page> {
     }
 }
 
-export function render({ updated, pages }: DataOf<typeof data>) {
+export function render({ pages }: DataOf<typeof data>, { updated }: Screen) {
     const down = pages.filter(({ isUp }) => !isUp).length;
 
     return (
         <Frame
             title={down === 0 ? 'All up' : `${down} ${down === 1 ? 'problem' : 'problems'}`}
-            note={`Updated ${updated}`}
+            note={updated && `Updated ${date(updated, '%H:%M')}`}
         >
             <List more>
                 {pages.map(({ name, isUp, description }) => (

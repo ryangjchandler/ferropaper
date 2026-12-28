@@ -232,9 +232,10 @@ async fn a_repository_can_have_several_plugins(app: Application) {
     drop(http);
 
     app.get("/api/previews/someone/plugins/trains").await.assert_ok();
-    let error = plugins::render(&Slot::new("someone/plugins/uk/buses".to_owned()), (800, 480), 1)
+    let error = plugins::render(&Slot::new("someone/plugins/uk/buses".to_owned()), (800, 480), 1, false)
         .await
         .unwrap()
+        .drawing
         .unwrap_err();
     assert!(error.starts_with("uk/buses/plugin.jsx:1:"), "{error}");
 
@@ -291,9 +292,10 @@ async fn a_changed_copy_or_release_is_noticed(app: Application) {
     })
     .await
     .unwrap();
-    let error = plugins::render(&Slot::new("someone/trains".to_owned()), (800, 480), 1)
+    let error = plugins::render(&Slot::new("someone/trains".to_owned()), (800, 480), 1, false)
         .await
         .unwrap()
+        .drawing
         .unwrap_err();
     assert!(error.contains("has changed since it was installed"), "{error}");
 }

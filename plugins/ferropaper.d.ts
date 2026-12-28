@@ -59,6 +59,11 @@ interface Screen<S extends Settings = Record<never, never>> {
      */
     // eslint-disable-next-line typescript/no-explicit-any
     webhook: any;
+    /**
+     * When its data was fetched, as a timestamp for `date`. It's `null` when the status bar says so instead, for a plugin
+     * without `data`, and in `data` itself.
+     */
+    updated: string | null;
     /** Only for `data`: what it returned last time, or `null`. */
     // eslint-disable-next-line typescript/no-explicit-any
     previous?: any;
@@ -69,6 +74,8 @@ interface Screen<S extends Settings = Record<never, never>> {
  * needs. With settings, it's `WidgetScreen<typeof settings>`.
  */
 interface WidgetScreen<S extends Settings = Record<never, never>> extends Screen<S> {
+    /** When the oldest data on the screen was fetched, or now if there's none. */
+    updated: string;
     /** What the device said when it last checked in. Anything it didn't say is `null`. */
     device: {
         /** A percentage. */
@@ -148,7 +155,7 @@ declare function Column(props: BoxProps): JSX.Element;
 declare function Text(props: TextProps): JSX.Element;
 
 /** A whole screen with a title, a note beside it when there's room, and which page it's on when there are several. */
-declare function Frame(props: { title: string; note?: string; children?: LayoutChildren }): JSX.Element;
+declare function Frame(props: { title: string; note?: string | null; children?: LayoutChildren }): JSX.Element;
 
 /**
  * As many of its children as fit, in the order they're given. A wide list uses two columns when one isn't enough. It

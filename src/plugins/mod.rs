@@ -57,6 +57,9 @@ struct Fetched {
 #[derive(Clone, Serialize, Deserialize)]
 struct Stored {
     data: Result<Value, String>,
+    /// When this was fetched, for plugins that fetch some.
+    #[serde(default)]
+    fetched_at: Option<Timestamp>,
     /// When there will be new data, for plugins that fetch some.
     refreshes_at: Option<Timestamp>,
 }
@@ -182,6 +185,8 @@ pub struct Execution {
     pub has_page: bool,
     /// How wide a widget is, in pixels.
     pub width: u32,
+    /// When its data was fetched, if it fetches some.
+    pub fetched_at: Option<Timestamp>,
     /// When the plugin next fetches data, if it does.
     pub refreshes_at: Option<Timestamp>,
     /// What its `data` function returned, if it has one.
@@ -190,27 +195,37 @@ pub struct Execution {
     pub took: Duration,
 }
 
-/// Run a plugin with what was chosen for its settings, to fill a width and height with one of its pages. With the
-/// drawing comes when the plugin next fetches data, if it does, and whether it goes up to that page.
-///
-/// The inner error is the plugin's fault, and is written for whoever is editing it.
-pub async fn render(
-    slot: &Slot,
-    size: (u32, u32),
-    page: u32,
-) -> laravel::Result<Result<(Drawing, Option<Timestamp>, bool), String>> {
-    let run = match prepare(slot, size, None).await? {
-        Ok(run) => run,
-        Err(message) => return Ok(Err(message)),
-    };
-    let Execution {
-        drawing,
-        refreshes_at,
-        has_page,
-        ..
-    } = Run { page, ..run }.execute().await?;
+impl Execution {
+    /// What there is to say about a plugin that didn't run.
+    fn without_running(drawing: Result<Drawing, String>) -> Self {
+        Self {
+            drawing,
+            has_page: false,
+            width: 0,
+            fetched_at: None,
+            refreshes_at: None,
+            data: None,
+            messages: Vec::new(),
+            took: Duration::ZERO,
+        }
+    }
+}
 
-    Ok(drawing.map(|drawing| (drawing, refreshes_at, has_page)))
+/// Run a plugin with what was chosen for its settings, to fill a width and height with one of its pages. It isn't told
+/// when its data was fetched if the status bar says that already.
+pub async fn render(slot: &Slot, size: (u32, u32), page: u32, bar_says_updated: bool) -> laravel::Result<Execution> {
+    match prepare(slot, size, None).await? {
+        Ok(run) => {
+            Run {
+                page,
+                bar_says_updated,
+                ..run
+            }
+            .execute()
+            .await
+        }
+        Err(message) => Ok(Execution::without_running(Err(message))),
+    }
 }
 
 /// Run a plugin's widget with its default settings, to fill the height of a status bar. With the drawing comes how wide
@@ -234,15 +249,7 @@ pub async fn inspect(slot: &Slot, size: (u32, u32), readings: Option<&Readings>)
     let run = match prepare(slot, size, readings).await? {
         Ok(run) => run,
         Err(message) => {
-            return Ok(Execution {
-                drawing: Err(message),
-                has_page: false,
-                width: 0,
-                refreshes_at: None,
-                data: None,
-                messages: Vec::new(),
-                took: Duration::ZERO,
-            });
+            return Ok(Execution::without_running(Err(message)));
         }
     };
     run.forget().await?;
@@ -297,6 +304,7 @@ async fn prepare(slot: &Slot, size: (u32, u32), readings: Option<&Readings>) -> 
     );
     if let Some(readings) = readings {
         run.is_widget = true;
+        run.updated = readings.updated;
         run.screen["device"] = json!(readings);
     }
 
@@ -399,6 +407,10 @@ struct Run {
     screen: Value,
     /// Whether to run its widget, instead of drawing a screen.
     is_widget: bool,
+    /// When what's on the screen was updated, for a widget. Anything else goes by its own data.
+    updated: Option<Timestamp>,
+    /// Whether the status bar says when the data was fetched, so that the plugin doesn't.
+    bar_says_updated: bool,
     /// Which page to draw, counting from 1.
     page: u32,
     /// Whether what it was sent asks for it to be skipped, as TRMNL's private plugins can.
@@ -447,6 +459,8 @@ impl Run {
             timezone,
             screen,
             is_widget: false,
+            updated: None,
+            bar_says_updated: false,
             page: 1,
             is_skipped,
             refresh,
@@ -474,15 +488,9 @@ impl Run {
 
     async fn execute(self) -> laravel::Result<Execution> {
         if self.is_skipped {
-            return Ok(Execution {
-                drawing: Ok(Drawing::Skipped("The data it was sent says to skip it".to_owned())),
-                has_page: false,
-                width: 0,
-                refreshes_at: None,
-                data: None,
-                messages: Vec::new(),
-                took: Duration::ZERO,
-            });
+            return Ok(Execution::without_running(Ok(Drawing::Skipped(
+                "The data it was sent says to skip it".to_owned(),
+            ))));
         }
 
         let Self {
@@ -492,6 +500,8 @@ impl Run {
             timezone,
             screen,
             is_widget,
+            updated,
+            bar_says_updated,
             page,
             data_key,
             previous_key,
@@ -550,6 +560,7 @@ impl Run {
                     (
                         Stored {
                             data: fetched.map(|fetched| fetched.data),
+                            fetched_at: has_data.then_some(now),
                             refreshes_at: has_data.then(|| now.checked_add(lifetime.seconds()).ok()).flatten(),
                         },
                         Some(lifetime),
@@ -558,8 +569,16 @@ impl Run {
             };
 
             let drawing = stored.data.clone().and_then(|data| {
+                let updated = if is_widget {
+                    Some(updated.unwrap_or(now))
+                } else {
+                    stored.fetched_at.filter(|_| !bar_says_updated)
+                };
                 let function = if is_widget { "__widget" } else { "__render" };
-                let json = call(function, &json!({ "data": data, "page": page }).to_string())?;
+                let json = call(
+                    function,
+                    &json!({ "data": data, "page": page, "updated": updated }).to_string(),
+                )?;
 
                 serde_json::from_str::<Rendered>(&json)
                     .map_err(|error| error.to_string())
@@ -607,6 +626,7 @@ impl Run {
             drawing: drawing.map(|(drawing, ..)| drawing),
             has_page,
             width,
+            fetched_at: stored.as_ref().and_then(|stored| stored.fetched_at),
             refreshes_at: stored.as_ref().and_then(|stored| stored.refreshes_at),
             data: stored
                 .filter(|stored| stored.refreshes_at.is_some())

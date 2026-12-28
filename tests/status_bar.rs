@@ -110,11 +110,11 @@ async fn a_status_bar_sits_above_the_screens_that_want_one(app: Application) {
         .await
         .assert_redirect_back_without_errors();
     let screen = device.screen().await;
-    // The time is on the left, the battery on the right and nothing is between them, then comes the line...
+    // The last update is on the left, the battery on the right and nothing is between them, then comes the line...
     assert!(is(&screen[0], 255));
-    assert!(!screen[..28].iter().all(|row| is(&row[..20], 255)));
+    assert!(!screen[..28].iter().all(|row| is(&row[..30], 255)));
     assert!(!screen[..28].iter().all(|row| is(&row[80..], 255)));
-    assert!(screen[..28].iter().all(|row| is(&row[20..80], 255)));
+    assert!(screen[..28].iter().all(|row| is(&row[30..80], 255)));
     assert!(screen[28..].iter().all(|row| is(row, 0)));
 
     let item = device.items().await[0]["id"].clone();
@@ -211,4 +211,44 @@ async fn anyone_can_write_a_widget(app: Application) {
         page.assert_inertia().prop("status_bar").unwrap(),
         &json!({ "left": ["broken"], "right": ["both"] })
     );
+}
+
+#[laravel::test]
+async fn the_status_bar_says_how_old_the_data_is(app: Application) {
+    let device = Tester::new(&app).await;
+    write(
+        "news",
+        "export const refresh = 1800;
+        export const data = () => 1;
+export const render = (_: number, { updated }: Screen) =>
+            <rect width='800' height='480' fill={updated ? 'black' : 'white'} />;",
+    )
+    .await;
+    let black = device.items().await[0]["id"].clone();
+    app.delete(device.url(&format!("playlist-items/{black}")))
+        .from("/")
+        .await;
+    app.post(device.url("playlist-items"))
+        .from("/")
+        .form([("layout", "full"), ("plugins[]", "news")])
+        .await
+        .assert_redirect_back_without_errors();
+
+    // The plugin says it, until the status bar does...
+    assert!(is(&device.screen().await[100], 0));
+    device.put("settings", &[("shows_status_bar", "true")]).await;
+    let first = device.screen().await;
+    assert!(is(&first[100], 255));
+
+    // ...which goes by when the data was fetched, not when the screen was sent.
+    app.travel(10.minutes());
+    assert_eq!(device.screen().await, first);
+    app.travel(25.minutes());
+    assert_ne!(device.screen().await, first);
+
+    device
+        .put("status-bar", &[("right[]", "battery")])
+        .await
+        .assert_redirect_back_without_errors();
+    assert!(is(&device.screen().await[100], 0));
 }

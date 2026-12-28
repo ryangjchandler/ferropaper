@@ -42,7 +42,6 @@ export async function data({ settings: { latitude, longitude } }: Screen<typeof 
     const { current, daily }: Forecast = await response.json();
 
     return {
-        updated: date('now', '%H:%M'),
         temperature: Math.round(current.temperature_2m),
         feelsLike: Math.round(current.apparent_temperature),
         wind: Math.round(current.wind_speed_10m),
@@ -59,8 +58,8 @@ export async function data({ settings: { latitude, longitude } }: Screen<typeof 
 }
 
 export function render(
-    { updated, temperature, feelsLike, wind, conditions, days }: Weather,
-    { width, height, settings: { place } }: Screen<typeof settings>,
+    { temperature, feelsLike, wind, conditions, days }: Weather,
+    { width, height, updated, settings: { place } }: Screen<typeof settings>,
 ) {
     const isWide = width >= 600;
     const isTall = height >= 420;
@@ -129,7 +128,7 @@ export function render(
             {isTall && (
                 <Row justify="between">
                     <Text size={12}>{place}</Text>
-                    <Text size={12}>Updated {updated}</Text>
+                    {updated !== null && <Text size={12}>Updated {date(updated, '%H:%M')}</Text>}
                 </Row>
             )}
         </Column>

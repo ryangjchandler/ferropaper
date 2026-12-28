@@ -19,7 +19,6 @@ export async function data() {
     const { hits }: FrontPage = await response.json();
 
     return {
-        updated: date('now', '%H:%M'),
         stories: hits.map(({ title, url, points, num_comments }) => ({
             title,
             site: url?.split('/')[2].replace(/^www\./, '') ?? 'Hacker News',
@@ -29,8 +28,8 @@ export async function data() {
     };
 }
 
-export const render = ({ updated, stories }: DataOf<typeof data>) => (
-    <Frame title="Hacker News" note={`Updated ${updated}`}>
+export const render = ({ stories }: DataOf<typeof data>, { updated }: Screen) => (
+    <Frame title="Hacker News" note={updated && `Updated ${date(updated, '%H:%M')}`}>
         <List>
             {stories.map(({ title, site, points, comments }, index) => (
                 <Row gap={12}>

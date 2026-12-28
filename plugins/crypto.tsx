@@ -52,15 +52,15 @@ export async function data({ settings: { coins, currency } }: Screen<typeof sett
         };
     });
 
-    return { updated: date('now', '%H:%M'), items };
+    return items;
 }
 
-export function render({ updated, items }: DataOf<typeof data>, { width, height }: Screen<typeof settings>) {
+export function render(items: DataOf<typeof data>, { width, height, updated }: Screen<typeof settings>) {
     // A few get a chart each below their prices. More fit with it in between.
     const isLarge = width >= 600 && height >= 420 && items.length <= 6;
 
     return (
-        <Frame title="Crypto" note={`Past week, CoinGecko, ${updated}`}>
+        <Frame title="Crypto" note={`Past week, CoinGecko${updated ? `, ${date(updated, '%H:%M')}` : ''}`}>
             <List>
                 {items.map(({ symbol, name, price, change, history }) => (
                     <Column gap={8}>

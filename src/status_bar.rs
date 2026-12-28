@@ -1,5 +1,6 @@
 use laravel::db;
 use laravel::task;
+use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::playlist::Problem;
@@ -11,6 +12,8 @@ pub const HEIGHT: u32 = 30;
 const LINE: u32 = 2;
 const MARGIN: u32 = 14;
 const GAP: u32 = 16;
+/// The widget that says when the screen was updated, so that nothing else has to.
+const LAST_UPDATED: &str = "last-updated";
 
 /// The plugins whose widgets are in a device's status bar, from left to right.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, db::Json)]
@@ -22,7 +25,7 @@ pub struct StatusBar {
 impl Default for StatusBar {
     fn default() -> Self {
         Self {
-            left: vec!["time".to_owned()],
+            left: vec![LAST_UPDATED.to_owned()],
             right: vec!["wifi".to_owned(), "battery".to_owned()],
         }
     }
@@ -36,6 +39,9 @@ pub struct Readings {
     pub charging: Option<bool>,
     /// In dBm, where closer to zero is stronger.
     pub wifi: Option<i32>,
+    /// When the oldest data on the screen was fetched, or `None` for now.
+    #[serde(skip)]
+    pub updated: Option<Timestamp>,
 }
 
 impl Readings {
@@ -44,6 +50,7 @@ impl Readings {
         battery: Some(80),
         charging: Some(false),
         wifi: Some(-58),
+        updated: None,
     };
 }
 
@@ -54,6 +61,10 @@ impl StatusBar {
 
     pub fn plugins(&self) -> impl Iterator<Item = &String> {
         self.left.iter().chain(&self.right)
+    }
+
+    pub fn says_updated(&self) -> bool {
+        self.plugins().any(|name| name == LAST_UPDATED)
     }
 
     /// Take a plugin's widget out.

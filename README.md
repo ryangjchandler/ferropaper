@@ -73,7 +73,7 @@ A click of the button shows the next screen. Under **Button**, choose what a dou
 
 Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped, which leaves photos alone. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
 
-To show a line with the time, Wi-Fi and battery above each screen, turn on **Show a status bar**. Choose the [widgets](#status-bar-widgets) on each side below it. One screen can differ, under **Display** in the playlist. The bar shows how things were when the device last checked in, so its time is as old as the screen. A screen with a status bar doesn't wait for new data, because the bar changes sooner.
+To show a line above each screen with when it was last updated, the Wi-Fi signal and the battery, turn on **Show a status bar**. Choose the [widgets](#status-bar-widgets) on each side below it. One screen can differ, under **Display** in the playlist. **Last updated** is when the oldest data on the screen was fetched, and plugins leave out their own times while it's there. A screen with a status bar doesn't wait for new data, because the bar changes sooner.
 
 To install new [TRMNL firmware](https://github.com/usetrmnl/trmnl-firmware) as it comes out, turn on **Update automatically**. This is off until you choose it, and only works for TRMNL's own devices.
 
@@ -164,7 +164,7 @@ export const render = ({ temperature }: Office) => (
 );
 ```
 
-`refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. Both functions also receive the screen's `width`, `height`, `timezone` and [`settings`](#settings), as the last argument. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
+`refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. Both functions also receive the screen's `width`, `height`, `timezone` and [`settings`](#settings), as the last argument. `render` also gets `updated`, which is when the data was fetched, or `null` when the [status bar](#status-bar-widgets) says so. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
 
 ### Writing in the browser
 
@@ -198,8 +198,8 @@ If an update removes an option someone chose, that screen goes back to the defau
 A plugin can fill a whole screen or share one with others. Say what each piece of text is for, and Ferropaper chooses a size that's readable on the device, wraps it, and shortens it with "…" when there isn't room:
 
 ```tsx
-export const render = ({ updated, stories }: News) => (
-    <Frame title="News" note={`Updated ${updated}`}>
+export const render = (stories: Story[], { updated }: Screen) => (
+    <Frame title="News" note={updated && `Updated ${date(updated, '%H:%M')}`}>
         <List more>
             {stories.map(({ title, site }) => (
                 <Column gap={2}>
@@ -242,14 +242,14 @@ A plugin that exports `widget` can go in a device's [status bar](#device-setting
 export const widget = () => date('now', '%a %-d %b');
 ```
 
-`widget` works like `render`, with the same `data`, `permissions` and `skip`. It also receives what the device last said about itself, where anything unknown is `null`:
+`widget` works like `render`, with the same `data`, `permissions` and `skip`. It also receives what the device last said about itself, where anything unknown is `null`, and its `updated` is when the oldest data on the screen was fetched:
 
 ```tsx
 export const widget = (_: null, { device: { battery, charging, wifi } }: WidgetScreen) =>
     battery !== null && battery < 20 && <Text>Charge me</Text>;
 ```
 
-`battery` is a percentage and `wifi` is in dBm. A widget is as wide as it needs to be and 28 pixels tall. Return nothing to leave it out. Widgets use their default settings and can't receive webhooks yet. A plugin can export both `widget` and `render`, and one with only `widget` stays out of playlists. `time`, `wifi` and `battery` are short examples to copy.
+`battery` is a percentage and `wifi` is in dBm. A widget is as wide as it needs to be and 28 pixels tall. Return nothing to leave it out. Widgets use their default settings and can't receive webhooks yet. A plugin can export both `widget` and `render`, and one with only `widget` stays out of playlists. `last-updated`, `wifi` and `battery` are short examples to copy.
 
 ### Skipping
 

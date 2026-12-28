@@ -64,12 +64,12 @@ export async function data({ settings: { user } }: Screen<typeof settings>) {
             level: levels.indexOf(contributionLevel),
         }));
 
-    return { updated: date('now', '%H:%M'), days };
+    return days;
 }
 
 export function render(
-    { updated, days }: DataOf<typeof data>,
-    { width, height, settings: { user } }: Screen<typeof settings>,
+    days: DataOf<typeof data>,
+    { width, height, updated, settings: { user } }: Screen<typeof settings>,
 ) {
     const total = days.reduce((sum, { count }) => sum + count, 0);
     const busiest = days.reduce((best, day) => (day.count > best.count ? day : best));
@@ -91,9 +91,11 @@ export function render(
                         <Text size={24} align="end">
                             {user}
                         </Text>
-                        <Text size={14} align="end">
-                            Updated {updated}
-                        </Text>
+                        {updated !== null && (
+                            <Text size={14} align="end">
+                                Updated {date(updated, '%H:%M')}
+                            </Text>
+                        )}
                     </Column>
                 </Row>
 

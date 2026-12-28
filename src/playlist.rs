@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use crate::models::{Device, Layout, PlaylistItem, Slot};
 use crate::plugins::{self, Access, Drawing, Permissions};
 use crate::screen::{self, Canvas, Part};
+use crate::status_bar::{Readings, StatusBar};
 
 /// Why an item can't be shown at some time, whatever it would draw.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -224,15 +225,20 @@ impl PlaylistItem {
         let mut parts = Vec::new();
         let mut problems = Vec::new();
         let mut refreshes = Vec::new();
+        let mut fetches = Vec::new();
+        let bar = device.filter(|_| canvas.bar_height > 0).map(Device::widgets);
+        let bar_says_updated = bar.as_ref().is_some_and(StatusBar::says_updated);
         let mut has_page = page == 1;
 
         for (slot, mut part) in slots.iter().zip(layout.place(canvas.size())) {
-            match draw_slot(slot, (part.width, part.height), page).await? {
-                Ok((elements, refreshes_at, reaches_page)) => {
-                    has_page |= reaches_page;
+            let run = plugins::render(slot, (part.width, part.height), page, bar_says_updated).await?;
+            match elements_of(slot, run.drawing) {
+                Ok(elements) => {
+                    has_page |= run.has_page;
                     part.elements = elements;
                     parts.push(part);
-                    refreshes.push(refreshes_at);
+                    refreshes.push(run.refreshes_at);
+                    fetches.push(run.fetched_at);
                 }
                 Err(problem) => problems.push(problem),
             }
@@ -251,14 +257,19 @@ impl PlaylistItem {
         let fingerprint = plugins::sha256(drawn.join("\n").as_bytes());
 
         parts.extend(layout.dividers(canvas.size()));
-        if let Some(device) = device.filter(|_| canvas.bar_height > 0) {
+        if let Some((bar, device)) = bar.zip(device) {
             for part in &mut parts {
                 part.y += canvas.bar_height;
             }
-            let (bar, bar_problems) = device.widgets().draw(&device.readings(), canvas.size().0).await?;
+            // Pages turn without fetching anything, and one part can be older than another...
+            let readings = Readings {
+                updated: fetches.into_iter().flatten().min(),
+                ..device.readings()
+            };
+            let (bar, bar_problems) = bar.draw(&readings, canvas.size().0).await?;
             parts.extend(bar);
             problems.extend(bar_problems);
-            // It shows the time and the battery, which can change at any time too...
+            // The battery and the rest can change at any time too...
             refreshes.push(None);
         }
         let image = task::spawn_blocking(move || screen::render(&canvas, &parts)).await??;
@@ -332,7 +343,7 @@ impl PlaylistItem {
             let problem: Option<Problem> = match cache::get(&key).await? {
                 Some(problem) => problem,
                 None => {
-                    let problem = draw_slot(slot, size, 1).await?.err();
+                    let problem = elements_of(slot, plugins::render(slot, size, 1, false).await?.drawing).err();
                     cache::put(&key, &problem, 30.seconds()).await?;
                     problem
                 }
@@ -352,20 +363,16 @@ fn problem_key(slot: &Slot, size: (u32, u32)) -> laravel::Result<String> {
     Ok(format!("problem:{:016x}", hasher.finish()))
 }
 
-async fn draw_slot(
-    slot: &Slot,
-    size: (u32, u32),
-    page: u32,
-) -> laravel::Result<Result<(String, Option<Timestamp>, bool), Problem>> {
+fn elements_of(slot: &Slot, drawing: Result<Drawing, String>) -> Result<String, Problem> {
     let problem = |message, is_skip| Problem {
         plugin: slot.plugin.clone(),
         message,
         is_skip,
     };
 
-    Ok(match plugins::render(slot, size, page).await? {
-        Ok((Drawing::Elements(elements), refreshes_at, has_page)) => Ok((elements, refreshes_at, has_page)),
-        Ok((Drawing::Skipped(reason), ..)) => Err(problem(reason, true)),
+    match drawing {
+        Ok(Drawing::Elements(elements)) => Ok(elements),
+        Ok(Drawing::Skipped(reason)) => Err(problem(reason, true)),
         Err(message) => Err(problem(message, false)),
-    })
+    }
 }

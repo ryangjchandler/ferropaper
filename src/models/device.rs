@@ -225,6 +225,7 @@ impl Device {
             battery: self.battery_percent,
             charging: self.is_charging,
             wifi: self.wifi_signal,
+            updated: None,
         }
     }
 

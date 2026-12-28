@@ -37,7 +37,7 @@ export async function data({ settings: { symbols } }: Screen<typeof settings>) {
         .slice(0, 12);
     if (wanted.length === 0) throw new Error('Enter at least one symbol');
 
-    return { updated: date('now', '%H:%M'), items: await Promise.all(wanted.map(load)) };
+    return Promise.all(wanted.map(load));
 }
 
 async function load(symbol: string): Promise<Item> {
@@ -65,12 +65,12 @@ async function load(symbol: string): Promise<Item> {
     };
 }
 
-export function render({ updated, items }: DataOf<typeof data>, { width, height }: Screen<typeof settings>) {
+export function render(items: DataOf<typeof data>, { width, height, updated }: Screen<typeof settings>) {
     // A few get a chart each below their prices. More fit with it in between.
     const isLarge = width >= 600 && height >= 420 && items.length <= 6;
 
     return (
-        <Frame title="Stocks" note={`Past month, updated ${updated}`}>
+        <Frame title="Stocks" note={`Past month${updated ? `, updated ${date(updated, '%H:%M')}` : ''}`}>
             <List>
                 {items.map(({ symbol, name, price, change, history }) => (
                     <Column gap={8}>

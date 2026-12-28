@@ -18,7 +18,6 @@ export async function data({ settings: { repository, branch } }: Screen<typeof s
     const entries = (await response.text()).split('<entry>').slice(1, 13);
 
     return {
-        updated: date('now', '%H:%M'),
         commits: entries.map((entry) => ({
             title: read(entry, 'title'),
             author: read(entry, 'name'),
@@ -41,10 +40,16 @@ function read(xml: string, name: string): string {
 }
 
 export const render = (
-    { updated, commits }: DataOf<typeof data>,
-    { settings: { repository, branch } }: Screen<typeof settings>,
+    { commits }: DataOf<typeof data>,
+    { updated, settings: { repository, branch } }: Screen<typeof settings>,
 ) => (
-    <Frame title={repository} note={`${branch ? `${branch}, updated` : 'Updated'} ${updated}`}>
+    <Frame
+        title={repository}
+        note={[branch, updated && `updated ${date(updated, '%H:%M')}`]
+            .filter(Boolean)
+            .join(', ')
+            .replace(/^updated/, 'Updated')}
+    >
         <List>
             {commits.map(({ title, author, when }) => (
                 <Column gap={2}>

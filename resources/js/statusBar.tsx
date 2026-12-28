@@ -68,8 +68,7 @@ export function StatusBar({ url, status_bar, widgets, permission_requests, bar_p
                 <PermissionPrompt key={plugin} plugin={plugin} request={request} />
             ))}
             <p className={`max-w-prose ${muted}`}>
-                The time is when the screen was sent, so it’s only as current as the last refresh. To make a widget of
-                your own,{' '}
+                While Last updated is here, plugins leave out their own times. To make a widget of your own,{' '}
                 <Link href="/custom-plugins/create" data={{ from: 'battery' }} className="underline underline-offset-4">
                     start from a copy of one
                 </Link>
