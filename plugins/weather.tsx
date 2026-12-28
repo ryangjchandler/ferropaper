@@ -49,6 +49,7 @@ export async function data({ settings: { latitude, longitude } }: Screen<typeof 
         conditions: describe(current.weather_code),
         days: daily.time.map((day, index) => ({
             name: index === 0 ? 'Today' : date(day, '%A'),
+            shortName: index === 0 ? 'Today' : date(day, '%a'),
             conditions: describe(daily.weather_code[index]),
             high: Math.round(daily.temperature_2m_max[index]),
             low: Math.round(daily.temperature_2m_min[index]),
@@ -59,54 +60,106 @@ export async function data({ settings: { latitude, longitude } }: Screen<typeof 
 
 export function render(
     { updated, temperature, feelsLike, wind, conditions, days }: Weather,
-    { settings: { place } }: Screen<typeof settings>,
+    { width, height, settings: { place } }: Screen<typeof settings>,
 ) {
-    return (
-        <Column padding={32} justify="between">
+    const isWide = width >= 600;
+    const isTall = height >= 420;
+    const isNarrow = width < 300;
+    const padding = isTall ? 32 : 24;
+    const gap = isTall ? 24 : 16;
+    const count = Math.min(days.length, Math.floor((width - 2 * padding + gap) / 120));
+    const dayWidth = (width - 2 * padding - (count - 1) * gap) / count;
+
+    const now = isWide ? (
+        <Row justify="between" align="center">
+            <Text font="serif" size={isTall ? 220 : 140} lineHeight={0.8}>
+                {temperature}°
+            </Text>
+            <Row gap={24} align="center">
+                <Column gap={4}>
+                    <Text size={isTall ? 36 : 28} align="end">
+                        {conditions.name}
+                    </Text>
+                    <Text size={isTall ? 20 : 16} align="end">
+                        Feels like {feelsLike}°
+                    </Text>
+                    <Text size={isTall ? 20 : 16} align="end">
+                        Wind {wind} km/h
+                    </Text>
+                </Column>
+                <Icon name={conditions.icon} size={isTall ? 128 : 80} />
+            </Row>
+        </Row>
+    ) : (
+        <Column gap={8}>
             <Row justify="between" align="center">
-                <Text font="serif" size={220} lineHeight={0.8}>
+                <Text font="serif" size={isNarrow ? 72 : 128} lineHeight={0.8}>
                     {temperature}°
                 </Text>
-                <Row gap={24} align="center">
-                    <Column gap={4}>
-                        <Text size={36} align="end">
-                            {conditions.name}
-                        </Text>
-                        <Text size={20} align="end">
-                            Feels like {feelsLike}°
-                        </Text>
-                        <Text size={20} align="end">
-                            Wind {wind} km/h
-                        </Text>
-                    </Column>
-                    <Icon name={conditions.icon} size={128} />
-                </Row>
+                <Icon name={conditions.icon} size={isNarrow ? 48 : 80} />
             </Row>
+            <Text size={28}>{conditions.name}</Text>
+            <Text size={16}>
+                Feels like {feelsLike}°, wind {wind} km/h
+            </Text>
+        </Column>
+    );
+
+    // A short, narrow space only has room for now.
+    if (!isWide && height < 360) {
+        return (
+            <Column padding={padding} justify="center">
+                {now}
+            </Column>
+        );
+    }
+
+    return (
+        <Column padding={padding} justify="between">
+            {now}
 
             <Column height={1} background="black" />
 
-            <Row gap={24}>
-                {days.map((day) => (
-                    <Day {...day} />
+            <Row gap={gap}>
+                {days.slice(0, count).map((day) => (
+                    <Day {...day} isShort={dayWidth < 120} isCompact={!isTall} />
                 ))}
             </Row>
 
-            <Row justify="between">
-                <Text size={12}>{place}</Text>
-                <Text size={12}>Updated {updated}</Text>
-            </Row>
+            {isTall && (
+                <Row justify="between">
+                    <Text size={12}>{place}</Text>
+                    <Text size={12}>Updated {updated}</Text>
+                </Row>
+            )}
         </Column>
     );
 }
 
-function Day({ name, conditions, high, low, rain }: Weather['days'][number]) {
+type DayProps = Weather['days'][number] & { isShort: boolean; isCompact: boolean };
+
+function Day({ name, shortName, conditions, high, low, rain, isShort, isCompact }: DayProps) {
+    if (isCompact) {
+        return (
+            <Row grow={1} justify="between" align="center">
+                <Column gap={2}>
+                    <Text size={14}>{isShort ? shortName : name}</Text>
+                    <Text font="serif" size={28} lineHeight={1}>
+                        {high}° {low}°
+                    </Text>
+                </Column>
+                <Icon name={conditions.icon} size={32} />
+            </Row>
+        );
+    }
+
     return (
         <Column grow={1} gap={6}>
             <Row justify="between" align="center">
-                <Text>{name}</Text>
+                <Text>{isShort ? shortName : name}</Text>
                 <Icon name={conditions.icon} size={36} />
             </Row>
-            <Text font="serif" size={40} lineHeight={1}>
+            <Text font="serif" size={isShort ? 32 : 40} lineHeight={1}>
                 {high}° {low}°
             </Text>
             <Text size={14}>{rain}% rain</Text>

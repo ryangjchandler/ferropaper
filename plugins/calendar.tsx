@@ -34,80 +34,154 @@ export async function data({ settings: { bankHolidays } }: Screen<typeof setting
     }
 }
 
-// Seven of these and the gaps between them fill the space beside today's date.
-const dayWidth = 66;
-const dayGap = 5;
-
 const dayLength = 24 * 60 * 60 * 1000;
 
-export function render(holidays: Holiday[]) {
+export function render(holidays: Holiday[], { width, height }: Screen<typeof settings>) {
     const today = date('now', '%Y-%m-%d');
     const [year, month, day] = today.split('-').map(Number);
     const next = holidays.find((holiday) => holiday.date >= today);
     const daysLeft = Math.round((Date.UTC(year, 11, 31) - Date.UTC(year, month - 1, day)) / dayLength);
+    const isWide = width >= 600;
+    const isTall = height >= 420;
+    const isNarrow = width < 300;
+    // Upright spaces are too narrow for today's date beside the month, so it goes above.
+    const isStacked = width < height;
+
+    const panel = isTall
+        ? { width: 260, padding: 28, name: 44, day: 230, month: 36 }
+        : isWide
+          ? { width: 190, padding: 20, name: 28, day: 120, month: 24 }
+          : { width: 124, padding: 14, name: 20, day: 84, month: 18 };
+    const progress = `Week ${date(today, '%-V')}, ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left`;
+    const grid = (
+        <Month
+            weeks={weeksOf(year, month)}
+            today={today}
+            holidays={holidays}
+            next={isTall ? next : undefined}
+            isSmall={!isTall || isNarrow}
+            width={isStacked ? width : width - panel.width}
+        />
+    );
+
+    if (isStacked) {
+        return (
+            <Column>
+                <Row padding={isNarrow ? 14 : 20} justify="between" align="end" background="black">
+                    <Text font="serif" size={isNarrow ? 84 : 120} lineHeight={0.8} color="white">
+                        {day}
+                    </Text>
+                    <Column gap={6}>
+                        <Text font="serif" size={isNarrow ? 24 : 36} lineHeight={1} align="end" color="white">
+                            {date(today, '%A')}
+                        </Text>
+                        <Text font="serif" size={isNarrow ? 18 : 28} lineHeight={1} align="end" color="white">
+                            {date(today, isNarrow ? '%B' : '%B %Y')}
+                        </Text>
+                        {!isNarrow && (
+                            <Text size={13} align="end" color="white">
+                                {progress}
+                            </Text>
+                        )}
+                    </Column>
+                </Row>
+                {grid}
+            </Column>
+        );
+    }
 
     return (
         <Row>
-            <Column width={260} padding={28} justify="between" background="black">
-                <Text font="serif" size={44} lineHeight={1} color="white">
+            <Column width={panel.width} padding={panel.padding} justify="between" background="black">
+                <Text font="serif" size={panel.name} lineHeight={1} color="white">
                     {date(today, '%A')}
                 </Text>
-                <Text font="serif" size={230} lineHeight={0.8} color="white">
+                <Text font="serif" size={panel.day} lineHeight={0.8} color="white">
                     {day}
                 </Text>
                 <Column gap={6}>
-                    <Text font="serif" size={36} lineHeight={1} color="white">
+                    <Text font="serif" size={panel.month} lineHeight={1} color="white">
                         {date(today, '%B %Y')}
                     </Text>
-                    <Text size={15} color="white">
-                        Week {date(today, '%-V')}, {daysLeft} {daysLeft === 1 ? 'day' : 'days'} left
-                    </Text>
-                </Column>
-            </Column>
-
-            <Column grow={1} padding={24} gap={12}>
-                <Row gap={dayGap}>
-                    {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((name) => (
-                        <Text width={dayWidth} size={14} align="center">
-                            {name}
+                    {isWide && (
+                        <Text size={isTall ? 15 : 13} color="white">
+                            {progress}
                         </Text>
-                    ))}
-                </Row>
-                <Column height={1} background="black" />
-                <Column grow={1} gap={dayGap}>
-                    {weeksOf(year, month).map((week) => (
-                        <Row grow={1} gap={dayGap}>
-                            {week.map((date) => (
-                                <Day
-                                    date={date}
-                                    isToday={date === today}
-                                    isHoliday={holidays.some((holiday) => holiday.date === date)}
-                                />
-                            ))}
-                        </Row>
-                    ))}
+                    )}
                 </Column>
-                {next && (
-                    <Text size={15} align="center">
-                        {next.date === today ? 'Today' : date(next.date, '%A %-d %B')}: {next.title}
-                    </Text>
-                )}
             </Column>
+            {grid}
         </Row>
     );
 }
 
-function Day({ date, isToday, isHoliday }: { date: string | null; isToday: boolean; isHoliday: boolean }) {
+interface MonthProps {
+    weeks: (string | null)[][];
+    today: string;
+    holidays: Holiday[];
+    next?: Holiday;
+    isSmall: boolean;
+    width: number;
+}
+
+function Month({ weeks, today, holidays, next, isSmall, width }: MonthProps) {
+    const padding = isSmall ? 14 : 24;
+    const gap = isSmall ? 3 : 5;
+    const dayWidth = Math.floor((width - 2 * padding - 6 * gap) / 7);
+
+    return (
+        <Column grow={1} padding={padding} gap={isSmall ? 6 : 12}>
+            <Row gap={gap}>
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((name) => (
+                    <Text width={dayWidth} size={isSmall ? 12 : 14} align="center">
+                        {name}
+                    </Text>
+                ))}
+            </Row>
+            <Column height={1} background="black" />
+            <Column grow={1} gap={gap}>
+                {weeks.map((week) => (
+                    <Row grow={1} gap={gap}>
+                        {week.map((date) => (
+                            <Day
+                                date={date}
+                                width={dayWidth}
+                                size={isSmall ? 16 : 24}
+                                isToday={date === today}
+                                isHoliday={holidays.some((holiday) => holiday.date === date)}
+                            />
+                        ))}
+                    </Row>
+                ))}
+            </Column>
+            {next && (
+                <Text size={15} align="center">
+                    {next.date === today ? 'Today' : date(next.date, '%A %-d %B')}: {next.title}
+                </Text>
+            )}
+        </Column>
+    );
+}
+
+interface DayProps {
+    date: string | null;
+    width: number;
+    size: number;
+    isToday: boolean;
+    isHoliday: boolean;
+}
+
+function Day({ date, width, size, isToday, isHoliday }: DayProps) {
     return (
         <Column
-            width={dayWidth}
+            width={width}
             align="center"
             justify="center"
             background={isToday ? 'black' : undefined}
             border={isHoliday ? 2 : 0}
         >
             {date !== null && (
-                <Text size={24} lineHeight={1} color={isToday ? 'white' : 'black'}>
+                <Text size={size} lineHeight={1} color={isToday ? 'white' : 'black'}>
                     {Number(date.slice(8))}
                 </Text>
             )}

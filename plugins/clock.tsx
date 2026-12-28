@@ -1,12 +1,26 @@
-export function render() {
+export function render(_: null, { width, height }: Screen) {
+    // A short, wide space has room for the date beside the time rather than under it.
+    const isBeside = width > 2.5 * height;
+    // The time in this serif is almost twice as wide as its size.
+    const size = Math.floor(Math.min(300, isBeside ? height : height / 1.6, width / (isBeside ? 3.6 : 2.2)));
+
     return (
-        <Column align="center" justify="center">
-            <Text font="serif" size={300} lineHeight={0.8}>
-                {date('now', '%H:%M')}
-            </Text>
-            <Text font="serif" size={64}>
-                {date('now', '%A %-d %B')}
-            </Text>
-        </Column>
+        <Row align="center" justify="center" gap={Math.round(size / 6)}>
+            <Column align="center" justify="center">
+                <Text font="serif" size={size} lineHeight={0.8}>
+                    {date('now', '%H:%M')}
+                </Text>
+                {!isBeside && (
+                    <Text font="serif" size={Math.round((size * 64) / 300)}>
+                        {date('now', '%A %-d %B')}
+                    </Text>
+                )}
+            </Column>
+            {isBeside && (
+                <Text font="serif" size={Math.round(size / 4)} lineHeight={1.1}>
+                    {date('now', '%A\n%-d %B')}
+                </Text>
+            )}
+        </Row>
     );
 }

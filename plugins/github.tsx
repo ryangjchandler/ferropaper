@@ -67,47 +67,91 @@ export async function data({ settings: { user } }: Screen<typeof settings>) {
     return { updated: date('now', '%H:%M'), days };
 }
 
-export function render({ updated, days }: DataOf<typeof data>, { width, settings: { user } }: Screen<typeof settings>) {
+export function render(
+    { updated, days }: DataOf<typeof data>,
+    { width, height, settings: { user } }: Screen<typeof settings>,
+) {
     const total = days.reduce((sum, { count }) => sum + count, 0);
     const busiest = days.reduce((best, day) => (day.count > best.count ? day : best));
     const lastWeek = days.slice(-7).reduce((sum, { count }) => sum + count, 0);
+    const isWide = width >= 600;
+    const isTall = height >= 420;
 
-    return (
-        <Column padding={32} justify="between">
-            <Row justify="between" align="end">
-                <Row gap={20} align="end">
-                    <Text font="serif" size={140} lineHeight={0.8}>
+    if (isWide && isTall) {
+        return (
+            <Column padding={32} justify="between">
+                <Row justify="between" align="end">
+                    <Row gap={20} align="end">
+                        <Text font="serif" size={140} lineHeight={0.8}>
+                            {total.toLocaleString('en')}
+                        </Text>
+                        <Text size={20}>{'contributions in\nthe last year'}</Text>
+                    </Row>
+                    <Column gap={4}>
+                        <Text size={24} align="end">
+                            {user}
+                        </Text>
+                        <Text size={14} align="end">
+                            Updated {updated}
+                        </Text>
+                    </Column>
+                </Row>
+
+                <Graph days={days} width={width - 64} />
+
+                <Row gap={24}>
+                    <Stat label="Last 7 days" value={lastWeek} />
+                    <Stat label="Current streak" value={plural(streak(days), 'day')} />
+                    <Stat label={`Busiest day, ${date(busiest.date, '%-d %B')}`} value={busiest.count} />
+                </Row>
+            </Column>
+        );
+    }
+
+    if (isWide) {
+        return (
+            <Row padding={24} gap={32} align="center">
+                <Column width={260} gap={12}>
+                    <Text font="serif" size={96} lineHeight={0.8}>
                         {total.toLocaleString('en')}
                     </Text>
-                    <Text size={20}>{'contributions in\nthe last year'}</Text>
-                </Row>
-                <Column gap={4}>
-                    <Text size={24} align="end">
-                        {user}
-                    </Text>
-                    <Text size={14} align="end">
-                        Updated {updated}
-                    </Text>
+                    <Text size={16}>{'contributions in\nthe last year'}</Text>
+                    <Text size={13}>{user}</Text>
                 </Column>
+                <Graph days={days} width={width - 48 - 260 - 32} />
             </Row>
+        );
+    }
 
-            <Graph days={days} width={width - 64} />
+    const padding = isTall ? 24 : 20;
 
-            <Row gap={24}>
-                <Stat label="Last 7 days" value={lastWeek} />
-                <Stat label="Current streak" value={plural(streak(days), 'day')} />
-                <Stat label={`Busiest day, ${date(busiest.date, '%-d %B')}`} value={busiest.count} />
-            </Row>
+    return (
+        <Column padding={padding} justify="between">
+            <Column gap={8}>
+                <Text font="serif" size={isTall ? 96 : 64} lineHeight={0.8}>
+                    {total.toLocaleString('en')}
+                </Text>
+                <Text size={14}>contributions in the last year</Text>
+            </Column>
+
+            <Graph days={days} width={width - 2 * padding} />
+
+            {height >= 360 && (
+                <Row gap={24}>
+                    <Stat label="Last 7 days" value={lastWeek} size={width < 300 ? 32 : 48} />
+                    <Stat label="Current streak" value={plural(streak(days), 'day')} size={width < 300 ? 32 : 48} />
+                </Row>
+            )}
         </Column>
     );
 }
 
-function Stat({ label, value }: { label: string; value: string | number }) {
+function Stat({ label, value, size = 48 }: { label: string; value: string | number; size?: number }) {
     return (
         <Column grow={1} gap={4}>
             <Column height={1} background="black" />
             <Text size={14}>{label}</Text>
-            <Text font="serif" size={48} lineHeight={1}>
+            <Text font="serif" size={size} lineHeight={1}>
                 {value}
             </Text>
         </Column>
@@ -117,8 +161,11 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 // How wide each level's square is, in pixels.
 const sizes = [2, 5, 7, 9, 12];
 
-function Graph({ days, width }: { days: Day[]; width: number }) {
-    // Each column is a week that starts on a Sunday.
+function Graph({ days: all, width }: { days: Day[]; width: number }) {
+    // Each column is a week that starts on a Sunday, with room for the biggest square, so narrow graphs show
+    // only recent weeks.
+    const weeks = Math.floor(width / (sizes[4] + 1));
+    const days = all.slice(-((weeks - 1) * 7 + new Date(all[all.length - 1].date).getUTCDay() + 1));
     const offset = new Date(days[0].date).getUTCDay();
     const columns = Math.ceil((offset + days.length) / 7);
     const step = width / columns;

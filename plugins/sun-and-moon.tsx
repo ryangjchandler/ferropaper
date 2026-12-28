@@ -40,56 +40,116 @@ export async function data({ settings: { latitude, longitude } }: Screen<typeof 
 
 export function render(
     { sunrise, sunset, daylight, change, utcOffset }: DataOf<typeof data>,
-    { settings: { place, latitude } }: Screen<typeof settings>,
+    { width, height, settings: { place, latitude } }: Screen<typeof settings>,
 ) {
     const now = Date.now();
     const angle = moonAngle(now);
     const minutes = Math.round(daylight / 60);
+    const isWide = width >= 600;
+    const isTall = height >= 420;
+    const padding = isTall ? 32 : 24;
+    const time = timeAt(now, utcOffset);
 
-    return (
-        <Column padding={32} justify="between">
-            <Row gap={40}>
-                <Column width={440} gap={16}>
-                    <SunPath sunrise={sunrise} sunset={sunset} time={timeAt(now, utcOffset)} />
-                    <Row justify="between">
-                        <Column>
-                            <Text size={16}>Sunrise</Text>
-                            <Text font="serif" size={72} lineHeight={1}>
-                                {sunrise}
-                            </Text>
+    const footer = (
+        <Column gap={12}>
+            <Column height={1} background="black" />
+            <Row justify="between" align="end" gap={16}>
+                <Text size={isWide ? 20 : 16}>
+                    {Math.floor(minutes / 60)} h {minutes % 60} min of daylight, {describeChange(change)}
+                </Text>
+                <Text size={14}>{place}</Text>
+            </Row>
+        </Column>
+    );
+
+    if (isWide && isTall) {
+        return (
+            <Column padding={padding} justify="between">
+                <Row gap={40}>
+                    <Column width={440} gap={16}>
+                        <SunPath sunrise={sunrise} sunset={sunset} time={time} width={440} height={220} />
+                        <Times sunrise={sunrise} sunset={sunset} size={72} />
+                    </Column>
+                    <Column grow={1} gap={16} align="center">
+                        <Moon angle={angle} isSouthern={latitude < 0} size={196} />
+                        <Text font="serif" size={36} lineHeight={1} align="center">
+                            {phaseName(angle)}
+                        </Text>
+                        <Column gap={2}>
+                            <Text align="center">Full moon {nextPhase(now, 180)}</Text>
+                            <Text align="center">New moon {nextPhase(now, 360)}</Text>
                         </Column>
-                        <Column>
-                            <Text size={16} align="end">
-                                Sunset
-                            </Text>
-                            <Text font="serif" size={72} lineHeight={1}>
-                                {sunset}
-                            </Text>
-                        </Column>
-                    </Row>
-                </Column>
-                <Column grow={1} gap={16} align="center">
-                    <Moon angle={angle} isSouthern={latitude < 0} />
-                    <Text font="serif" size={36} lineHeight={1} align="center">
+                    </Column>
+                </Row>
+                {footer}
+            </Column>
+        );
+    }
+
+    const pathWidth = isWide ? 440 : width - 2 * padding;
+    const timesSize = isTall ? 56 : 48;
+    const hasMoon = !isWide && height >= 360;
+    // Flatter than the full-size arc where there's too little height for it and what's below.
+    const room = height - 2 * padding - (32 + timesSize) - (hasMoon ? 108 : 0) - (isTall ? 65 : 0);
+    const pathHeight = Math.min(220, Math.round(pathWidth / 2), room);
+    const sun = (
+        <Column width={pathWidth} gap={12}>
+            <SunPath sunrise={sunrise} sunset={sunset} time={time} width={pathWidth} height={pathHeight} />
+            <Times sunrise={sunrise} sunset={sunset} size={timesSize} />
+        </Column>
+    );
+
+    if (isWide) {
+        return (
+            <Row padding={padding} gap={40} align="center">
+                {sun}
+                <Column grow={1} gap={12} align="center">
+                    <Moon angle={angle} isSouthern={latitude < 0} size={Math.min(196, height - 2 * padding - 40)} />
+                    <Text font="serif" size={28} lineHeight={1} align="center">
                         {phaseName(angle)}
                     </Text>
-                    <Column gap={2}>
-                        <Text align="center">Full moon {nextPhase(now, 180)}</Text>
-                        <Text align="center">New moon {nextPhase(now, 360)}</Text>
-                    </Column>
                 </Column>
             </Row>
+        );
+    }
 
-            <Column gap={12}>
-                <Column height={1} background="black" />
-                <Row justify="between" align="end">
-                    <Text size={20}>
-                        {Math.floor(minutes / 60)} h {minutes % 60} min of daylight, {describeChange(change)}
-                    </Text>
-                    <Text size={14}>{place}</Text>
+    return (
+        <Column padding={padding} justify="between">
+            {sun}
+            {hasMoon && (
+                <Row gap={20} align="center">
+                    <Moon angle={angle} isSouthern={latitude < 0} size={96} />
+                    <Column gap={4}>
+                        <Text font="serif" size={32} lineHeight={1}>
+                            {phaseName(angle)}
+                        </Text>
+                        <Text size={14}>Full moon {nextPhase(now, 180)}</Text>
+                    </Column>
                 </Row>
-            </Column>
+            )}
+            {isTall && footer}
         </Column>
+    );
+}
+
+function Times({ sunrise, sunset, size }: { sunrise: string; sunset: string; size: number }) {
+    return (
+        <Row justify="between">
+            <Column>
+                <Text size={16}>Sunrise</Text>
+                <Text font="serif" size={size} lineHeight={1}>
+                    {sunrise}
+                </Text>
+            </Column>
+            <Column>
+                <Text size={16} align="end">
+                    Sunset
+                </Text>
+                <Text font="serif" size={size} lineHeight={1}>
+                    {sunset}
+                </Text>
+            </Column>
+        </Row>
     );
 }
 
@@ -105,7 +165,15 @@ function timeAt(now: number, utcOffset: number): string {
     return new Date(now + utcOffset * 1000).toISOString().slice(11, 16);
 }
 
-function SunPath({ sunrise, sunset, time }: { sunrise: string; sunset: string; time: string }) {
+interface SunPathProps {
+    sunrise: string;
+    sunset: string;
+    time: string;
+    width: number;
+    height: number;
+}
+
+function SunPath({ sunrise, sunset, time, width, height }: SunPathProps) {
     const [rises, sets, now] = [sunrise, sunset, time].map((clock) => {
         const [hours, minutes] = clock.split(':').map(Number);
 
@@ -114,13 +182,19 @@ function SunPath({ sunrise, sunset, time }: { sunrise: string; sunset: string; t
     // How far the sun is through the day, as an angle around the arc.
     const angle = Math.PI * (1 - (now - rises) / (sets - rises));
     const isUp = now >= rises && now <= sets;
+    // Room around the arc for the sun at either end and at the top.
+    const [across, up, ground] = [width / 2 - 20, height - 50, height - 20];
 
     return (
-        <svg width={440} height={220} fill="none" stroke="black" stroke-width="2">
-            <path d="M20 200a200 170 0 0 1 400 0" stroke-dasharray="2 8" stroke-linecap="round" />
-            <path d="M0 200h440" />
+        <svg width={width} height={height} fill="none" stroke="black" stroke-width="2">
+            <path
+                d={`M20 ${ground}a${across} ${up} 0 0 1 ${2 * across} 0`}
+                stroke-dasharray="2 8"
+                stroke-linecap="round"
+            />
+            <path d={`M0 ${ground}h${width}`} />
             {isUp && (
-                <g transform={`translate(${220 + 200 * Math.cos(angle)} ${200 - 170 * Math.sin(angle)})`}>
+                <g transform={`translate(${width / 2 + across * Math.cos(angle)} ${ground - up * Math.sin(angle)})`}>
                     <circle r="19" fill="white" stroke="none" />
                     <circle r="13" fill="black" />
                 </g>
@@ -129,14 +203,14 @@ function SunPath({ sunrise, sunset, time }: { sunrise: string; sunset: string; t
     );
 }
 
-function Moon({ angle, isSouthern }: { angle: number; isSouthern: boolean }) {
+function Moon({ angle, isSouthern, size }: { angle: number; isSouthern: boolean; size: number }) {
     const radius = 90;
     const bulge = Math.cos((angle * Math.PI) / 180) * radius;
     // The dark side is on the left while the moon grows, and the other way round south of the equator.
     const isFlipped = angle > 180 !== isSouthern;
 
     return (
-        <svg width={196} height={196} viewBox="-98 -98 196 196">
+        <svg width={size} height={size} viewBox="-98 -98 196 196">
             <circle r={radius} fill="white" stroke="black" stroke-width="2" />
             <path
                 d={`M0 ${-radius}A${radius} ${radius} 0 0 0 0 ${radius}A${Math.abs(bulge)} ${radius} 0 0 ${bulge > 0 ? 0 : 1} 0 ${-radius}`}

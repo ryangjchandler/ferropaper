@@ -44,12 +44,21 @@ export function render(_: null, { width, height }: Screen) {
             <text x="16" y="26" font-size="16">
                 Ferropaper test card
             </text>
-            <text x="784" y="26" text-anchor="end">
+            <text x={width - 16} y="26" text-anchor="end">
                 {width} × {height}, black and white
             </text>
 
-            <Samples />
+            <Samples width={width} height={height} />
 
+            {width >= 800 && height >= 480 && <Patterns />}
+        </g>
+    );
+}
+
+// Beside the samples, where only a full screen has room for them.
+function Patterns() {
+    return (
+        <>
             <text x="504" y="54">
                 Lines: 1, 2, 3 and 4 px
             </text>
@@ -96,17 +105,18 @@ export function render(_: null, { width, height }: Screen) {
                     {line}
                 </text>
             ))}
-        </g>
+        </>
     );
 }
 
-function Samples() {
+function Samples({ width, height }: { width: number; height: number }) {
     let y = 38;
 
     return fonts.map(({ font, sizes }) => {
         const rows = sizes.map((size) => {
-            const sample = `${font}, ${pangram} `.slice(0, Math.floor(900 / size));
+            const sample = `${font}, ${pangram} `.slice(0, Math.floor((9 * Math.min(width, 800)) / 8 / size));
             y += size + 4;
+            if (y > height - 8) return null;
 
             return (
                 <>
