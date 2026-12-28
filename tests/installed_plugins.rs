@@ -232,7 +232,7 @@ async fn a_repository_can_have_several_plugins(app: Application) {
     drop(http);
 
     app.get("/api/previews/someone/plugins/trains").await.assert_ok();
-    let error = plugins::render(&Slot::new("someone/plugins/uk/buses".to_owned()), (800, 480))
+    let error = plugins::render(&Slot::new("someone/plugins/uk/buses".to_owned()), (800, 480), 1)
         .await
         .unwrap()
         .unwrap_err();
@@ -291,7 +291,7 @@ async fn a_changed_copy_or_release_is_noticed(app: Application) {
     })
     .await
     .unwrap();
-    let error = plugins::render(&Slot::new("someone/trains".to_owned()), (800, 480))
+    let error = plugins::render(&Slot::new("someone/trains".to_owned()), (800, 480), 1)
         .await
         .unwrap()
         .unwrap_err();

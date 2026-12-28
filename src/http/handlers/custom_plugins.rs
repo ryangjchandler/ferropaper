@@ -131,10 +131,11 @@ async fn run(name: String, layout: Layout) -> laravel::Result<Run> {
         data,
         messages,
         took,
+        ..
     } = plugins::inspect(&slot, (part.width, part.height)).await?;
     let is_skip = matches!(drawing, Ok(Drawing::Skipped(_)));
     let (image, problem) = match drawing {
-        Ok(Drawing::Elements(_)) => (PlaylistItem::draw_slots(layout, &[slot], canvas).await?.image, None),
+        Ok(Drawing::Elements(_)) => (PlaylistItem::draw_slots(layout, &[slot], canvas, 1).await?.image, None),
         Ok(Drawing::Skipped(reason)) => (None, Some(reason)),
         Err(message) => (None, Some(message)),
     };

@@ -76,6 +76,16 @@ globalThis.skip = (reason = 'It has nothing to show') => {
     throw new Skip(reason);
 };
 
+let page = 1;
+let hasPage = false;
+
+globalThis.pages = (count) => {
+    if (!(count >= 1)) throw new TypeError('`pages` needs how many there are');
+    hasPage ||= page <= count;
+
+    return Math.min(page, count);
+};
+
 // `data` can skip too, so what it stores says so until it runs again.
 const orSkip = async (run) => {
     try {
@@ -99,9 +109,10 @@ globalThis.__data = async ({ data, refresh = 300 }, screen, previous) => {
 globalThis.__render = async ({ render }, screen, data) => {
     if (typeof render !== 'function') throw new TypeError('The plugin must export a `render` function');
 
-    const stored = JSON.parse(data);
+    const { data: stored, page: wanted } = JSON.parse(data);
+    page = wanted;
     const drawn = await orSkip(() => (stored?.__skip ? skip(stored.__skip) : render(stored, screen)));
     if (drawn instanceof Skip) return JSON.stringify({ skip: drawn.__skip });
 
-    return JSON.stringify([drawn].flat(Infinity).filter((node) => node?.type));
+    return JSON.stringify({ nodes: [drawn].flat(Infinity).filter((node) => node?.type), has_page: hasPage });
 };

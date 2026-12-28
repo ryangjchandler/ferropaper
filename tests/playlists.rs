@@ -1,4 +1,5 @@
-use app::models::InstalledPlugin;
+use app::models::{InstalledPlugin, Slot};
+use app::plugins::{self, Drawing};
 use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::TestResponse;
@@ -540,6 +541,80 @@ async fn the_button_runs_the_action_it_was_assigned(app: Application) {
     assert_eq!(asleep["action"], "sleep");
     assert_eq!(asleep["refresh_rate"], 8 * 60 * 60);
     assert_eq!(asleep["filename"], id["filename"]);
+}
+
+#[laravel::test]
+async fn the_button_turns_pages(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    let device = Tester::new(&app, MAC).await;
+    // The clock has no pages, `long` needs three for its items, and `photos` says it has two.
+    install(
+        "demo/long",
+        "export const render = () => <List more>{Array.from({ length: 30 }, (_, i) => <Text>Item {i + 1}</Text>)}</List>;",
+    )
+    .await;
+    install(
+        "demo/photos",
+        "export const render = () => <Text size=\"display\">{pages(2)}</Text>;",
+    )
+    .await;
+    device.choose("special_function", "next_page").await;
+
+    // The firmware only remembers names it knows...
+    assert_eq!(device.press(None).await["special_function"], "guest_mode");
+    let clock = device.press(Some("true")).await;
+    assert_eq!(clock["action"], "guest_mode");
+    assert_eq!(device.sent().await, "Clock");
+
+    app.post(device.url("playlist-items"))
+        .from("/")
+        .form([
+            ("layout", "1Lx1R"),
+            ("plugins[]", "demo/photos"),
+            ("plugins[]", "demo/long"),
+        ])
+        .await
+        .assert_redirect_back_without_errors();
+    let mut images = Vec::new();
+    for screen in [
+        "demo/photos, demo/long",
+        "demo/photos, demo/long, page 2",
+        "demo/photos, demo/long, page 3",
+        "demo/photos, demo/long",
+    ] {
+        app.travel(1.minutes());
+        // After the last page comes the first again.
+        let press = if images.is_empty() { None } else { Some("true") };
+        images.push(device.press(press).await["filename"].clone());
+        assert_eq!(device.sent().await, screen);
+    }
+    assert!(images[0] != images[1] && images[1] != images[2]);
+
+    // Nothing is missed or repeated between one page and the next.
+    let mut items = Vec::new();
+    for page in 1..=3 {
+        let drawn = plugins::render(&Slot::new("demo/long".to_owned()), (400, 480), page).await;
+        let Ok((Drawing::Elements(elements), _, true)) = drawn.unwrap() else {
+            panic!("page {page} should have something on it");
+        };
+        items.extend(
+            elements
+                .split("Item ")
+                .skip(1)
+                .map(|item| item.split('<').next().unwrap().parse::<u32>().unwrap()),
+        );
+    }
+    assert_eq!(items, (1..=30).collect::<Vec<_>>());
+
+    // Moving on leaves the page behind.
+    app.travel(1.minutes());
+    device.press(Some("true")).await;
+    app.travel(5.minutes());
+    device.press(None).await;
+    assert_eq!(device.sent().await, "Clock");
+    app.travel(5.minutes());
+    device.press(None).await;
+    assert_eq!(device.sent().await, "demo/photos, demo/long");
 }
 
 #[laravel::test]

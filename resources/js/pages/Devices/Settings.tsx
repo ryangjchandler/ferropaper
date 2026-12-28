@@ -72,6 +72,7 @@ const temperatureProfiles = [
 
 const buttonActions = [
     { label: 'Show the next screen', value: 'none' },
+    { label: 'Show the next page', value: 'next_page' },
     { label: 'Turn guest mode on or off', value: 'guest_mode' },
     { label: 'Go back to the previous screen', value: 'rewind' },
     { label: 'Start the playlist again', value: 'restart_playlist' },
@@ -232,6 +233,12 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                         ({ value }) => can_email || value !== 'send_to_me' || value === settings.special_function,
                     )}
                 />
+                {settings.special_function === 'next_page' && (
+                    <p className={`max-w-prose ${muted}`}>
+                        Lists that don’t fit show their next items, then start again. On a split screen, every part
+                        turns together, and shorter ones stay on their last page.
+                    </p>
+                )}
                 {settings.special_function === 'guest_mode' && (
                     <>
                         <div className="flex flex-wrap gap-x-6 gap-y-3">

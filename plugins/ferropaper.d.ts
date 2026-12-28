@@ -137,7 +137,8 @@ declare function Frame(props: { title: string; note?: string; children?: LayoutC
 
 /**
  * As many of its children as fit, in the order they're given. A wide list uses two columns when one isn't enough. It
- * takes the space that's left. With `more`, it ends by saying how many didn't fit, such as `3 more`.
+ * takes the space that's left. With `more`, it ends by saying how many didn't fit, such as `3 more`. The device's button can
+ * show the rest, a page at a time.
  */
 declare function List(props: { more?: boolean; children?: LayoutChildren }): JSX.Element;
 
@@ -166,6 +167,12 @@ declare function Image(props: {
  * @param pattern strftime codes, such as `%H:%M`
  */
 declare function date(value: string, pattern: string): string;
+
+/**
+ * Say how many pages there are, in `render`, and get the one to draw, counting from 1. The device's button turns the
+ * page. A `<List>` has pages without this.
+ */
+declare function pages(count: number): number;
 
 /** Let the playlist move on to the next screen, from `data` or `render`. The playlist page shows the reason. */
 declare function skip(reason?: string): never;

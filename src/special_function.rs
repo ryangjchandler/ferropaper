@@ -14,6 +14,8 @@ pub enum SpecialFunction {
     AddWifi,
     RestartPlaylist,
     Rewind,
+    /// Ours, which the firmware has never heard of.
+    NextPage,
     GuestMode,
     ToggleHold,
     SendToMe,
@@ -31,6 +33,15 @@ impl SpecialFunction {
         }
     }
 
+    /// What to assign a device, which only keeps names it knows.
+    pub fn assigned(self) -> Self {
+        match self {
+            // This one shows whatever it's sent...
+            Self::NextPage => Self::GuestMode,
+            function => function,
+        }
+    }
+
     /// The `action` that the firmware expects back. It draws nothing if this is wrong.
     pub fn action(self) -> Option<&'static str> {
         match self {
@@ -41,7 +52,7 @@ impl SpecialFunction {
             Self::RestartPlaylist => Some("restart_playlist"),
             Self::SendToMe => Some("send_to_me"),
             // The firmware can only go back to a screen itself if it still has a copy, but takes a new one this way...
-            Self::Rewind | Self::GuestMode | Self::ToggleHold => Some("guest_mode"),
+            Self::Rewind | Self::NextPage | Self::GuestMode | Self::ToggleHold => Some("guest_mode"),
         }
     }
 

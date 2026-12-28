@@ -98,8 +98,14 @@ pub enum Drawing {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Rendered {
-    Nodes(Vec<layout::Node>),
-    Skipped { skip: String },
+    Nodes {
+        nodes: Vec<layout::Node>,
+        /// Whether the plugin says it goes up to the page that was asked for.
+        has_page: bool,
+    },
+    Skipped {
+        skip: String,
+    },
 }
 
 /// What a plugin asks to do that it isn't allowed to yet.
@@ -171,6 +177,8 @@ impl PermissionRequest {
 pub struct Execution {
     /// The error is the plugin's fault, and is written for whoever is editing it.
     pub drawing: Result<Drawing, String>,
+    /// Whether it goes up to the page that was asked for. Otherwise it drew its last.
+    pub has_page: bool,
     /// When the plugin next fetches data, if it does.
     pub refreshes_at: Option<Timestamp>,
     /// What its `data` function returned, if it has one.
@@ -179,15 +187,27 @@ pub struct Execution {
     pub took: Duration,
 }
 
-/// Run a plugin with what was chosen for its settings, to fill a width and height. With the drawing comes when the
-/// plugin next fetches data, if it does.
+/// Run a plugin with what was chosen for its settings, to fill a width and height with one of its pages. With the
+/// drawing comes when the plugin next fetches data, if it does, and whether it goes up to that page.
 ///
 /// The inner error is the plugin's fault, and is written for whoever is editing it.
-pub async fn render(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<(Drawing, Option<Timestamp>), String>> {
-    match prepare(slot, size).await? {
-        Ok(run) => run.draw().await,
-        Err(message) => Ok(Err(message)),
-    }
+pub async fn render(
+    slot: &Slot,
+    size: (u32, u32),
+    page: u32,
+) -> laravel::Result<Result<(Drawing, Option<Timestamp>, bool), String>> {
+    let run = match prepare(slot, size).await? {
+        Ok(run) => run,
+        Err(message) => return Ok(Err(message)),
+    };
+    let Execution {
+        drawing,
+        refreshes_at,
+        has_page,
+        ..
+    } = Run { page, ..run }.execute().await?;
+
+    Ok(drawing.map(|drawing| (drawing, refreshes_at, has_page)))
 }
 
 /// Run a plugin with fresh data, for whoever is writing it.
@@ -197,6 +217,7 @@ pub async fn inspect(slot: &Slot, size: (u32, u32)) -> laravel::Result<Execution
         Err(message) => {
             return Ok(Execution {
                 drawing: Err(message),
+                has_page: false,
                 refreshes_at: None,
                 data: None,
                 messages: Vec::new(),
@@ -354,6 +375,8 @@ struct Run {
     timezone: String,
     /// What the plugin is told about the screen, as JSON.
     screen: String,
+    /// Which page to draw, counting from 1.
+    page: u32,
     /// Whether what it was sent asks for it to be skipped, as TRMNL's private plugins can.
     is_skipped: bool,
     /// How many seconds to keep its data, instead of what it says.
@@ -399,6 +422,7 @@ impl Run {
             access,
             timezone,
             screen: screen.to_string(),
+            page: 1,
             is_skipped,
             refresh,
             failures_key: format!("{data_key}:failures"),
@@ -427,6 +451,7 @@ impl Run {
         if self.is_skipped {
             return Ok(Execution {
                 drawing: Ok(Drawing::Skipped("The data it was sent says to skip it".to_owned())),
+                has_page: false,
                 refreshes_at: None,
                 data: None,
                 messages: Vec::new(),
@@ -440,6 +465,7 @@ impl Run {
             access,
             timezone,
             screen,
+            page,
             data_key,
             previous_key,
             failures_key,
@@ -504,15 +530,17 @@ impl Run {
             };
 
             let drawing = stored.data.clone().and_then(|data| {
-                let json = call("__render", &data.to_string())?;
+                let json = call("__render", &json!({ "data": data, "page": page }).to_string())?;
 
                 serde_json::from_str::<Rendered>(&json)
                     .map_err(|error| error.to_string())
                     .and_then(|rendered| match rendered {
-                        Rendered::Nodes(nodes) => {
-                            layout::to_svg(&nodes, size.width, size.height).map(Drawing::Elements)
+                        Rendered::Nodes { nodes, has_page } => {
+                            let (elements, fills_page) = layout::to_svg(&nodes, size.width, size.height, page)?;
+
+                            Ok((Drawing::Elements(elements), has_page || fills_page))
                         }
-                        Rendered::Skipped { skip } => Ok(Drawing::Skipped(skip)),
+                        Rendered::Skipped { skip } => Ok((Drawing::Skipped(skip), false)),
                     })
                     .map_err(|message| format!("{filename}: {message}"))
             });
@@ -521,6 +549,7 @@ impl Run {
         })
         .await?;
         let took = started.elapsed();
+        let has_page = drawing.as_ref().is_ok_and(|(_, has_page)| *has_page);
 
         if let (Some(stored), Some(lifetime)) = (&stored, lifetime) {
             if let (Ok(data), Some(_)) = (&stored.data, stored.refreshes_at)
@@ -539,7 +568,8 @@ impl Run {
         }
 
         Ok(Execution {
-            drawing,
+            drawing: drawing.map(|(drawing, _)| drawing),
+            has_page,
             refreshes_at: stored.as_ref().and_then(|stored| stored.refreshes_at),
             data: stored
                 .filter(|stored| stored.refreshes_at.is_some())

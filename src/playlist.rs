@@ -74,6 +74,8 @@ pub struct Drawn {
     /// There's no image if none of its slots has anything to show.
     pub image: Option<Vec<u8>>,
     pub problems: Vec<Problem>,
+    /// Whether any slot goes up to the page that was asked for. The others show their last.
+    pub has_page: bool,
     /// When it first has new data, if every slot that has something to show fetches some.
     pub refreshes_at: Option<Timestamp>,
 }
@@ -205,18 +207,21 @@ impl PlaylistItem {
         })
     }
 
-    pub async fn draw(&self, canvas: Canvas) -> laravel::Result<Drawn> {
-        Self::draw_slots(self.layout, &self.slots, canvas).await
+    /// Draw one of its pages, counting from 1.
+    pub async fn draw(&self, canvas: Canvas, page: u32) -> laravel::Result<Drawn> {
+        Self::draw_slots(self.layout, &self.slots, canvas, page).await
     }
 
-    pub async fn draw_slots(layout: Layout, slots: &[Slot], canvas: Canvas) -> laravel::Result<Drawn> {
+    pub async fn draw_slots(layout: Layout, slots: &[Slot], canvas: Canvas, page: u32) -> laravel::Result<Drawn> {
         let mut parts = Vec::new();
         let mut problems = Vec::new();
         let mut refreshes = Vec::new();
+        let mut has_page = page == 1;
 
         for (slot, mut part) in slots.iter().zip(layout.place(canvas.size())) {
-            match draw_slot(slot, (part.width, part.height)).await? {
-                Ok((elements, refreshes_at)) => {
+            match draw_slot(slot, (part.width, part.height), page).await? {
+                Ok((elements, refreshes_at, reaches_page)) => {
+                    has_page |= reaches_page;
                     part.elements = elements;
                     parts.push(part);
                     refreshes.push(refreshes_at);
@@ -228,6 +233,7 @@ impl PlaylistItem {
             return Ok(Drawn {
                 image: None,
                 problems,
+                has_page,
                 refreshes_at: None,
             });
         }
@@ -238,6 +244,7 @@ impl PlaylistItem {
         Ok(Drawn {
             image: Some(image),
             problems,
+            has_page,
             // A slot that doesn't fetch can change at any time...
             refreshes_at: refreshes
                 .into_iter()
@@ -254,7 +261,7 @@ impl PlaylistItem {
             plugins::forget(slot, size).await?;
             cache::forget(&problem_key(slot, size)?).await?;
         }
-        self.draw(canvas).await?;
+        self.draw(canvas, 1).await?;
 
         update!(self {
             changed_at: laravel::now()
@@ -303,7 +310,7 @@ impl PlaylistItem {
             let problem: Option<Problem> = match cache::get(&key).await? {
                 Some(problem) => problem,
                 None => {
-                    let problem = draw_slot(slot, size).await?.err();
+                    let problem = draw_slot(slot, size, 1).await?.err();
                     cache::put(&key, &problem, 30.seconds()).await?;
                     problem
                 }
@@ -323,16 +330,20 @@ fn problem_key(slot: &Slot, size: (u32, u32)) -> laravel::Result<String> {
     Ok(format!("problem:{:016x}", hasher.finish()))
 }
 
-async fn draw_slot(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<(String, Option<Timestamp>), Problem>> {
+async fn draw_slot(
+    slot: &Slot,
+    size: (u32, u32),
+    page: u32,
+) -> laravel::Result<Result<(String, Option<Timestamp>, bool), Problem>> {
     let problem = |message, is_skip| Problem {
         plugin: slot.plugin.clone(),
         message,
         is_skip,
     };
 
-    Ok(match plugins::render(slot, size).await? {
-        Ok((Drawing::Elements(elements), refreshes_at)) => Ok((elements, refreshes_at)),
-        Ok((Drawing::Skipped(reason), _)) => Err(problem(reason, true)),
+    Ok(match plugins::render(slot, size, page).await? {
+        Ok((Drawing::Elements(elements), refreshes_at, has_page)) => Ok((elements, refreshes_at, has_page)),
+        Ok((Drawing::Skipped(reason), ..)) => Err(problem(reason, true)),
         Err(message) => Err(problem(message, false)),
     })
 }

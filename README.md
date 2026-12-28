@@ -67,7 +67,9 @@ Devices refresh every five minutes. To change that, choose another time in the d
 
 To save battery overnight, turn on quiet hours. The device refreshes once more after they start, then sleeps until they end, with that screen or a sleep screen showing. Times are in `DISPLAY_TIMEZONE`.
 
-A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network, turn on guest mode or [email you](#emails) the screen. Guest mode shows one screen you choose, and nothing else, until its time is up.
+A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: show the next page, go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network, turn on guest mode or [email you](#emails) the screen. Guest mode shows one screen you choose, and nothing else, until its time is up.
+
+**Show the next page** brings up the items a list had no room for, and starts again after the last. On a split screen, every part turns together, and shorter ones stay on their last page. The next refresh goes back to the first.
 
 Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped, which leaves photos alone. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
 
@@ -216,11 +218,19 @@ export const render = ({ updated, stories }: News) => (
 - `body` wraps, and gives up lines when something else needs the room.
 - `detail` stays on one small line.
 
-`<Frame>` is a whole screen with a title, a line below it and a `note` that disappears when it doesn't fit. `<List>` shows as many whole items as it has room for, in two columns if that helps. Add `more` to end it with how many are missing, such as "3 more". `<Chart>` draws a line through its `values`. Give `<List>`, `<Chart>` and `display` text room to fill, since they take the space that's left.
+`<Frame>` is a whole screen with a title, a line below it and a `note` that disappears when it doesn't fit. `<List>` shows as many whole items as it has room for, in two columns if that helps. Add `more` to end it with how many are missing, such as "3 more". The device's button can [turn its pages](#device-settings). `<Chart>` draws a line through its `values`. Give `<List>`, `<Chart>` and `display` text room to fill, since they take the space that's left.
 
 A `size` in pixels turns the fitting off, so that text can overflow. It's never smaller than 11 pixels, or 8 for the pixel font, because less isn't readable on a TRMNL.
 
 To show something different in a small space, use `width` and `height`: 800 × 480 for a whole TRMNL screen, 400 × 480 or 800 × 240 for half, and 400 × 240 for a quarter.
+
+### Pages
+
+A `<List>` has pages without any work. For anything else, such as one photo at a time, call `pages` in `render` with how many there are. It returns the one to draw, counting from 1:
+
+```tsx
+export const render = (days: Forecast[]) => <Day forecast={days[pages(days.length) - 1]} />;
+```
 
 ### Skipping
 
@@ -302,7 +312,7 @@ This is JSX without React. It has these components, and you can write your own:
 
 Other sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
 
-To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter. Reload after you save the file; there's no need to rebuild. If a plugin in a playlist fails, the playlist shows where. When it can't get its data, Ferropaper tries again after a minute, then waits twice as long each time, up to an hour. **Refresh now** tries straight away.
+To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter, and `page=2` for the second page. Reload after you save the file; there's no need to rebuild. If a plugin in a playlist fails, the playlist shows where. When it can't get its data, Ferropaper tries again after a minute, then waits twice as long each time, up to an hour. **Refresh now** tries straight away.
 
 ### Publishing a plugin
 

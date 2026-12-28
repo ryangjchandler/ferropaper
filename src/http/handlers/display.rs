@@ -195,7 +195,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         "maximum_compatibility": device.always_refreshes_fully,
         "temperature_profile": device.temperature_profile,
         // The device forgets which function it was assigned unless every answer repeats it...
-        "special_function": device.special_function,
+        "special_function": device.special_function.assigned(),
     })))
 }
 
@@ -236,7 +236,7 @@ async fn identify(device: &Device) -> laravel::Result<Screen> {
 async fn guest_screen(device: &Device) -> laravel::Result<Screen> {
     let items = device.playlist().await?;
     if let Some(item) = items.iter().find(|item| Some(item.id) == device.guest_item_id)
-        && let Some(image) = item.draw(device.canvas_for(item)).await?.image
+        && let Some(image) = item.draw(device.canvas_for(item), 1).await?.image
     {
         return Ok(Screen {
             item_id: Some(item.id),
@@ -264,6 +264,7 @@ async fn playlist_screen(
     let start = match function {
         SpecialFunction::RestartPlaylist => Some(0),
         SpecialFunction::Rewind => playlist::previously_shown(&items).or(last_shown),
+        SpecialFunction::NextPage => last_shown,
         SpecialFunction::ToggleHold if device.repeats_screen => last_shown,
         SpecialFunction::None if device.repeats_screen && woke_on_time => last_shown,
         _ => None,
@@ -285,7 +286,15 @@ async fn playlist_screen(
         }
 
         let item = &mut items[index];
-        let drawn = item.draw(device.canvas_for(item)).await?;
+        let canvas = device.canvas_for(item);
+        let turns_page = function == SpecialFunction::NextPage && Some(index) == last_shown;
+        let mut page = if turns_page { item.page + 1 } else { 1 };
+        let mut drawn = item.draw(canvas, page as u32).await?;
+        if !drawn.has_page {
+            // After the last page comes the first...
+            page = 1;
+            drawn = item.draw(canvas, 1).await?;
+        }
         for problem in drawn.problems.iter().filter(|problem| !problem.is_skip) {
             tracing::error!(plugin = problem.plugin, message = problem.message, "a plugin failed");
             LogEntry::record(
@@ -298,14 +307,21 @@ async fn playlist_screen(
         }
 
         let reason = match drawn.image {
-            Some(image) if item.is_stale(&image, device.stale_after_days).await? => {
+            Some(image) if !turns_page && item.is_stale(&image, device.stale_after_days).await? => {
                 "Its screen hasn't changed for a while".to_owned()
             }
             Some(image) => {
-                update!(item { shown_at: now }).await?;
+                update!(item {
+                    shown_at: now,
+                    page: page
+                })
+                .await?;
 
                 return Ok(Screen {
-                    title: item.title(),
+                    title: match page {
+                        1 => item.title(),
+                        page => format!("{}, page {page}", item.title()),
+                    },
                     image: Some(image),
                     item_id: Some(item.id),
                     duration: item.duration,

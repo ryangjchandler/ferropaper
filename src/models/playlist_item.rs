@@ -36,6 +36,9 @@ pub struct PlaylistItem {
     pub image_hash: Option<String>,
     pub changed_at: Option<Timestamp>,
     pub shown_at: Option<Timestamp>,
+    /// The page that was last shown, counting from 1.
+    #[default]
+    pub page: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -13,7 +13,7 @@ interface FrontPage {
 }
 
 export async function data() {
-    const response = await fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=6');
+    const response = await fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30');
     if (!response.ok) throw new Error(`Hacker News answered with status ${response.status}`);
 
     const { hits }: FrontPage = await response.json();

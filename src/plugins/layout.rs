@@ -285,10 +285,22 @@ struct List {
     items: Vec<NodeId>,
     /// Whether to say how many there wasn't room for.
     more: bool,
+    /// Whether it's inside another list, which has the pages.
+    is_nested: bool,
 }
 
-/// Turn what a plugin returned into SVG elements that fill a width and height.
-pub fn to_svg(nodes: &[Node], width: u32, height: u32) -> Result<String, String> {
+/// How to show the next items in a list.
+struct Arrangement {
+    /// How many there's room for.
+    shown: usize,
+    columns: usize,
+    /// The most lines for each piece of body text.
+    lines: usize,
+}
+
+/// Turn what a plugin returned into SVG elements that fill a width and height, with one page of its lists. With them
+/// comes whether any list goes up to that page. The others show their last.
+pub fn to_svg(nodes: &[Node], width: u32, height: u32, page: u32) -> Result<(String, bool), String> {
     match nodes {
         [] => Err("`render` returned nothing to draw".to_owned()),
         [node @ Node::Element { name, .. }] if is_component(name) => {
@@ -297,9 +309,9 @@ pub fn to_svg(nodes: &[Node], width: u32, height: u32) -> Result<String, String>
                 height: height as f32,
             };
 
-            Layout::new(space).draw(node)
+            Layout::new(space, page).draw(node)
         }
-        nodes => nodes.iter().map(svg).collect(),
+        nodes => Ok((nodes.iter().map(svg).collect::<Result<_, _>>()?, false)),
     }
 }
 
@@ -334,6 +346,9 @@ fn gives_way(node: &Node) -> bool {
 
 struct Layout {
     space: Space,
+    /// Which page of its lists to draw, counting from 1.
+    page: u32,
+    has_page: bool,
     tree: TaffyTree<Content>,
     text: TextMeasurer,
     /// Those on the outside come first.
@@ -341,16 +356,18 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(space: Space) -> Self {
+    fn new(space: Space, page: u32) -> Self {
         Self {
             space,
+            page,
+            has_page: false,
             tree: TaffyTree::new(),
             text: TextMeasurer::default(),
             lists: Vec::new(),
         }
     }
 
-    fn draw(mut self, node: &Node) -> Result<String, String> {
+    fn draw(mut self, node: &Node) -> Result<(String, bool), String> {
         let root = self.add(node)?;
 
         // The outermost component fills its part of the screen...
@@ -372,7 +389,7 @@ impl Layout {
         let mut output = String::new();
         self.paint(root, Point::ZERO, &mut output)?;
 
-        Ok(output)
+        Ok((output, self.has_page))
     }
 
     fn arrange(&mut self, root: NodeId, available: Size<AvailableSpace>) -> Result<(), String> {
@@ -400,8 +417,14 @@ impl Layout {
         .map_err(|error| error.to_string())
     }
 
-    /// Put as many whole items in a list as it has room for.
-    fn fill(&mut self, List { id, items, more }: List) -> Result<(), String> {
+    /// Put a page of whole items in a list.
+    fn fill(&mut self, list: List) -> Result<(), String> {
+        let List {
+            id,
+            items,
+            more,
+            is_nested,
+        } = list;
         let size = self.tree.layout(id).map_err(|error| error.to_string())?.size;
         let gap = self.space.gap();
         let note = TextProps {
@@ -410,63 +433,31 @@ impl Layout {
         };
         let note = TextStyle::new(&note, self.space);
         let note_height = if more { note.line() + gap } else { 0.0 };
-        let mut best: Option<(usize, usize, usize)> = None;
 
-        // Cut text short only when the whole list doesn't fit. Two lines are easier to follow, so only settle for one to
-        // avoid a very short list...
-        'found: for lines in [usize::MAX, 2, 1] {
-            for item in &items {
-                self.limit_lines(*item, lines)?;
-            }
-            for columns in [1, 2] {
-                if columns == 2 && size.width < WIDE_LIST {
-                    continue;
-                }
-                let heights = self.item_heights(&items, column_width(size.width, columns))?;
-                let count = |room: f32| {
-                    let mut used = -gap;
-                    heights
-                        .chunks(columns)
-                        .take_while(|row| {
-                            used += gap + row.iter().copied().fold(0.0, f32::max);
-                            used <= room + 1.0
-                        })
-                        .map(<[f32]>::len)
-                        .sum::<usize>()
-                };
-                let mut shown = count(size.height);
-                if shown < items.len() {
-                    shown = count(size.height - note_height);
-                }
-
-                if lines == usize::MAX && shown < items.len() {
-                    continue;
-                }
-                if best.is_none_or(|(most, ..)| shown > most) {
-                    best = Some((shown, columns, lines));
-                }
-                if shown == items.len() {
-                    break 'found;
-                }
-            }
-            if best.is_some_and(|(shown, ..)| shown >= 3) {
+        let page = if is_nested { 1 } else { self.page };
+        let (mut start, mut reached) = (0, 1);
+        let mut arrangement = self.arrange_items(&items, size, note_height)?;
+        for _ in 1..page {
+            if start + arrangement.shown >= items.len() {
                 break;
             }
+            start += arrangement.shown;
+            arrangement = self.arrange_items(&items[start..], size, note_height)?;
+            reached += 1;
         }
+        self.has_page |= !is_nested && reached == page;
 
-        let Some((shown, columns, lines)) = best else {
-            return Ok(());
-        };
-        for item in &items {
+        let Arrangement { shown, columns, lines } = arrangement;
+        let hidden = items.len() - start - shown;
+        let shown = &items[start..start + shown];
+        for item in shown {
             self.limit_lines(*item, lines)?;
         }
-        let shown = &items[..shown.max(1).min(items.len())];
         let heights = self.item_heights(shown, column_width(size.width, columns))?;
         let rows: Vec<f32> = heights
             .chunks(columns)
             .map(|row| row.iter().copied().fold(0.0, f32::max))
             .collect();
-        let hidden = items.len() - shown.len();
         let note_height = if hidden > 0 { note_height } else { 0.0 };
         let spare = size.height - note_height - rows.iter().sum::<f32>() - gap * (rows.len().saturating_sub(1)) as f32;
         let has_charts = shown.iter().any(|item| self.has_chart(*item));
@@ -506,6 +497,67 @@ impl Layout {
         style.gap = Size::length(gap + extra);
         self.tree.set_style(id, style).map_err(|error| error.to_string())?;
         self.tree.set_children(id, &children).map_err(|error| error.to_string())
+    }
+
+    /// Choose how to show as many whole items as there's room for, and at least one.
+    fn arrange_items(
+        &mut self,
+        items: &[NodeId],
+        Size { width, height }: Size<f32>,
+        note_height: f32,
+    ) -> Result<Arrangement, String> {
+        let gap = self.space.gap();
+        let mut best: Option<(usize, usize, usize)> = None;
+
+        // Cut text short only when the whole list doesn't fit. Two lines are easier to follow, so only settle for one to
+        // avoid a very short list...
+        'found: for lines in [usize::MAX, 2, 1] {
+            for item in items {
+                self.limit_lines(*item, lines)?;
+            }
+            for columns in [1, 2] {
+                if columns == 2 && width < WIDE_LIST {
+                    continue;
+                }
+                let heights = self.item_heights(items, column_width(width, columns))?;
+                let count = |room: f32| {
+                    let mut used = -gap;
+                    heights
+                        .chunks(columns)
+                        .take_while(|row| {
+                            used += gap + row.iter().copied().fold(0.0, f32::max);
+                            used <= room + 1.0
+                        })
+                        .map(<[f32]>::len)
+                        .sum::<usize>()
+                };
+                let mut shown = count(height);
+                if shown < items.len() {
+                    shown = count(height - note_height);
+                }
+
+                if lines == usize::MAX && shown < items.len() {
+                    continue;
+                }
+                if best.is_none_or(|(most, ..)| shown > most) {
+                    best = Some((shown, columns, lines));
+                }
+                if shown == items.len() {
+                    break 'found;
+                }
+            }
+            if best.is_some_and(|(shown, ..)| shown >= 3) {
+                break;
+            }
+        }
+
+        let (shown, columns, lines) = best.unwrap_or((0, 1, 1));
+
+        Ok(Arrangement {
+            shown: shown.max(1).min(items.len()),
+            columns,
+            lines,
+        })
     }
 
     fn item_heights(&mut self, items: &[NodeId], width: f32) -> Result<Vec<f32>, String> {
@@ -672,7 +724,16 @@ impl Layout {
                     .iter()
                     .map(|child| self.add(child))
                     .collect::<Result<Vec<_>, _>>()?;
-                self.lists.insert(position, List { id, items, more });
+                for list in &mut self.lists[position..] {
+                    list.is_nested = true;
+                }
+                let list = List {
+                    id,
+                    items,
+                    more,
+                    is_nested: false,
+                };
+                self.lists.insert(position, list);
 
                 Ok(id)
             }

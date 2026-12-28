@@ -84,6 +84,7 @@ const buttonActions: Record<string, string> = {
     sleep: 'Asked to sleep',
     add_wifi: 'Asked to add Wi-Fi',
     restart_playlist: 'Asked to start the playlist again',
+    next_page: 'Asked for the next page',
     rewind: 'Asked for the previous screen',
     guest_mode: 'Asked to turn guest mode on or off',
     toggle_hold: 'Asked to keep or stop keeping one screen',
