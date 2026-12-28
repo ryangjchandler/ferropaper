@@ -138,35 +138,35 @@ Ferropaper stores the code in its database with the release, commit and hash, so
 
 ### Writing a plugin
 
-A plugin exports a `render` function, and can export a `data` function to fetch what it shows:
+A plugin exports one object, with a `render` function that draws it. It can also have a `data` function to fetch what it shows:
 
 ```tsx
-export const refresh = 15 * 60;
+export default definePlugin({
+    refresh: 15 * 60,
 
-interface Office {
-    temperature: number;
-}
+    permissions: {
+        hosts: ['api.example.com'],
+        secrets: { OFFICE_TOKEN: 'api.example.com' },
+    },
 
-export const permissions: Permissions = {
-    hosts: ['api.example.com'],
-    secrets: { OFFICE_TOKEN: 'api.example.com' },
-};
+    async data() {
+        const response = await fetch('https://api.example.com/office', {
+            headers: { Authorization: `Bearer ${secret('OFFICE_TOKEN')}` },
+        });
+        const office: { temperature: number } = await response.json();
 
-export async function data(): Promise<Office> {
-    const response = await fetch('https://api.example.com/office', {
-        headers: { Authorization: `Bearer ${secret('OFFICE_TOKEN')}` },
-    });
-    return response.json();
-}
+        return office;
+    },
 
-export const render = ({ temperature }: Office) => (
-    <Frame title="Office">
-        <Text size="display">{temperature}°</Text>
-    </Frame>
-);
+    render: ({ temperature }) => (
+        <Frame title="Office">
+            <Text size="display">{temperature}°</Text>
+        </Frame>
+    ),
+});
 ```
 
-`refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. Both functions also receive the screen's `width`, `height`, `timezone` and [`settings`](#settings), as the last argument. `render` also gets `updated`, which is when the data was fetched, or `null` when the [status bar](#status-bar-widgets) says so. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
+`definePlugin` lets TypeScript work out what each function receives, as long as `data` comes before `render`. `refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. `data` and `render` also receive the screen's `width`, `height`, `timezone` and [`settings`](#settings), as the last argument. `render` also gets `updated`, which is when the data was fetched, or `null` when the [status bar](#status-bar-widgets) says so. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
 
 ### Writing in the browser
 
@@ -174,17 +174,21 @@ On the **Plugins** page, select **Write a plugin** to start from an example, a c
 
 ### Settings
 
-A plugin lists what people can choose in an export named `settings`:
+A plugin lists what people can choose in `settings`:
 
 ```tsx
-export const settings = {
-    room: { label: 'Room', default: 'Kitchen' },
-    unit: { label: 'Unit', default: 'c', options: { c: 'Celsius', f: 'Fahrenheit' } },
-    limit: { label: 'Limit', default: 21, min: 0, max: 40 },
-} satisfies Settings;
+export default definePlugin({
+    settings: {
+        room: { label: 'Room', default: 'Kitchen' },
+        unit: { label: 'Unit', default: 'c', options: { c: 'Celsius', f: 'Fahrenheit' } },
+        limit: { label: 'Limit', default: 21, min: 0, max: 40 },
+    },
 
-export function render(data: Office, { settings: { room, unit, limit } }: Screen<typeof settings>) {
+    render: (_, { settings: { room, unit, limit } }) => <Text>{room}</Text>,
+});
 ```
+
+Ferropaper reads `settings`, `permissions` and `webhook` without running the plugin, so write their values out in full.
 
 Each setting is text, a number, a switch or a list, whichever its `default` is. `options` limits text to a list, or gives a list its values, and `min` and `max` limit a number. Text can also be `multiline`, `optional`, or in a `format`: `date`, `time`, `url` or `timezone`. Any setting can have a `hint`, and can show only `when` others have certain values:
 
@@ -200,7 +204,7 @@ If an update removes an option someone chose, that screen goes back to the defau
 A plugin can fill a whole screen or share one with others. Say what each piece of text is for, and Ferropaper chooses a size that's readable on the device, wraps it, and shortens it with "…" when there isn't room:
 
 ```tsx
-export const render = (stories: Story[], { updated }: Screen) => (
+render: (stories, { updated }) => (
     <Frame title="News" note={updated && `Updated ${date(updated, '%H:%M')}`}>
         <List more>
             {stories.map(({ title, site }) => (
@@ -211,7 +215,7 @@ export const render = (stories: Story[], { updated }: Screen) => (
             ))}
         </List>
     </Frame>
-);
+),
 ```
 
 `<Text size>` is one of these, and `body` when you leave it out:
@@ -233,32 +237,34 @@ To show something different in a small space, use `width` and `height`: 800 × 4
 A `<List>` has pages without any work. For anything else, such as one photo at a time, call `pages` in `render` with how many there are. It returns the one to draw, counting from 1:
 
 ```tsx
-export const render = (days: Forecast[]) => <Day forecast={days[pages(days.length) - 1]} />;
+render: (days) => <Day forecast={days[pages(days.length) - 1]} />,
 ```
 
 ### Status bar widgets
 
-A plugin that exports `widget` can go in a device's [status bar](#device-settings). Return some text, or components for more:
+A plugin with a `widget` function can go in a device's [status bar](#device-settings). Return some text, or components for more:
 
 ```tsx
-export const widget = () => date('now', '%a %-d %b');
+export default definePlugin({
+    widget: () => date('now', '%a %-d %b'),
+});
 ```
 
 `widget` works like `render`, with the same `data`, `permissions` and `skip`. It also receives what the device last said about itself, where anything unknown is `null`, and its `updated` is when the oldest data on the screen was fetched:
 
 ```tsx
-export const widget = (_: null, { device: { battery, charging, wifi } }: WidgetScreen) =>
-    battery !== null && battery < 20 && <Text>Charge me</Text>;
+widget: (_, { device: { battery, charging, wifi } }) =>
+    battery !== null && battery < 20 && <Text>Charge me</Text>,
 ```
 
-`battery` is a percentage and `wifi` is in dBm. A widget is as wide as it needs to be and 28 pixels tall. Return nothing to leave it out. Widgets use their default settings and can't receive webhooks yet. A plugin can export both `widget` and `render`, and one with only `widget` stays out of playlists. `last-updated`, `wifi` and `battery` are short examples to copy.
+`battery` is a percentage and `wifi` is in dBm. A widget is as wide as it needs to be and 28 pixels tall. Return nothing to leave it out. Widgets use their default settings and can't receive webhooks yet. A plugin can have both `widget` and `render`, and one with only `widget` stays out of playlists. `last-updated`, `wifi` and `battery` are short examples to copy.
 
 ### Skipping
 
 When there's nothing worth showing, call `skip` with a reason, in `data` or `render`. The playlist moves on to the next screen and shows the reason:
 
 ```tsx
-export function render(trains: Train[]) {
+render(trains) {
     if (trains.length === 0) skip('No more trains today');
 ```
 
@@ -267,19 +273,21 @@ export function render(trains: Train[]) {
 `fetchImage` fetches a PNG, JPEG, WebP or GIF, and `<Image>` draws it. Black and white screens dither it:
 
 ```tsx
-export const data = () => fetchImage('https://example.com/photo.jpg');
+data: () => fetchImage('https://example.com/photo.jpg'),
 
-export const render = (photo: string, { width, height }: Screen) => <Image src={photo} width={width} height={height} />;
+render: (photo, { width, height }) => <Image src={photo} width={width} height={height} />,
 ```
 
 ### Webhooks
 
-A plugin that exports `webhook` can be sent what it shows, instead of fetching it. `webhook = 'data'` takes JSON and `webhook = 'image'` takes a picture:
+A plugin with a `webhook` can be sent what it shows, instead of fetching it. `webhook: 'data'` takes JSON and `webhook: 'image'` takes a picture:
 
 ```tsx
-export const webhook = 'data';
+export default definePlugin({
+    webhook: 'data',
 
-export const render = (_: null, { webhook }: Screen) => <Text size={80}>{webhook?.title ?? 'Waiting'}</Text>;
+    render: (_, { webhook }) => <Text size={80}>{webhook?.title ?? 'Waiting'}</Text>,
+});
 ```
 
 Each place in a playlist has its own address, shown under **Settings**. Anyone who knows it can change that screen. It accepts what TRMNL's [private plugins](https://docs.trmnl.com/go/private-plugins/webhooks) do:
@@ -296,13 +304,13 @@ Each request replaces the last. Add `"merge_strategy": "deep_merge"` to change o
 
 ### Hosts and secrets
 
-A plugin says which hosts it contacts and which secrets it sends them, in an export named `permissions`:
+A plugin says which hosts it contacts and which secrets it sends them, in `permissions`:
 
 ```tsx
-export const permissions: Permissions = {
+permissions: {
     hosts: ['api.example.com'],
     secrets: { OFFICE_TOKEN: 'api.example.com' },
-};
+},
 ```
 
 To contact an address that someone enters in a setting, name the setting in `addresses`, as in `addresses: ['feed']`. The setting needs `format: 'url'`.

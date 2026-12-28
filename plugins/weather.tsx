@@ -1,13 +1,3 @@
-export const settings = {
-    place: { label: 'Place', default: 'London' },
-    latitude: { label: 'Latitude', default: 51.5085, min: -90, max: 90 },
-    longitude: { label: 'Longitude', default: -0.1257, min: -180, max: 180 },
-} satisfies Settings;
-
-export const refresh = 15 * 60;
-
-export const permissions: Permissions = { hosts: ['api.open-meteo.com'] };
-
 interface Forecast {
     current: {
         temperature_2m: number;
@@ -24,118 +14,134 @@ interface Forecast {
     };
 }
 
-type Weather = DataOf<typeof data>;
-
-export async function data({ settings: { latitude, longitude } }: Screen<typeof settings>) {
-    const query = [
-        `latitude=${latitude}`,
-        `longitude=${longitude}`,
-        // Days start and end where the weather is.
-        'timezone=auto',
-        'forecast_days=5',
-        'current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m',
-        'daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
-    ];
-    const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query.join('&')}`);
-    if (!response.ok) throw new Error(`The weather service answered with status ${response.status}`);
-
-    const { current, daily }: Forecast = await response.json();
-
-    return {
-        temperature: Math.round(current.temperature_2m),
-        feelsLike: Math.round(current.apparent_temperature),
-        wind: Math.round(current.wind_speed_10m),
-        conditions: describe(current.weather_code),
-        days: daily.time.map((day, index) => ({
-            name: index === 0 ? 'Today' : date(day, '%A'),
-            shortName: index === 0 ? 'Today' : date(day, '%a'),
-            conditions: describe(daily.weather_code[index]),
-            high: Math.round(daily.temperature_2m_max[index]),
-            low: Math.round(daily.temperature_2m_min[index]),
-            rain: daily.precipitation_probability_max[index] ?? 0,
-        })),
-    };
+interface DayForecast {
+    name: string;
+    shortName: string;
+    conditions: ReturnType<typeof describe>;
+    high: number;
+    low: number;
+    rain: number;
 }
 
-export function render(
-    { temperature, feelsLike, wind, conditions, days }: Weather,
-    { width, height, updated, settings: { place } }: Screen<typeof settings>,
-) {
-    const isWide = width >= 600;
-    const isTall = height >= 420;
-    const isNarrow = width < 300;
-    const padding = isTall ? 32 : 24;
-    const gap = isTall ? 24 : 16;
-    const count = Math.min(days.length, Math.floor((width - 2 * padding + gap) / 120));
-    const dayWidth = (width - 2 * padding - (count - 1) * gap) / count;
+export default definePlugin({
+    refresh: 15 * 60,
 
-    const now = isWide ? (
-        <Row justify="between" align="center">
-            <Text font="serif" size={isTall ? 220 : 140} lineHeight={0.8}>
-                {temperature}°
-            </Text>
-            <Row gap={24} align="center">
-                <Column gap={4}>
-                    <Text size={isTall ? 36 : 28} align="end">
-                        {conditions.name}
-                    </Text>
-                    <Text size={isTall ? 20 : 16} align="end">
-                        Feels like {feelsLike}°
-                    </Text>
-                    <Text size={isTall ? 20 : 16} align="end">
-                        Wind {wind} km/h
-                    </Text>
-                </Column>
-                <Icon name={conditions.icon} size={isTall ? 128 : 80} />
-            </Row>
-        </Row>
-    ) : (
-        <Column gap={8}>
+    permissions: { hosts: ['api.open-meteo.com'] },
+
+    settings: {
+        place: { label: 'Place', default: 'London' },
+        latitude: { label: 'Latitude', default: 51.5085, min: -90, max: 90 },
+        longitude: { label: 'Longitude', default: -0.1257, min: -180, max: 180 },
+    },
+
+    async data({ settings: { latitude, longitude } }) {
+        const query = [
+            `latitude=${latitude}`,
+            `longitude=${longitude}`,
+            // Days start and end where the weather is.
+            'timezone=auto',
+            'forecast_days=5',
+            'current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m',
+            'daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+        ];
+        const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query.join('&')}`);
+        if (!response.ok) throw new Error(`The weather service answered with status ${response.status}`);
+
+        const { current, daily }: Forecast = await response.json();
+
+        return {
+            temperature: Math.round(current.temperature_2m),
+            feelsLike: Math.round(current.apparent_temperature),
+            wind: Math.round(current.wind_speed_10m),
+            conditions: describe(current.weather_code),
+            days: daily.time.map((day, index) => ({
+                name: index === 0 ? 'Today' : date(day, '%A'),
+                shortName: index === 0 ? 'Today' : date(day, '%a'),
+                conditions: describe(daily.weather_code[index]),
+                high: Math.round(daily.temperature_2m_max[index]),
+                low: Math.round(daily.temperature_2m_min[index]),
+                rain: daily.precipitation_probability_max[index] ?? 0,
+            })),
+        };
+    },
+
+    render({ temperature, feelsLike, wind, conditions, days }, { width, height, updated, settings: { place } }) {
+        const isWide = width >= 600;
+        const isTall = height >= 420;
+        const isNarrow = width < 300;
+        const padding = isTall ? 32 : 24;
+        const gap = isTall ? 24 : 16;
+        const count = Math.min(days.length, Math.floor((width - 2 * padding + gap) / 120));
+        const dayWidth = (width - 2 * padding - (count - 1) * gap) / count;
+
+        const now = isWide ? (
             <Row justify="between" align="center">
-                <Text font="serif" size={isNarrow ? 72 : 128} lineHeight={0.8}>
+                <Text font="serif" size={isTall ? 220 : 140} lineHeight={0.8}>
                     {temperature}°
                 </Text>
-                <Icon name={conditions.icon} size={isNarrow ? 48 : 80} />
+                <Row gap={24} align="center">
+                    <Column gap={4}>
+                        <Text size={isTall ? 36 : 28} align="end">
+                            {conditions.name}
+                        </Text>
+                        <Text size={isTall ? 20 : 16} align="end">
+                            Feels like {feelsLike}°
+                        </Text>
+                        <Text size={isTall ? 20 : 16} align="end">
+                            Wind {wind} km/h
+                        </Text>
+                    </Column>
+                    <Icon name={conditions.icon} size={isTall ? 128 : 80} />
+                </Row>
             </Row>
-            <Text size={28}>{conditions.name}</Text>
-            <Text size={16}>
-                Feels like {feelsLike}°, wind {wind} km/h
-            </Text>
-        </Column>
-    );
-
-    // A short, narrow space only has room for now.
-    if (!isWide && height < 360) {
-        return (
-            <Column padding={padding} justify="center">
-                {now}
+        ) : (
+            <Column gap={8}>
+                <Row justify="between" align="center">
+                    <Text font="serif" size={isNarrow ? 72 : 128} lineHeight={0.8}>
+                        {temperature}°
+                    </Text>
+                    <Icon name={conditions.icon} size={isNarrow ? 48 : 80} />
+                </Row>
+                <Text size={28}>{conditions.name}</Text>
+                <Text size={16}>
+                    Feels like {feelsLike}°, wind {wind} km/h
+                </Text>
             </Column>
         );
-    }
 
-    return (
-        <Column padding={padding} justify="between">
-            {now}
+        // A short, narrow space only has room for now.
+        if (!isWide && height < 360) {
+            return (
+                <Column padding={padding} justify="center">
+                    {now}
+                </Column>
+            );
+        }
 
-            <Column height={1} background="black" />
+        return (
+            <Column padding={padding} justify="between">
+                {now}
 
-            <Row gap={gap}>
-                {days.slice(0, count).map((day) => (
-                    <Day {...day} isShort={dayWidth < 120} isCompact={!isTall} />
-                ))}
-            </Row>
+                <Column height={1} background="black" />
 
-            {isTall && (
-                <Row justify="between">
-                    <Text size={12}>{place}</Text>
-                    {updated !== null && <Text size={12}>Updated {date(updated, '%H:%M')}</Text>}
+                <Row gap={gap}>
+                    {days.slice(0, count).map((day) => (
+                        <Day {...day} isShort={dayWidth < 120} isCompact={!isTall} />
+                    ))}
                 </Row>
-            )}
-        </Column>
-    );
-}
 
-type DayProps = Weather['days'][number] & { isShort: boolean; isCompact: boolean };
+                {isTall && (
+                    <Row justify="between">
+                        <Text size={12}>{place}</Text>
+                        {updated !== null && <Text size={12}>Updated {date(updated, '%H:%M')}</Text>}
+                    </Row>
+                )}
+            </Column>
+        );
+    },
+});
+
+type DayProps = DayForecast & { isShort: boolean; isCompact: boolean };
 
 function Day({ name, shortName, conditions, high, low, rain, isShort, isCompact }: DayProps) {
     if (isCompact) {

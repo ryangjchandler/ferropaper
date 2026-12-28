@@ -10,6 +10,9 @@ globalThis.h = (type, props, ...children) => {
 
 globalThis.Fragment = ({ children }) => children;
 
+// Only TypeScript needs this, to work out each function's types from the rest.
+globalThis.definePlugin = (plugin) => plugin;
+
 // Layout components are elements that Rust knows how to place.
 globalThis.Row = 'Row';
 globalThis.Column = 'Column';
@@ -111,7 +114,7 @@ globalThis.__data = async ({ data, refresh = 300 }, screen, previous) => {
 };
 
 globalThis.__render = async ({ render }, screen, data) => {
-    if (typeof render !== 'function') throw new TypeError('The plugin must export a `render` function');
+    if (typeof render !== 'function') throw new TypeError('The plugin needs a `render` function');
 
     const { data: stored, page: wanted, updated } = JSON.parse(data);
     page = wanted;
@@ -122,7 +125,7 @@ globalThis.__render = async ({ render }, screen, data) => {
 };
 
 globalThis.__widget = async ({ widget }, screen, data) => {
-    if (typeof widget !== 'function') throw new TypeError('The plugin must export a `widget` function');
+    if (typeof widget !== 'function') throw new TypeError('The plugin needs a `widget` function');
 
     const { data: stored, updated } = JSON.parse(data);
     const drawn = await orSkip(() => (stored?.__skip ? skip(stored.__skip) : widget(stored, { ...screen, updated })));

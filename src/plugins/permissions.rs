@@ -7,7 +7,7 @@ use url::Url;
 use super::access::host;
 use super::compiler;
 
-/// What a plugin asks for with its `permissions` export.
+/// What a plugin asks for in its `permissions`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, db::Json)]
 #[serde(default, deny_unknown_fields)]
 pub struct Permissions {
@@ -23,7 +23,7 @@ pub struct Permissions {
 impl Permissions {
     /// Read what a plugin asks for, without running it.
     pub fn requested(filename: &str, source: &str) -> Result<Self, String> {
-        let Some(value) = compiler::exported_value(filename, source, "permissions")? else {
+        let Some(value) = compiler::declared_value(filename, source, "permissions")? else {
             return Ok(Self::default());
         };
         let permissions: Self =

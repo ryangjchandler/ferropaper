@@ -550,12 +550,12 @@ async fn the_button_turns_pages(app: Application) {
     // The clock has no pages, `long` needs three for its items, and `photos` says it has two.
     install(
         "demo/long",
-        "export const render = () => <List more>{Array.from({ length: 30 }, (_, i) => <Text>Item {i + 1}</Text>)}</List>;",
+        "export default definePlugin({ render: () => <List more>{Array.from({ length: 30 }, (_, i) => <Text>Item {i + 1}</Text>)}</List> });",
     )
     .await;
     install(
         "demo/photos",
-        "export const render = () => <Text size=\"display\">{pages(2)}</Text>;",
+        "export default definePlugin({ render: () => <Text size=\"display\">{pages(2)}</Text> });",
     )
     .await;
     device.choose("special_function", "next_page").await;
@@ -796,11 +796,13 @@ async fn a_mirror_can_see_the_current_screen(app: Application) {
     app.assert_database_count("playlist_items", 0).await;
 }
 
-const SHOWS_WEBHOOK: &str = "export const webhook = 'data';
-export const render = (_: null, { webhook }: Screen) => {
-    if (!webhook) skip('Nothing was sent yet');
-    return <Text size={40}>{JSON.stringify(webhook)}</Text>;
-};";
+const SHOWS_WEBHOOK: &str = "export default definePlugin({
+            webhook: 'data',
+            render: (_: null, { webhook }: Screen) => {
+                if (!webhook) skip('Nothing was sent yet');
+                return <Text size={40}>{JSON.stringify(webhook)}</Text>;
+            },
+        });";
 
 async fn install(name: &str, code: &str) {
     create!(InstalledPlugin {
@@ -874,9 +876,11 @@ async fn data_can_be_fetched_again_before_it_is_due(app: Application) {
     at(&app, "2026-07-01T12:00:00Z");
     install(
         "someone/counter",
-        "export const refresh = 3600;
-        export const data = ({ previous }: any) => (previous ?? 0) + 1;
-        export const render = (count: number) => <Text size={99}>{count}</Text>;",
+        "export default definePlugin({
+            refresh: 3600,
+            data: ({ previous }: any) => (previous ?? 0) + 1,
+            render: (count: number) => <Text size={99}>{count}</Text>,
+        });",
     )
     .await;
     let device = Tester::new(&app, MAC).await;
@@ -1105,9 +1109,11 @@ async fn each_place_can_choose_how_often_it_fetches(app: Application) {
     at(&app, "2026-07-01T12:00:00Z");
     install(
         "someone/counter",
-        "export const refresh = 3600;
-        export async function data({ previous }: any) { return (previous ?? 0) + 1; }
-        export const render = (count: number) => <Text size={99}>{count}</Text>;",
+        "export default definePlugin({
+            refresh: 3600,
+            async data({ previous }: any) { return (previous ?? 0) + 1; },
+            render: (count: number) => <Text size={99}>{count}</Text>,
+        });",
     )
     .await;
     let device = Tester::new(&app, MAC).await;

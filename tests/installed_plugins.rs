@@ -10,8 +10,10 @@ const MAC: &str = "A4:CF:12:9B:03:7E";
 const FIRST: &str = "1111111111111111111111111111111111111111";
 const SECOND: &str = "2222222222222222222222222222222222222222";
 
-const TRAINS: &str = "export const settings = { station: { label: 'Station', default: 'Leeds' } };
-export const render = (_: unknown, { settings }: any) => <Text>{settings.station}</Text>;
+const TRAINS: &str = "export default definePlugin({
+    settings: { station: { label: 'Station', default: 'Leeds' } },
+    render: (_, { settings }) => <Text>{settings.station}</Text>,
+});
 ";
 
 /// Answer as GitHub does for `someone/trains`, where `v2` is an annotated tag and `v10` starts like `v1`.
@@ -97,7 +99,7 @@ async fn a_reviewed_release_can_be_installed_and_shown(app: Application) {
     assert_eq!(reviewed["review"]["version"], "v1");
     assert_eq!(reviewed["review"]["commit"], FIRST);
     assert_eq!(reviewed["review"]["installed_version"], Value::Null);
-    assert_eq!(reviewed["review"]["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(reviewed["review"]["lines"].as_array().unwrap().len(), 4);
     app.assert_database_count("installed_plugins", 0).await;
 
     install(&app, &reviewed).await.assert_redirect_to("/plugins");
@@ -145,7 +147,10 @@ async fn only_what_was_reviewed_is_installed(app: Application) {
     drop(http);
 
     // The same commit with other code, then the same code in another commit...
-    for (tag, code) in [("v1", "export const render = () => null;"), ("v2", TRAINS)] {
+    for (tag, code) in [
+        ("v1", "export default definePlugin({ render: () => null });"),
+        ("v2", TRAINS),
+    ] {
         let _http = github(tag, code);
 
         install(&app, &reviewed)
@@ -166,18 +171,21 @@ async fn an_update_shows_what_changed_and_keeps_settings(app: Application) {
     change_station(&app, &setup, "York").await;
     drop(http);
 
-    let added = "export const permissions = { hosts: ['trains.example'] };\n";
-    let _http = github("v2", &format!("{added}{TRAINS}"));
+    let added = "({\n    permissions: { hosts: ['trains.example'] },";
+    let _http = github("v2", &TRAINS.replacen("({", added, 1));
     let reviewed = review(&app, "someone/trains").await;
     let update = &reviewed["review"];
     assert_eq!(update["commit"], SECOND);
     assert_eq!(update["installed_version"], "v1");
     assert_eq!(update["is_replaced"], false);
     assert_eq!(update["permissions"]["hosts"][0]["is_new"], true);
-    let line = &update["lines"][0];
-    assert_eq!((&line["kind"], &line["number"]), (&json!("added"), &json!(1)));
-    assert_eq!(line["parts"][0], json!({ "kind": "keyword", "text": "export" }));
-    assert_eq!(update["lines"][1]["kind"], "same");
+    let line = &update["lines"][1];
+    assert_eq!((&line["kind"], &line["number"]), (&json!("added"), &json!(2)));
+    assert_eq!(
+        update["lines"][0]["parts"][0],
+        json!({ "kind": "keyword", "text": "export" })
+    );
+    assert_eq!(update["lines"][2]["kind"], "same");
 
     // Looking at an update doesn't install it...
     let home = app.get("/plugins").await;
@@ -210,7 +218,7 @@ async fn a_repository_can_have_several_plugins(app: Application) {
         .with(&format!("/{FIRST}/trains/plugin.tsx"), TRAINS)
         .with(
             &format!("/{FIRST}/uk/buses/plugin.jsx"),
-            "export const render = () => { throw new Error('No buses'); };",
+            "export default definePlugin({ render: () => { throw new Error('No buses'); } });",
         )
         .with("*", 404);
 
@@ -329,11 +337,24 @@ async fn problems_with_a_release_are_explained(app: Application) {
     }
 
     for (code, expected) in [
-        ("export const render = (", "plugin.tsx:1"),
-        ("// \u{202e}\nexport const render = () => null;", "Line 1 has a hidden"),
-        ("\r\n// \rexport const render = () => null;", "Line 2 has a hidden"),
-        ("// \u{2028}export const render = () => null;", "Line 1 has a hidden"),
-        ("export const permissions = { hosts: [host] };", "out in full"),
+        ("export default definePlugin({", "plugin.tsx:1"),
+        ("export const render = () => null;", "export default definePlugin"),
+        (
+            "// \u{202e}\nexport default definePlugin({ render: () => null });",
+            "Line 1 has a hidden",
+        ),
+        (
+            "\r\n// \rexport default definePlugin({ render: () => null });",
+            "Line 2 has a hidden",
+        ),
+        (
+            "// \u{2028}export default definePlugin({ render: () => null });",
+            "Line 1 has a hidden",
+        ),
+        (
+            "export default definePlugin({ permissions: { hosts: [host] } });",
+            "out in full",
+        ),
         (&"/".repeat(256 * 1024 + 1), "more than 256 KB"),
     ] {
         let _http = github("v1", code);

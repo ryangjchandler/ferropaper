@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use laravel::time::{Timestamp, civil};
 use rquickjs::convert::List;
-use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Module, Object, Promise, Runtime};
+use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Module, Promise, Runtime, Value};
 use serde::Serialize;
 use tokio::runtime::Handle;
 
@@ -39,7 +39,7 @@ pub struct Call<'a> {
     pub messages: &'a Rc<RefCell<Vec<Message>>>,
 }
 
-/// Call one of the prelude's functions with a plugin's exports. This blocks, and needs a Tokio runtime for `fetch`.
+/// Call one of the prelude's functions with a plugin's default export. This blocks, and needs a Tokio runtime for `fetch`.
 pub fn call(
     Call {
         filename,
@@ -148,11 +148,11 @@ pub fn call(
             evaluated.finish::<()>()?;
 
             let screen = ctx.json_parse(*screen)?;
-            let exports: Object = module.namespace()?;
+            let exported: Value = module.namespace()?.get("default")?;
 
             globals
                 .get::<_, Function>(function)?
-                .call::<_, Promise>((exports, screen, data))?
+                .call::<_, Promise>((exported, screen, data))?
                 .finish()
         };
 

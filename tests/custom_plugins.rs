@@ -39,8 +39,10 @@ async fn a_plugin_can_be_written_in_the_browser(app: Application) {
 
     save(
         &app,
-        "export const data = () => { console.log('got', { a: 1 }); return { b: 2 }; };
-        export const render = () => { console.warn('drawing'); return <Text>x</Text>; };",
+        "export default definePlugin({
+            data: () => { console.log('got', { a: 1 }); return { b: 2 }; },
+            render: () => { console.warn('drawing'); return <Text>x</Text>; },
+        });",
     )
     .await;
     let result = run(&app).await;
@@ -52,7 +54,7 @@ async fn a_plugin_can_be_written_in_the_browser(app: Application) {
     assert_eq!(result["data"], "{\n  \"b\": 2\n}");
 
     // Work that isn't finished can be saved, and says what's wrong...
-    save(&app, "export const render = () => {\n  nope();\n};").await;
+    save(&app, "export default definePlugin({ render: () => {\n  nope();\n} });").await;
     let result = run(&app).await;
     assert_eq!(result["problem"], "demo.tsx:2:3: nope is not defined");
     assert_eq!(result["image"], Value::Null);
@@ -83,9 +85,11 @@ async fn names_are_checked_when_a_plugin_is_created(app: Application) {
 #[laravel::test]
 async fn a_written_plugin_still_waits_to_be_allowed(app: Application) {
     let requests = client::fake().with("example.com/*", client::response().body("hello"));
-    let asks = "export const permissions = { hosts: ['example.com'] };
-        export const data = async () => (await fetch('https://example.com/a')).text();
-        export const render = (text) => <Text>{text}</Text>;";
+    let asks = "export default definePlugin({
+            permissions: { hosts: ['example.com'] },
+            data: async () => (await fetch('https://example.com/a')).text(),
+            render: (text) => <Text>{text}</Text>,
+        });";
     create!(CustomPlugin {
         name: "demo",
         code: asks

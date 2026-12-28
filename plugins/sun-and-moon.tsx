@@ -1,136 +1,135 @@
-export const settings = {
-    place: { label: 'Place', default: 'London' },
-    latitude: { label: 'Latitude', default: 51.5085, min: -90, max: 90 },
-    longitude: { label: 'Longitude', default: -0.1257, min: -180, max: 180 },
-} satisfies Settings;
-
-export const refresh = 30 * 60;
-
-export const permissions: Permissions = { hosts: ['api.open-meteo.com'] };
-
 interface Forecast {
     utc_offset_seconds: number;
     daily: { sunrise: string[]; sunset: string[]; daylight_duration: number[] };
 }
 
-export async function data({ settings: { latitude, longitude } }: Screen<typeof settings>) {
-    const query = [
-        `latitude=${latitude}`,
-        `longitude=${longitude}`,
-        // Show the times that clocks there show.
-        'timezone=auto',
-        'past_days=1',
-        'forecast_days=1',
-        'daily=sunrise,sunset,daylight_duration',
-    ];
-    const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query.join('&')}`);
-    if (!response.ok) throw new Error(`The weather service answered with status ${response.status}`);
+export default definePlugin({
+    refresh: 30 * 60,
 
-    const { daily, utc_offset_seconds }: Forecast = await response.json();
-    const [yesterday, today] = daily.daylight_duration;
+    permissions: { hosts: ['api.open-meteo.com'] },
 
-    return {
-        sunrise: daily.sunrise[1].slice(11),
-        sunset: daily.sunset[1].slice(11),
-        daylight: today,
-        change: today - yesterday,
-        utcOffset: utc_offset_seconds,
-    };
-}
+    settings: {
+        place: { label: 'Place', default: 'London' },
+        latitude: { label: 'Latitude', default: 51.5085, min: -90, max: 90 },
+        longitude: { label: 'Longitude', default: -0.1257, min: -180, max: 180 },
+    },
 
-export function render(
-    { sunrise, sunset, daylight, change, utcOffset }: DataOf<typeof data>,
-    { width, height, settings: { place, latitude } }: Screen<typeof settings>,
-) {
-    const now = Date.now();
-    const angle = moonAngle(now);
-    const minutes = Math.round(daylight / 60);
-    const isWide = width >= 600;
-    const isTall = height >= 420;
-    const padding = isTall ? 32 : 24;
-    const time = timeAt(now, utcOffset);
+    async data({ settings: { latitude, longitude } }) {
+        const query = [
+            `latitude=${latitude}`,
+            `longitude=${longitude}`,
+            // Show the times that clocks there show.
+            'timezone=auto',
+            'past_days=1',
+            'forecast_days=1',
+            'daily=sunrise,sunset,daylight_duration',
+        ];
+        const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query.join('&')}`);
+        if (!response.ok) throw new Error(`The weather service answered with status ${response.status}`);
 
-    const footer = (
-        <Column gap={12}>
-            <Column height={1} background="black" />
-            <Row justify="between" align="end" gap={16}>
-                <Text size={isWide ? 20 : 16}>
-                    {Math.floor(minutes / 60)} h {minutes % 60} min of daylight, {describeChange(change)}
-                </Text>
-                <Text size={14}>{place}</Text>
-            </Row>
-        </Column>
-    );
+        const { daily, utc_offset_seconds }: Forecast = await response.json();
+        const [yesterday, today] = daily.daylight_duration;
 
-    if (isWide && isTall) {
-        return (
-            <Column padding={padding} justify="between">
-                <Row gap={40}>
-                    <Column width={440} gap={16}>
-                        <SunPath sunrise={sunrise} sunset={sunset} time={time} width={440} height={220} />
-                        <Times sunrise={sunrise} sunset={sunset} size={72} />
-                    </Column>
-                    <Column grow={1} gap={16} align="center">
-                        <Moon angle={angle} isSouthern={latitude < 0} size={196} />
-                        <Text font="serif" size={36} lineHeight={1} align="center">
-                            {phaseName(angle)}
-                        </Text>
-                        <Column gap={2}>
-                            <Text align="center">Full moon {nextPhase(now, 180)}</Text>
-                            <Text align="center">New moon {nextPhase(now, 360)}</Text>
-                        </Column>
-                    </Column>
+        return {
+            sunrise: daily.sunrise[1].slice(11),
+            sunset: daily.sunset[1].slice(11),
+            daylight: today,
+            change: today - yesterday,
+            utcOffset: utc_offset_seconds,
+        };
+    },
+
+    render({ sunrise, sunset, daylight, change, utcOffset }, { width, height, settings: { place, latitude } }) {
+        const now = Date.now();
+        const angle = moonAngle(now);
+        const minutes = Math.round(daylight / 60);
+        const isWide = width >= 600;
+        const isTall = height >= 420;
+        const padding = isTall ? 32 : 24;
+        const time = timeAt(now, utcOffset);
+
+        const footer = (
+            <Column gap={12}>
+                <Column height={1} background="black" />
+                <Row justify="between" align="end" gap={16}>
+                    <Text size={isWide ? 20 : 16}>
+                        {Math.floor(minutes / 60)} h {minutes % 60} min of daylight, {describeChange(change)}
+                    </Text>
+                    <Text size={14}>{place}</Text>
                 </Row>
-                {footer}
             </Column>
         );
-    }
 
-    const pathWidth = isWide ? 440 : width - 2 * padding;
-    const timesSize = isTall ? 56 : 48;
-    const hasMoon = !isWide && height >= 360;
-    // Flatter than the full-size arc where there's too little height for it and what's below.
-    const room = height - 2 * padding - (32 + timesSize) - (hasMoon ? 108 : 0) - (isTall ? 65 : 0);
-    const pathHeight = Math.min(220, Math.round(pathWidth / 2), room);
-    const sun = (
-        <Column width={pathWidth} gap={12}>
-            <SunPath sunrise={sunrise} sunset={sunset} time={time} width={pathWidth} height={pathHeight} />
-            <Times sunrise={sunrise} sunset={sunset} size={timesSize} />
-        </Column>
-    );
-
-    if (isWide) {
-        return (
-            <Row padding={padding} gap={40} align="center">
-                {sun}
-                <Column grow={1} gap={12} align="center">
-                    <Moon angle={angle} isSouthern={latitude < 0} size={Math.min(196, height - 2 * padding - 40)} />
-                    <Text font="serif" size={28} lineHeight={1} align="center">
-                        {phaseName(angle)}
-                    </Text>
+        if (isWide && isTall) {
+            return (
+                <Column padding={padding} justify="between">
+                    <Row gap={40}>
+                        <Column width={440} gap={16}>
+                            <SunPath sunrise={sunrise} sunset={sunset} time={time} width={440} height={220} />
+                            <Times sunrise={sunrise} sunset={sunset} size={72} />
+                        </Column>
+                        <Column grow={1} gap={16} align="center">
+                            <Moon angle={angle} isSouthern={latitude < 0} size={196} />
+                            <Text font="serif" size={36} lineHeight={1} align="center">
+                                {phaseName(angle)}
+                            </Text>
+                            <Column gap={2}>
+                                <Text align="center">Full moon {nextPhase(now, 180)}</Text>
+                                <Text align="center">New moon {nextPhase(now, 360)}</Text>
+                            </Column>
+                        </Column>
+                    </Row>
+                    {footer}
                 </Column>
-            </Row>
-        );
-    }
+            );
+        }
 
-    return (
-        <Column padding={padding} justify="between">
-            {sun}
-            {hasMoon && (
-                <Row gap={20} align="center">
-                    <Moon angle={angle} isSouthern={latitude < 0} size={96} />
-                    <Column gap={4}>
-                        <Text font="serif" size={32} lineHeight={1}>
+        const pathWidth = isWide ? 440 : width - 2 * padding;
+        const timesSize = isTall ? 56 : 48;
+        const hasMoon = !isWide && height >= 360;
+        // Flatter than the full-size arc where there's too little height for it and what's below.
+        const room = height - 2 * padding - (32 + timesSize) - (hasMoon ? 108 : 0) - (isTall ? 65 : 0);
+        const pathHeight = Math.min(220, Math.round(pathWidth / 2), room);
+        const sun = (
+            <Column width={pathWidth} gap={12}>
+                <SunPath sunrise={sunrise} sunset={sunset} time={time} width={pathWidth} height={pathHeight} />
+                <Times sunrise={sunrise} sunset={sunset} size={timesSize} />
+            </Column>
+        );
+
+        if (isWide) {
+            return (
+                <Row padding={padding} gap={40} align="center">
+                    {sun}
+                    <Column grow={1} gap={12} align="center">
+                        <Moon angle={angle} isSouthern={latitude < 0} size={Math.min(196, height - 2 * padding - 40)} />
+                        <Text font="serif" size={28} lineHeight={1} align="center">
                             {phaseName(angle)}
                         </Text>
-                        <Text size={14}>Full moon {nextPhase(now, 180)}</Text>
                     </Column>
                 </Row>
-            )}
-            {isTall && footer}
-        </Column>
-    );
-}
+            );
+        }
+
+        return (
+            <Column padding={padding} justify="between">
+                {sun}
+                {hasMoon && (
+                    <Row gap={20} align="center">
+                        <Moon angle={angle} isSouthern={latitude < 0} size={96} />
+                        <Column gap={4}>
+                            <Text font="serif" size={32} lineHeight={1}>
+                                {phaseName(angle)}
+                            </Text>
+                            <Text size={14}>Full moon {nextPhase(now, 180)}</Text>
+                        </Column>
+                    </Row>
+                )}
+                {isTall && footer}
+            </Column>
+        );
+    },
+});
 
 function Times({ sunrise, sunset, size }: { sunrise: string; sunset: string; size: number }) {
     return (

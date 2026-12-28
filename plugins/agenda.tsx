@@ -1,32 +1,3 @@
-export const settings = {
-    calendars: {
-        label: 'Calendar addresses',
-        default: '',
-        multiline: true,
-        optional: true,
-        format: 'url',
-        hint: 'One ICS address for each line, such as the secret address of a Google, iCloud or Outlook calendar.',
-    },
-    view: {
-        label: 'View',
-        default: 'agenda',
-        options: { agenda: 'Upcoming events', today: 'Today only', week: 'Week', month: 'Month' },
-    },
-    days: { label: 'Days ahead', default: 14, min: 1, max: 60, when: { view: 'agenda' } },
-    weekStart: { label: 'Weeks start on', default: 'monday', options: { monday: 'Monday', sunday: 'Sunday' } },
-    clock: { label: 'Times', default: '24', options: { '24': '24-hour, like 14:30', '12': '12-hour, like 2:30 pm' } },
-    ignore: {
-        label: 'Words to ignore',
-        default: '',
-        optional: true,
-        hint: 'Leave out events with any of these words in their title, separated by commas.',
-    },
-} satisfies Settings;
-
-export const refresh = 15 * 60;
-
-export const permissions: Permissions = { addresses: ['calendars'] };
-
 interface Agenda {
     events: Event[];
     /** How many calendars couldn't be read. */
@@ -46,79 +17,236 @@ interface Event {
 
 const dayLength = 24 * 60 * 60 * 1000;
 
-export async function data({
-    width,
-    timezone,
-    previous,
-    settings: { calendars, view, days, weekStart, ignore },
-}: Screen<typeof settings>): Promise<Agenda | null> {
-    const addresses = calendars
-        .split('\n')
-        .map((address) => address.trim())
-        .filter(Boolean);
-    if (addresses.length === 0) return null;
+export default definePlugin({
+    refresh: 15 * 60,
 
-    const [first, end] = range(view, date('now', '%Y-%m-%d'), weekStart, width, days);
-    const window = { first: naive(first), end: naive(end), from: fromLocal(naive(first)), to: fromLocal(naive(end)) };
-    const ignored = ignore
-        .toLowerCase()
-        .split(',')
-        .map((word) => word.trim())
-        .filter(Boolean);
+    permissions: { addresses: ['calendars'] },
 
-    const found: Occurrence[] = [];
-    let failed = 0;
-    let reason = '';
-    for (const address of addresses) {
-        try {
-            // Calendar apps hand out webcal addresses, which are ordinary web addresses underneath.
-            const response = await fetch(address.replace(/^webcal:/i, 'https:'));
-            if (!response.ok) throw new Error(`status ${response.status}`);
+    settings: {
+        calendars: {
+            label: 'Calendar addresses',
+            default: '',
+            multiline: true,
+            optional: true,
+            format: 'url',
+            hint: 'One ICS address for each line, such as the secret address of a Google, iCloud or Outlook calendar.',
+        },
+        view: {
+            label: 'View',
+            default: 'agenda',
+            options: { agenda: 'Upcoming events', today: 'Today only', week: 'Week', month: 'Month' },
+        },
+        days: { label: 'Days ahead', default: 14, min: 1, max: 60, when: { view: 'agenda' } },
+        weekStart: { label: 'Weeks start on', default: 'monday', options: { monday: 'Monday', sunday: 'Sunday' } },
+        clock: {
+            label: 'Times',
+            default: '24',
+            options: { '24': '24-hour, like 14:30', '12': '12-hour, like 2:30 pm' },
+        },
+        ignore: {
+            label: 'Words to ignore',
+            default: '',
+            optional: true,
+            hint: 'Leave out events with any of these words in their title, separated by commas.',
+        },
+    },
 
-            found.push(...occurrences(await response.text(), window, timezone));
-        } catch (error) {
-            failed++;
-            reason = error instanceof Error ? error.message : String(error);
+    async data({
+        width,
+        timezone,
+        previous,
+        settings: { calendars, view, days, weekStart, ignore },
+    }): Promise<Agenda | null> {
+        const addresses = calendars
+            .split('\n')
+            .map((address) => address.trim())
+            .filter(Boolean);
+        if (addresses.length === 0) return null;
+
+        const [first, end] = range(view, date('now', '%Y-%m-%d'), weekStart, width, days);
+        const window = {
+            first: naive(first),
+            end: naive(end),
+            from: fromLocal(naive(first)),
+            to: fromLocal(naive(end)),
+        };
+        const ignored = ignore
+            .toLowerCase()
+            .split(',')
+            .map((word) => word.trim())
+            .filter(Boolean);
+
+        const found: Occurrence[] = [];
+        let failed = 0;
+        let reason = '';
+        for (const address of addresses) {
+            try {
+                // Calendar apps hand out webcal addresses, which are ordinary web addresses underneath.
+                const response = await fetch(address.replace(/^webcal:/i, 'https:'));
+                if (!response.ok) throw new Error(`status ${response.status}`);
+
+                found.push(...occurrences(await response.text(), window, timezone));
+            } catch (error) {
+                failed++;
+                reason = error instanceof Error ? error.message : String(error);
+            }
         }
-    }
-    if (failed === addresses.length) {
-        if (previous) return { ...previous, failed };
-        throw new Error(`The calendar couldn't be read: ${reason}`);
-    }
+        if (failed === addresses.length) {
+            if (previous) return { ...previous, failed };
+            throw new Error(`The calendar couldn't be read: ${reason}`);
+        }
 
-    const events: Event[] = found
-        .filter(({ title }) => !ignored.some((word) => title.toLowerCase().includes(word)))
-        .map(({ title, location, isAllDay, begins, ends }) => {
-            if (isAllDay) {
-                const lastDay = iso(Math.max(begins, ends - dayLength)).slice(0, 10);
+        const events: Event[] = found
+            .filter(({ title }) => !ignored.some((word) => title.toLowerCase().includes(word)))
+            .map(({ title, location, isAllDay, begins, ends }) => {
+                if (isAllDay) {
+                    const lastDay = iso(Math.max(begins, ends - dayLength)).slice(0, 10);
+
+                    return {
+                        title,
+                        location,
+                        startDay: iso(begins).slice(0, 10),
+                        lastDay,
+                        startTime: '',
+                        endTime: '',
+                        endsAt: fromLocal(naive(lastDay) + dayLength),
+                    };
+                }
+                const last = iso(Math.max(begins, ends - 60 * 1000));
 
                 return {
                     title,
                     location,
-                    startDay: iso(begins).slice(0, 10),
-                    lastDay,
-                    startTime: '',
-                    endTime: '',
-                    endsAt: fromLocal(naive(lastDay) + dayLength),
+                    startDay: date(iso(begins), '%Y-%m-%d'),
+                    lastDay: date(last, '%Y-%m-%d'),
+                    startTime: date(iso(begins), '%H:%M'),
+                    endTime: ends > begins ? date(iso(ends), '%H:%M') : '',
+                    endsAt: ends,
                 };
-            }
-            const last = iso(Math.max(begins, ends - 60 * 1000));
+            })
+            .sort((a, b) => `${a.startDay} ${a.startTime}`.localeCompare(`${b.startDay} ${b.startTime}`))
+            .slice(0, 300);
 
-            return {
-                title,
-                location,
-                startDay: date(iso(begins), '%Y-%m-%d'),
-                lastDay: date(last, '%Y-%m-%d'),
-                startTime: date(iso(begins), '%H:%M'),
-                endTime: ends > begins ? date(iso(ends), '%H:%M') : '',
-                endsAt: ends,
-            };
-        })
-        .sort((a, b) => `${a.startDay} ${a.startTime}`.localeCompare(`${b.startDay} ${b.startTime}`))
-        .slice(0, 300);
+        return { events, failed };
+    },
 
-    return { events, failed };
-}
+    render(agenda: Agenda | null, { width, height, settings: { view, weekStart, clock } }) {
+        if (!agenda) {
+            return (
+                <Column padding={24} gap={12} align="center" justify="center">
+                    <Text font="serif" size={width >= 600 ? 56 : 40} lineHeight={1} align="center">
+                        Agenda
+                    </Text>
+                    <Text size={16} align="center">
+                        Add the address of a calendar in this screen's settings
+                    </Text>
+                </Column>
+            );
+        }
+
+        const today = date('now', '%Y-%m-%d');
+        const isWide = width >= 600;
+        const isTall = height >= 420;
+        const padding = isTall ? 28 : 20;
+        const format = (time: string) => clockTime(time, clock);
+        const [first, end] = range(view, today, weekStart, width, 0);
+        const note =
+            agenda.failed > 0 &&
+            `${agenda.failed} ${agenda.failed === 1 ? "calendar couldn't" : "calendars couldn't"} be read`;
+
+        if (view === 'week' || view === 'month') {
+            const days = Array.from({ length: daysBetween(first, end) }, (_, index) => addDays(first, index));
+            const onDay = (day: string) =>
+                agenda.events.filter(({ startDay, lastDay }) => startDay <= day && day <= lastDay);
+            const inner = { width: width - 2 * padding, height: height - 2 * padding };
+
+            return view === 'week' ? (
+                <Week days={days} today={today} onDay={onDay} format={format} {...inner} padding={padding} />
+            ) : (
+                <Month
+                    days={days}
+                    today={today}
+                    onDay={onDay}
+                    upcoming={agenda.events.filter(({ endsAt }) => endsAt > Date.now())}
+                    format={format}
+                    {...inner}
+                    padding={padding}
+                    note={note}
+                />
+            );
+        }
+
+        const isToday = view === 'today';
+        const events = agenda.events.filter(
+            ({ endsAt, startDay }) => endsAt > Date.now() && (!isToday || startDay <= today),
+        );
+        const todays = agenda.events.filter(({ startDay, lastDay }) => startDay <= today && today <= lastDay).length;
+        const summary = todays === 0 ? 'Nothing today' : `${todays} ${todays === 1 ? 'event' : 'events'} today`;
+        const panel = isTall ? 220 : 170;
+        // Narrow screens put the date in a heading above the events instead.
+        const heading = isWide ? 0 : 52;
+        const listWidth = isWide ? width - panel - 2 * padding : width - 2 * padding;
+        const listHeight = height - 2 * padding - heading - (note ? 20 : 0);
+
+        const list =
+            events.length === 0 ? (
+                <Column grow={1} justify="center" align="center" gap={8}>
+                    <Text font="serif" size={isWide && isTall ? 48 : 32} align="center">
+                        {isToday ? (todays > 0 ? 'Nothing more today' : 'Nothing today') : 'Nothing coming up'}
+                    </Text>
+                </Column>
+            ) : (
+                <List
+                    events={events}
+                    today={today}
+                    width={listWidth}
+                    height={listHeight}
+                    format={format}
+                    isLarge={isToday}
+                />
+            );
+
+        return (
+            <Row>
+                {isWide && (
+                    <Column width={panel} padding={isTall ? 28 : 20} justify="between" background="black">
+                        <Text font="serif" size={isTall ? 40 : 28} lineHeight={1} color="white">
+                            {date(today, '%A')}
+                        </Text>
+                        <Text font="serif" size={isTall ? 180 : 96} lineHeight={0.8} color="white">
+                            {Number(today.slice(8))}
+                        </Text>
+                        <Column gap={6}>
+                            <Text font="serif" size={isTall ? 28 : 22} lineHeight={1} color="white">
+                                {date(today, '%B %Y')}
+                            </Text>
+                            <Text size={13} color="white">
+                                {summary}
+                            </Text>
+                        </Column>
+                    </Column>
+                )}
+                <Column grow={1} padding={padding} gap={isWide ? 0 : 12}>
+                    {!isWide && (
+                        <Column gap={10}>
+                            <Row justify="between" align="end">
+                                <Text font="serif" size={32} lineHeight={1}>
+                                    {date(today, '%A')}
+                                </Text>
+                                <Text font="serif" size={24} lineHeight={1}>
+                                    {date(today, width < 300 ? '%-d %b' : '%-d %B')}
+                                </Text>
+                            </Row>
+                            <Column height={2} background="black" />
+                        </Column>
+                    )}
+                    {list}
+                    {note ? <Text size={13}>{note}</Text> : null}
+                </Column>
+            </Row>
+        );
+    },
+});
 
 /** The days a view covers, from the first to the day after the last. */
 function range(view: string, today: string, weekStart: string, width: number, days: number): [string, string] {
@@ -135,126 +263,6 @@ function range(view: string, today: string, weekStart: string, width: number, da
     const weeks = Math.ceil((daysBetween(first, today.slice(0, 8) + '01') + length) / 7);
 
     return [first, addDays(first, weeks * 7)];
-}
-
-export function render(
-    agenda: Agenda | null,
-    { width, height, settings: { view, weekStart, clock } }: Screen<typeof settings>,
-) {
-    if (!agenda) {
-        return (
-            <Column padding={24} gap={12} align="center" justify="center">
-                <Text font="serif" size={width >= 600 ? 56 : 40} lineHeight={1} align="center">
-                    Agenda
-                </Text>
-                <Text size={16} align="center">
-                    Add the address of a calendar in this screen's settings
-                </Text>
-            </Column>
-        );
-    }
-
-    const today = date('now', '%Y-%m-%d');
-    const isWide = width >= 600;
-    const isTall = height >= 420;
-    const padding = isTall ? 28 : 20;
-    const format = (time: string) => clockTime(time, clock);
-    const [first, end] = range(view, today, weekStart, width, 0);
-    const note =
-        agenda.failed > 0 &&
-        `${agenda.failed} ${agenda.failed === 1 ? "calendar couldn't" : "calendars couldn't"} be read`;
-
-    if (view === 'week' || view === 'month') {
-        const days = Array.from({ length: daysBetween(first, end) }, (_, index) => addDays(first, index));
-        const onDay = (day: string) =>
-            agenda.events.filter(({ startDay, lastDay }) => startDay <= day && day <= lastDay);
-        const inner = { width: width - 2 * padding, height: height - 2 * padding };
-
-        return view === 'week' ? (
-            <Week days={days} today={today} onDay={onDay} format={format} {...inner} padding={padding} />
-        ) : (
-            <Month
-                days={days}
-                today={today}
-                onDay={onDay}
-                upcoming={agenda.events.filter(({ endsAt }) => endsAt > Date.now())}
-                format={format}
-                {...inner}
-                padding={padding}
-                note={note}
-            />
-        );
-    }
-
-    const isToday = view === 'today';
-    const events = agenda.events.filter(
-        ({ endsAt, startDay }) => endsAt > Date.now() && (!isToday || startDay <= today),
-    );
-    const todays = agenda.events.filter(({ startDay, lastDay }) => startDay <= today && today <= lastDay).length;
-    const summary = todays === 0 ? 'Nothing today' : `${todays} ${todays === 1 ? 'event' : 'events'} today`;
-    const panel = isTall ? 220 : 170;
-    // Narrow screens put the date in a heading above the events instead.
-    const heading = isWide ? 0 : 52;
-    const listWidth = isWide ? width - panel - 2 * padding : width - 2 * padding;
-    const listHeight = height - 2 * padding - heading - (note ? 20 : 0);
-
-    const list =
-        events.length === 0 ? (
-            <Column grow={1} justify="center" align="center" gap={8}>
-                <Text font="serif" size={isWide && isTall ? 48 : 32} align="center">
-                    {isToday ? (todays > 0 ? 'Nothing more today' : 'Nothing today') : 'Nothing coming up'}
-                </Text>
-            </Column>
-        ) : (
-            <List
-                events={events}
-                today={today}
-                width={listWidth}
-                height={listHeight}
-                format={format}
-                isLarge={isToday}
-            />
-        );
-
-    return (
-        <Row>
-            {isWide && (
-                <Column width={panel} padding={isTall ? 28 : 20} justify="between" background="black">
-                    <Text font="serif" size={isTall ? 40 : 28} lineHeight={1} color="white">
-                        {date(today, '%A')}
-                    </Text>
-                    <Text font="serif" size={isTall ? 180 : 96} lineHeight={0.8} color="white">
-                        {Number(today.slice(8))}
-                    </Text>
-                    <Column gap={6}>
-                        <Text font="serif" size={isTall ? 28 : 22} lineHeight={1} color="white">
-                            {date(today, '%B %Y')}
-                        </Text>
-                        <Text size={13} color="white">
-                            {summary}
-                        </Text>
-                    </Column>
-                </Column>
-            )}
-            <Column grow={1} padding={padding} gap={isWide ? 0 : 12}>
-                {!isWide && (
-                    <Column gap={10}>
-                        <Row justify="between" align="end">
-                            <Text font="serif" size={32} lineHeight={1}>
-                                {date(today, '%A')}
-                            </Text>
-                            <Text font="serif" size={24} lineHeight={1}>
-                                {date(today, width < 300 ? '%-d %b' : '%-d %B')}
-                            </Text>
-                        </Row>
-                        <Column height={2} background="black" />
-                    </Column>
-                )}
-                {list}
-                {note ? <Text size={13}>{note}</Text> : null}
-            </Column>
-        </Row>
-    );
 }
 
 interface ListProps {

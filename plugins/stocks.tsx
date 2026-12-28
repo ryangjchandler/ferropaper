@@ -1,15 +1,3 @@
-export const settings = {
-    symbols: {
-        label: 'Symbols',
-        default: 'AAPL, MSFT, GOOGL, AMZN, NVDA, TSLA',
-        hint: 'Up to 12, as Yahoo Finance writes them, such as AAPL, VOD.L, ^FTSE or EURUSD=X.',
-    },
-} satisfies Settings;
-
-export const refresh = 15 * 60;
-
-export const permissions: Permissions = { hosts: ['query1.finance.yahoo.com'] };
-
 interface Quote {
     chart: {
         result:
@@ -30,15 +18,61 @@ interface Quote {
     };
 }
 
-export async function data({ settings: { symbols } }: Screen<typeof settings>) {
-    const wanted = symbols
-        .split(/[\s,]+/)
-        .filter(Boolean)
-        .slice(0, 12);
-    if (wanted.length === 0) throw new Error('Enter at least one symbol');
+export default definePlugin({
+    refresh: 15 * 60,
 
-    return Promise.all(wanted.map(load));
-}
+    permissions: { hosts: ['query1.finance.yahoo.com'] },
+
+    settings: {
+        symbols: {
+            label: 'Symbols',
+            default: 'AAPL, MSFT, GOOGL, AMZN, NVDA, TSLA',
+            hint: 'Up to 12, as Yahoo Finance writes them, such as AAPL, VOD.L, ^FTSE or EURUSD=X.',
+        },
+    },
+
+    async data({ settings: { symbols } }) {
+        const wanted = symbols
+            .split(/[\s,]+/)
+            .filter(Boolean)
+            .slice(0, 12);
+        if (wanted.length === 0) throw new Error('Enter at least one symbol');
+
+        return Promise.all(wanted.map(load));
+    },
+
+    render(items, { width, height, updated }) {
+        // A few get a chart each below their prices. More fit with it in between.
+        const isLarge = width >= 600 && height >= 420 && items.length <= 6;
+
+        return (
+            <Frame title="Stocks" note={`Past month${updated ? `, updated ${date(updated, '%H:%M')}` : ''}`}>
+                <List>
+                    {items.map(({ symbol, name, price, change, history }) => (
+                        <Column gap={8}>
+                            <Row gap={16} align="center">
+                                <Column width={isLarge ? undefined : 104} grow={isLarge ? 1 : undefined}>
+                                    <Text font="serif" size="heading">
+                                        {symbol}
+                                    </Text>
+                                    <Text size="detail">{name}</Text>
+                                </Column>
+                                {!isLarge && <Chart values={history} />}
+                                <Column align="end">
+                                    <Text font="serif" size="heading">
+                                        {price}
+                                    </Text>
+                                    <Change percent={change} />
+                                </Column>
+                            </Row>
+                            {isLarge && <Chart values={history} />}
+                        </Column>
+                    ))}
+                </List>
+            </Frame>
+        );
+    },
+});
 
 async function load(symbol: string): Promise<Item> {
     const response = await fetch(
@@ -63,38 +97,6 @@ async function load(symbol: string): Promise<Item> {
         change: meta.regularMarketChangePercent ?? (meta.regularMarketPrice / previous - 1) * 100,
         history,
     };
-}
-
-export function render(items: DataOf<typeof data>, { width, height, updated }: Screen<typeof settings>) {
-    // A few get a chart each below their prices. More fit with it in between.
-    const isLarge = width >= 600 && height >= 420 && items.length <= 6;
-
-    return (
-        <Frame title="Stocks" note={`Past month${updated ? `, updated ${date(updated, '%H:%M')}` : ''}`}>
-            <List>
-                {items.map(({ symbol, name, price, change, history }) => (
-                    <Column gap={8}>
-                        <Row gap={16} align="center">
-                            <Column width={isLarge ? undefined : 104} grow={isLarge ? 1 : undefined}>
-                                <Text font="serif" size="heading">
-                                    {symbol}
-                                </Text>
-                                <Text size="detail">{name}</Text>
-                            </Column>
-                            {!isLarge && <Chart values={history} />}
-                            <Column align="end">
-                                <Text font="serif" size="heading">
-                                    {price}
-                                </Text>
-                                <Change percent={change} />
-                            </Column>
-                        </Row>
-                        {isLarge && <Chart values={history} />}
-                    </Column>
-                ))}
-            </List>
-        </Frame>
-    );
 }
 
 interface Item {

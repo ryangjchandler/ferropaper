@@ -1,17 +1,3 @@
-export const settings = {
-    pages: {
-        label: 'Status pages',
-        default: 'https://www.githubstatus.com\nhttps://status.claude.com\nhttps://status.openai.com',
-        hint: 'One address on each line. This works with pages made with Statuspage, and others that copy its API.',
-        format: 'url',
-        multiline: true,
-    },
-} satisfies Settings;
-
-export const refresh = 5 * 60;
-
-export const permissions: Permissions = { addresses: ['pages'] };
-
 interface Summary {
     page: { name: string };
     status: { indicator: string; description: string };
@@ -25,18 +11,57 @@ interface Page {
     description: string;
 }
 
-export async function data({ settings: { pages } }: Screen<typeof settings>) {
-    const addresses = pages
-        .split('\n')
-        .map((address) => address.trim().replace(/\/+$/, ''))
-        .filter(Boolean);
-    const found = await Promise.all(addresses.map(load));
+export default definePlugin({
+    refresh: 5 * 60,
 
-    return {
-        // Problems go first, in case there isn't room for every page.
-        pages: [...found.filter(({ isUp }) => !isUp), ...found.filter(({ isUp }) => isUp)],
-    };
-}
+    permissions: { addresses: ['pages'] },
+
+    settings: {
+        pages: {
+            label: 'Status pages',
+            default: 'https://www.githubstatus.com\nhttps://status.claude.com\nhttps://status.openai.com',
+            hint: 'One address on each line. This works with pages made with Statuspage, and others that copy its API.',
+            format: 'url',
+            multiline: true,
+        },
+    },
+
+    async data({ settings: { pages } }) {
+        const addresses = pages
+            .split('\n')
+            .map((address) => address.trim().replace(/\/+$/, ''))
+            .filter(Boolean);
+        const found = await Promise.all(addresses.map(load));
+
+        return {
+            // Problems go first, in case there isn't room for every page.
+            pages: [...found.filter(({ isUp }) => !isUp), ...found.filter(({ isUp }) => isUp)],
+        };
+    },
+
+    render({ pages }, { updated }) {
+        const down = pages.filter(({ isUp }) => !isUp).length;
+
+        return (
+            <Frame
+                title={down === 0 ? 'All up' : `${down} ${down === 1 ? 'problem' : 'problems'}`}
+                note={updated && `Updated ${date(updated, '%H:%M')}`}
+            >
+                <List more>
+                    {pages.map(({ name, isUp, description }) => (
+                        <Row gap={16} align="center">
+                            <Mark isUp={isUp} />
+                            <Column grow={1} gap={2}>
+                                <Text size="heading">{name}</Text>
+                                <Text size="detail">{description}</Text>
+                            </Column>
+                        </Row>
+                    ))}
+                </List>
+            </Frame>
+        );
+    },
+});
 
 async function load(address: string): Promise<Page> {
     try {
@@ -62,29 +87,6 @@ async function load(address: string): Promise<Page> {
             description: `Couldn't check: ${error instanceof Error ? error.message : String(error)}`,
         };
     }
-}
-
-export function render({ pages }: DataOf<typeof data>, { updated }: Screen) {
-    const down = pages.filter(({ isUp }) => !isUp).length;
-
-    return (
-        <Frame
-            title={down === 0 ? 'All up' : `${down} ${down === 1 ? 'problem' : 'problems'}`}
-            note={updated && `Updated ${date(updated, '%H:%M')}`}
-        >
-            <List more>
-                {pages.map(({ name, isUp, description }) => (
-                    <Row gap={16} align="center">
-                        <Mark isUp={isUp} />
-                        <Column grow={1} gap={2}>
-                            <Text size="heading">{name}</Text>
-                            <Text size="detail">{description}</Text>
-                        </Column>
-                    </Row>
-                ))}
-            </List>
-        </Frame>
-    );
 }
 
 /** A tick in an outline, or an exclamation mark in a solid circle. */

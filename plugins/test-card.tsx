@@ -35,25 +35,27 @@ const dither = [
     [15, 7, 13, 5],
 ];
 
-export function render(_: null, { width, height }: Screen) {
-    return (
-        <g font-family="Inter" font-weight="500" font-size="12">
-            {/* The outermost pixels, to show whether the bezel hides any. */}
-            <path d={`M0 0h${width}v${height}h-${width}zM1 1v${height - 2}h${width - 2}v-${height - 2}z`} />
+export default definePlugin({
+    render(_, { width, height }) {
+        return (
+            <g font-family="Inter" font-weight="500" font-size="12">
+                {/* The outermost pixels, to show whether the bezel hides any. */}
+                <path d={`M0 0h${width}v${height}h-${width}zM1 1v${height - 2}h${width - 2}v-${height - 2}z`} />
 
-            <text x="16" y="26" font-size="16">
-                Ferropaper test card
-            </text>
-            <text x={width - 16} y="26" text-anchor="end">
-                {width} × {height}, black and white
-            </text>
+                <text x="16" y="26" font-size="16">
+                    Ferropaper test card
+                </text>
+                <text x={width - 16} y="26" text-anchor="end">
+                    {width} × {height}, black and white
+                </text>
 
-            <Samples width={width} height={height} />
+                <Samples width={width} height={height} />
 
-            {width >= 800 && height >= 480 && <Patterns />}
-        </g>
-    );
-}
+                {width >= 800 && height >= 480 && <Patterns />}
+            </g>
+        );
+    },
+});
 
 // Beside the samples, where only a full screen has room for them.
 function Patterns() {

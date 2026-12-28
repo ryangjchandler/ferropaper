@@ -1,8 +1,8 @@
 // Everything Ferropaper gives a plugin. Your editor reads this file, and Ferropaper itself doesn't.
 
 /**
- * What people can choose for each screen, in an export named `settings`, under names the plugin picks. Ferropaper reads
- * this without running the plugin, so write every value out in full.
+ * What people can choose for each screen, under names the plugin picks. Ferropaper reads this without running the plugin,
+ * so write every value out in full.
  */
 type Settings = Record<string, TextSetting | NumberSetting | SwitchSetting | ListSetting>;
 
@@ -43,7 +43,26 @@ interface NumberSetting extends Setting {
     max?: number;
 }
 
-/** The screen being drawn, passed last to `data` and `render`. With settings, it's `Screen<typeof settings>`. */
+/** A plugin's parts, each of which is optional. It needs `render`, `widget` or both to show anything. */
+interface Plugin<S extends Settings, D> {
+    /** How many seconds to keep its data before fetching it again. Defaults to 300. */
+    refresh?: number;
+    /** What other software can send it: a JSON object, or an image. */
+    webhook?: 'data' | 'image';
+    permissions?: Permissions;
+    settings?: S;
+    /** Fetch what it shows. Put this before `render` and `widget`, so that TypeScript knows what they receive. */
+    data?(screen: Screen<S>): D | Promise<D>;
+    /** Draw a screen, or part of one. */
+    render?(data: D, screen: Screen<S>): Node;
+    /** Draw something for the status bar. */
+    widget?(data: D, screen: WidgetScreen<S>): Node;
+}
+
+/** Describe a plugin. This is what its file exports, with `export default`. */
+declare function definePlugin<S extends Settings = Record<never, never>, D = null>(plugin: Plugin<S, D>): Plugin<S, D>;
+
+/** The screen being drawn, passed last to `data` and `render`. */
 interface Screen<S extends Settings = Record<never, never>> {
     /** In pixels: 800 for a whole TRMNL screen or 400 for half. */
     width: number;
@@ -54,7 +73,7 @@ interface Screen<S extends Settings = Record<never, never>> {
     /** What was chosen for each setting, or its default. */
     settings: { [name in keyof S]: SettingValue<S[name]['default']> };
     /**
-     * For a plugin that exports `webhook`, what was last sent to it: an object, or an image for `<Image>`. It's `null`
+     * For a plugin with a `webhook`, what was last sent to it: an object, or an image for `<Image>`. It's `null`
      * until something arrives.
      */
     // eslint-disable-next-line typescript/no-explicit-any
@@ -71,7 +90,7 @@ interface Screen<S extends Settings = Record<never, never>> {
 
 /**
  * The status bar, passed last to `widget`. Here `width` is all the space there is, and a widget only takes what it
- * needs. With settings, it's `WidgetScreen<typeof settings>`.
+ * needs.
  */
 interface WidgetScreen<S extends Settings = Record<never, never>> extends Screen<S> {
     /** When the oldest data on the screen was fetched, or now if there's none. */
@@ -93,9 +112,6 @@ type SettingValue<T> = T extends number
       : T extends readonly unknown[]
         ? string[]
         : string;
-
-/** What `render` receives from a plugin's `data` function: `DataOf<typeof data>`. */
-type DataOf<T extends (screen: never) => unknown> = Awaited<ReturnType<T>>;
 
 /** Pixels, or a share of the space available. */
 type Length = number | `${number}%`;
@@ -216,7 +232,7 @@ interface FetchOptions {
 }
 
 /**
- * What a plugin asks to do, in an export named `permissions`. Someone allows it before the plugin runs,
+ * What a plugin asks to do. Someone allows it before the plugin runs,
  * and again when it asks for more. Ferropaper reads this without running the plugin, so write every value out in full.
  */
 interface Permissions {

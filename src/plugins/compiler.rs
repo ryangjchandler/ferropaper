@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use oxc::allocator::Allocator;
-use oxc::ast::ast::{Declaration, Expression, ObjectPropertyKind, Statement, UnaryOperator};
+use oxc::ast::ast::{Expression, ObjectPropertyKind, Statement, UnaryOperator};
 use oxc::codegen::{Codegen, CodegenOptions};
 use oxc::diagnostics::OxcDiagnostic;
 use oxc::parser::Parser;
@@ -69,33 +69,21 @@ pub fn compile(filename: &str, source: &str) -> Result<Compiled, String> {
     })
 }
 
-/// Read the value of an exported `const` from a plugin's source code, without running any of it.
-pub fn exported_value(filename: &str, source: &str, name: &str) -> Result<Option<Value>, String> {
+/// Read one property of a plugin's default export from its source code, without running any of it.
+pub fn declared_value(filename: &str, source: &str, name: &str) -> Result<Option<Value>, String> {
     let allocator = Allocator::default();
-    let source_type = SourceType::from_path(filename).map_err(|error| error.to_string())?;
-    let parsed = Parser::new(&allocator, source, source_type).parse();
-    if let Some(error) = parsed.diagnostics.first() {
-        return Err(describe(filename, source, error));
-    }
+    let properties = properties(&allocator, filename, source)?;
+    // Like JavaScript, go by the last one with this name...
+    let property = properties.iter().rfind(|property| is_named(property, name));
 
-    let value = parsed
-        .program
-        .body
-        .iter()
-        .filter_map(|statement| match statement {
-            Statement::ExportDeclaration(export) => match &export.declaration {
-                Declaration::VariableDeclaration(variables) => Some(&variables.declarations),
-                _ => None,
-            },
-            _ => None,
-        })
-        .flatten()
-        .find(|variable| variable.id.get_identifier_name().is_some_and(|id| id.as_str() == name))
-        .and_then(|variable| variable.init.as_ref());
+    property
+        .map(|property| {
+            let value = match property {
+                ObjectPropertyKind::ObjectProperty(property) => literal(&property.value),
+                other => Err(other.span().start),
+            };
 
-    value
-        .map(|value| {
-            literal(value).map_err(|offset| {
+            value.map_err(|offset| {
                 let (line, column) = position(source, offset).unwrap_or_default();
 
                 format!("{filename}:{line}:{column}: Write `{name}` out in full, using only text, numbers, true, false, lists and objects")
@@ -104,28 +92,54 @@ pub fn exported_value(filename: &str, source: &str, name: &str) -> Result<Option
         .transpose()
 }
 
-/// Whether a plugin's source code declares an export with this name.
-pub fn exports(filename: &str, source: &str, name: &str) -> bool {
+/// Whether a plugin's default export has a property or method with this name.
+pub fn declares(filename: &str, source: &str, name: &str) -> bool {
     let allocator = Allocator::default();
-    let Ok(source_type) = SourceType::from_path(filename) else {
-        return false;
-    };
-    let parsed = Parser::new(&allocator, source, source_type).parse();
 
-    parsed.program.body.iter().any(|statement| {
-        let Statement::ExportDeclaration(export) = statement else {
-            return false;
+    properties(&allocator, filename, source)
+        .is_ok_and(|properties| properties.iter().any(|property| is_named(property, name)))
+}
+
+/// What's in the object that a plugin exports, whether or not it's passed through `definePlugin`.
+fn properties<'a>(
+    allocator: &'a Allocator,
+    filename: &str,
+    source: &'a str,
+) -> Result<oxc::allocator::Vec<'a, ObjectPropertyKind<'a>>, String> {
+    let source_type = SourceType::from_path(filename).map_err(|error| error.to_string())?;
+    let parsed = Parser::new(allocator, source, source_type).parse();
+    if let Some(error) = parsed.diagnostics.first() {
+        return Err(describe(filename, source, error));
+    }
+
+    let mut exported = parsed.program.body.into_iter().find_map(|statement| match statement {
+        Statement::ExportDefaultDeclaration(export) => export.unbox().declaration.try_into().ok(),
+        _ => None,
+    });
+    loop {
+        exported = match exported.map(Expression::into_inner_expression) {
+            Some(Expression::ObjectExpression(object)) => return Ok(object.unbox().properties),
+            Some(Expression::CallExpression(call)) if call.callee.is_specific_id("definePlugin") => call
+                .unbox()
+                .arguments
+                .into_iter()
+                .next()
+                .and_then(|argument| argument.try_into().ok()),
+            _ => {
+                return Err(format!(
+                    "{filename}: Export the plugin with `export default definePlugin({{ ... }})`"
+                ));
+            }
         };
+    }
+}
 
-        match &export.declaration {
-            Declaration::FunctionDeclaration(function) => function.name().is_some_and(|id| id.as_str() == name),
-            Declaration::VariableDeclaration(variables) => variables
-                .declarations
-                .iter()
-                .any(|variable| variable.id.get_identifier_name().is_some_and(|id| id.as_str() == name)),
-            _ => false,
-        }
-    })
+fn is_named(property: &ObjectPropertyKind, name: &str) -> bool {
+    match property {
+        ObjectPropertyKind::ObjectProperty(property) => property.key.is_specific_static_name(name),
+        ObjectPropertyKind::MethodProperty(method) => method.key.is_specific_static_name(name),
+        ObjectPropertyKind::SpreadProperty(_) => false,
+    }
 }
 
 /// Turn text, numbers, lists and objects into JSON, or return where something else is.

@@ -1,64 +1,66 @@
-export const refresh = 60 * 60;
-
-export const permissions: Permissions = { hosts: ['poetrydb.org'] };
-
 interface Poem {
     title: string;
     author: string;
     lines: string[];
 }
 
-export async function data({ width, height, previous }: Screen) {
-    const day = date('now', '%F');
-    // A new poem each day, not each time.
-    if (previous?.day === day) return previous as { day: string; poems: Poem[] };
+export default definePlugin({
+    refresh: 60 * 60,
 
-    const count = height >= 420 ? 14 : width >= 600 ? 12 : 6;
-    const response = await fetch(`https://poetrydb.org/linecount,random/${count};8`);
-    if (!response.ok) throw new Error(`PoetryDB answered with status ${response.status}`);
+    permissions: { hosts: ['poetrydb.org'] },
 
-    // It answers with an object when it finds nothing.
-    const poems: Poem[] | { reason: string } = await response.json();
-    if (!Array.isArray(poems)) throw new Error('PoetryDB sent no poems');
+    async data({ width, height, previous }) {
+        const day = date('now', '%F');
+        // A new poem each day, not each time.
+        if (previous?.day === day) return previous as { day: string; poems: Poem[] };
 
-    return { day, poems: poems.map(({ title, author, lines }) => ({ title, author, lines: lines.map(tidy) })) };
-}
+        const count = height >= 420 ? 14 : width >= 600 ? 12 : 6;
+        const response = await fetch(`https://poetrydb.org/linecount,random/${count};8`);
+        if (!response.ok) throw new Error(`PoetryDB answered with status ${response.status}`);
 
-export function render({ poems }: DataOf<typeof data>, { width, height }: Screen) {
-    const isTall = height >= 420;
-    const padding = isTall ? 32 : 20;
-    const titleSize = isTall ? 40 : 28;
-    const textWidth = width - 2 * padding;
-    const space = height - 2 * padding - titleSize - 22 - 2 - 24;
+        // It answers with an object when it finds nothing.
+        const poems: Poem[] | { reason: string } = await response.json();
+        if (!Array.isArray(poems)) throw new Error('PoetryDB sent no poems');
 
-    // The one that can be largest, so that long lines don't have to wrap.
-    const { poem, size, columns } = poems
-        .map((poem) => ({ poem, ...fit(poem.lines, textWidth, space) }))
-        .reduce((best, next) => (next.size > best.size ? next : best));
-    const half = Math.ceil(poem.lines.length / 2);
-    const parts = columns === 2 ? [poem.lines.slice(0, half), poem.lines.slice(half)] : [poem.lines];
+        return { day, poems: poems.map(({ title, author, lines }) => ({ title, author, lines: lines.map(tidy) })) };
+    },
 
-    return (
-        <Column padding={padding} gap={12}>
-            <Column gap={4}>
-                <Text font="serif" size={titleSize} lineHeight={1}>
-                    {clip(poem.title, 1, textWidth, titleSize * 0.85)}
-                </Text>
-                <Text size={14}>{poem.author}</Text>
-            </Column>
+    render({ poems }, { width, height }) {
+        const isTall = height >= 420;
+        const padding = isTall ? 32 : 20;
+        const titleSize = isTall ? 40 : 28;
+        const textWidth = width - 2 * padding;
+        const space = height - 2 * padding - titleSize - 22 - 2 - 24;
 
-            <Column height={2} background="black" />
+        // The one that can be largest, so that long lines don't have to wrap.
+        const { poem, size, columns } = poems
+            .map((poem) => ({ poem, ...fit(poem.lines, textWidth, space) }))
+            .reduce((best, next) => (next.size > best.size ? next : best));
+        const half = Math.ceil(poem.lines.length / 2);
+        const parts = columns === 2 ? [poem.lines.slice(0, half), poem.lines.slice(half)] : [poem.lines];
 
-            <Row gap={32} grow={1}>
-                {parts.map((lines) => (
-                    <Text size={size} lineHeight={1.35} width={(textWidth - (columns - 1) * 32) / columns}>
-                        {lines.join('\n')}
+        return (
+            <Column padding={padding} gap={12}>
+                <Column gap={4}>
+                    <Text font="serif" size={titleSize} lineHeight={1}>
+                        {clip(poem.title, 1, textWidth, titleSize * 0.85)}
                     </Text>
-                ))}
-            </Row>
-        </Column>
-    );
-}
+                    <Text size={14}>{poem.author}</Text>
+                </Column>
+
+                <Column height={2} background="black" />
+
+                <Row gap={32} grow={1}>
+                    {parts.map((lines) => (
+                        <Text size={size} lineHeight={1.35} width={(textWidth - (columns - 1) * 32) / columns}>
+                            {lines.join('\n')}
+                        </Text>
+                    ))}
+                </Row>
+            </Column>
+        );
+    },
+});
 
 /** The largest size, in pixels, at which these lines fit in one column or two. */
 function fit(lines: string[], width: number, height: number): { size: number; columns: number } {

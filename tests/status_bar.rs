@@ -20,7 +20,7 @@ impl Tester {
         app.travel_to("2026-07-01T12:00:00Z".parse::<Timestamp>().unwrap());
         write(
             "black",
-            "export const render = () => <rect width=\"800\" height=\"480\" />;",
+            "export default definePlugin({ render: () => <rect width=\"800\" height=\"480\" /> });",
         )
         .await;
         let setup = app.get("/api/setup").header("ID", MAC).await.assert_ok().json();
@@ -146,18 +146,20 @@ async fn anyone_can_write_a_widget(app: Application) {
     let device = Tester::new(&app).await;
     write(
         "wide",
-        "export const widget = () => <svg width={600} height={20}><rect width={600} height={20} /></svg>;",
+        "export default definePlugin({ widget: () => <svg width={600} height={20}><rect width={600} height={20} /></svg> });",
     )
     .await;
-    write("broken", "export const widget = () => nope();").await;
+    write("broken", "export default definePlugin({ widget: () => nope() });").await;
     write(
         "both",
-        "export const data = ({ device }: any) => typeof device;
-        export const render = () => <Text>x</Text>;
-        export const widget = (type: string, { device: { battery, wifi } }: WidgetScreen) => {
-            console.log(type, battery, wifi);
-            return `${battery}%`;
-        };",
+        "export default definePlugin({
+            data: ({ device }: any) => typeof device,
+            render: () => <Text>x</Text>,
+            widget: (type: string, { device: { battery, wifi } }: WidgetScreen) => {
+                console.log(type, battery, wifi);
+                return `${battery}%`;
+            },
+        });",
     )
     .await;
 
@@ -195,7 +197,7 @@ async fn anyone_can_write_a_widget(app: Application) {
     assert_eq!(
         page.prop("bar_preview").unwrap()["problems"],
         json!([
-            { "plugin": "broken", "message": "broken.tsx:1:29: nope is not defined", "is_skip": false },
+            { "plugin": "broken", "message": "broken.tsx:1:45: nope is not defined", "is_skip": false },
             { "plugin": "wide", "message": "There's no room for it in the status bar", "is_skip": true },
         ])
     );
@@ -218,10 +220,12 @@ async fn the_status_bar_says_how_old_the_data_is(app: Application) {
     let device = Tester::new(&app).await;
     write(
         "news",
-        "export const refresh = 1800;
-        export const data = () => 1;
-export const render = (_: number, { updated }: Screen) =>
-            <rect width='800' height='480' fill={updated ? 'black' : 'white'} />;",
+        "export default definePlugin({
+            refresh: 1800,
+            data: () => 1,
+            render: (_: number, { updated }: Screen) =>
+            <rect width='800' height='480' fill={updated ? 'black' : 'white'} />,
+        });",
     )
     .await;
     let black = device.items().await[0]["id"].clone();

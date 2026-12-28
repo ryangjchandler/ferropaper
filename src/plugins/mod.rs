@@ -79,9 +79,9 @@ pub enum WebhookKind {
 }
 
 impl WebhookKind {
-    /// Read a plugin's `webhook` export, without running it.
+    /// Read a plugin's `webhook`, without running it.
     fn declared(filename: &str, source: &str) -> Result<Option<Self>, String> {
-        compiler::exported_value(filename, source, "webhook")?
+        compiler::declared_value(filename, source, "webhook")?
             .map(serde_json::from_value)
             .transpose()
             .map_err(|_| format!("{filename}: `webhook` must be \"data\" or \"image\""))
@@ -313,7 +313,7 @@ async fn prepare(slot: &Slot, size: (u32, u32), readings: Option<&Readings>) -> 
 
 /// Whether the named plugin fetches data, which is worth choosing a time for.
 pub async fn fetches(name: &str) -> laravel::Result<bool> {
-    exports(name, "data").await
+    declares(name, "data").await
 }
 
 /// What the named plugin accepts through a webhook, if anything.
@@ -657,12 +657,12 @@ pub async fn by_use() -> laravel::Result<(BTreeSet<String>, BTreeSet<String>)> {
     let mut widgets = BTreeSet::new();
 
     for name in &screens {
-        if exports(name, "widget").await? {
+        if declares(name, "widget").await? {
             widgets.insert(name.clone());
         }
     }
     for name in &widgets {
-        if !exports(name, "render").await? {
+        if !declares(name, "render").await? {
             screens.remove(name);
         }
     }
@@ -670,11 +670,11 @@ pub async fn by_use() -> laravel::Result<(BTreeSet<String>, BTreeSet<String>)> {
     Ok((screens, widgets))
 }
 
-/// Whether the named plugin exports something.
-pub async fn exports(name: &str, export: &str) -> laravel::Result<bool> {
+/// Whether the named plugin has something, such as `widget`.
+pub async fn declares(name: &str, property: &str) -> laravel::Result<bool> {
     Ok(read(name).await?.is_ok_and(|(filename, source)| {
         // Parsing takes longer than looking for the word...
-        source.contains(export) && compiler::exports(&filename, &source, export)
+        source.contains(property) && compiler::declares(&filename, &source, property)
     }))
 }
 

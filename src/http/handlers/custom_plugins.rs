@@ -14,20 +14,22 @@ use crate::screen::Canvas;
 use crate::status_bar::{Readings, StatusBar};
 
 /// What a new plugin starts with, unless it's a copy.
-const EXAMPLE: &str = r#"export const settings = {
-    name: { label: 'Name', default: 'world' },
-} satisfies Settings;
+const EXAMPLE: &str = r#"export default definePlugin({
+    settings: {
+        name: { label: 'Name', default: 'world' },
+    },
 
-export function render(_: null, { width, height, settings: { name } }: Screen<typeof settings>) {
-    return (
-        <Column width={width} height={height} align="center" justify="center" gap={16}>
-            <Text font="serif" size={96}>
-                Hello, {name}
-            </Text>
-            <Text size={24}>{date('now', '%A %-d %B')}</Text>
-        </Column>
-    );
-}
+    render(_, { width, height, settings: { name } }) {
+        return (
+            <Column width={width} height={height} align="center" justify="center" gap={16}>
+                <Text font="serif" size={96}>
+                    Hello, {name}
+                </Text>
+                <Text size={24}>{date('now', '%A %-d %B')}</Text>
+            </Column>
+        );
+    },
+});
 "#;
 /// The most of a plugin's data to show, in characters.
 const MAX_DATA: usize = 20_000;
@@ -111,8 +113,8 @@ struct Run {
 pub async fn edit(Params(name): Params<String>, Query(query): Query<EditPlugin>) -> laravel::Result<Page> {
     let plugin = find(&name).await?;
     let layout = query.layout.unwrap_or(Layout::Full);
-    let has_widget = plugins::exports(&name, "widget").await?;
-    let has_screen = !has_widget || plugins::exports(&name, "render").await?;
+    let has_widget = plugins::declares(&name, "widget").await?;
+    let has_screen = !has_widget || plugins::declares(&name, "render").await?;
     let is_widget = has_widget && (query.widget || !has_screen);
 
     Ok(inertia::render(

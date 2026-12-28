@@ -77,12 +77,12 @@ fn ink(png: &[u8]) -> Option<(usize, usize, usize, usize)> {
 async fn components_share_out_the_screen(_app: Application) {
     // Two thirds of the 720 pixels left after padding and the gap, on the right...
     let screen = draw(
-        "export const render = () => (
+        "export default definePlugin({ render: () => (
             <Row padding={30} gap={20}>
                 <Column grow={1} />
                 <Column grow={2} background=\"black\" />
             </Row>
-        );",
+        ) });",
     )
     .await
     .unwrap();
@@ -95,7 +95,7 @@ async fn components_share_out_the_screen(_app: Application) {
                 <Column width={`${percent}%`} height={10} background=\"black\" />
             </Column>
         );
-        export const render = () => <Column align=\"end\" justify=\"center\"><Bar percent={25} /></Column>;",
+        export default definePlugin({ render: () => <Column align=\"end\" justify=\"center\"><Bar percent={25} /></Column> });",
     )
     .await
     .unwrap();
@@ -107,9 +107,9 @@ async fn components_share_out_the_screen(_app: Application) {
 async fn text_wraps_inside_its_container(_app: Application) {
     let text = |width: u32| {
         format!(
-            "export const render = () => (
+            "export default definePlugin({{ render: () => (
                 <Row><Column width={{{width}}}><Text size={{20}}>{{'wide '.repeat(12)}}</Text></Column></Row>
-            );"
+            ) }});"
         )
     };
     let (_, _, right, one_line) = ink(&draw(&text(780)).await.unwrap()).unwrap();
@@ -124,7 +124,9 @@ async fn text_wraps_inside_its_container(_app: Application) {
 #[laravel::test]
 async fn text_with_a_purpose_fits_its_space(_app: Application) {
     let text = |size: &str, words: &str| {
-        format!("export const render = () => <Column padding={{20}}><Text size=\"{size}\">{{{words}}}</Text></Column>;")
+        format!(
+            "export default definePlugin({{ render: () => <Column padding={{20}}><Text size=\"{size}\">{{{words}}}</Text></Column> }});"
+        )
     };
 
     // Far too much, and one word that can't wrap...
@@ -152,7 +154,9 @@ async fn text_with_a_purpose_fits_its_space(_app: Application) {
 
 #[laravel::test]
 async fn text_is_never_too_small_to_read(_app: Application) {
-    let text = |props: &str| format!("export const render = () => <Column><Text {props}>Small</Text></Column>;");
+    let text = |props: &str| {
+        format!("export default definePlugin({{ render: () => <Column><Text {props}>Small</Text></Column> }});")
+    };
 
     for (tiny, smallest) in [
         ("size={3}", "size={11}"),
@@ -169,13 +173,13 @@ async fn text_is_never_too_small_to_read(_app: Application) {
 async fn lists_show_whole_items_and_count_the_rest(_app: Application) {
     let list = |count: usize| {
         format!(
-            "export const render = () => (
+            "export default definePlugin({{ render: () => (
                 <Frame title=\"Things\">
                     <List more>
                         {{Array.from({{ length: {count} }}, (_, index) => <Text>Item {{index + 1}}!</Text>)}}
                     </List>
                 </Frame>
-            );"
+            ) }});"
         )
     };
 
@@ -210,7 +214,8 @@ async fn lists_show_whole_items_and_count_the_rest(_app: Application) {
 
 #[laravel::test]
 async fn markup_in_text_is_escaped(_app: Application) {
-    let screen = draw("export const render = () => <Text>{'Fish & <Chips>'}{false}{null}</Text>;").await;
+    let screen =
+        draw("export default definePlugin({ render: () => <Text>{'Fish & <Chips>'}{false}{null}</Text> });").await;
 
     assert!(ink(&screen.unwrap()).is_some());
 }
@@ -220,7 +225,7 @@ async fn dates_use_the_display_time_zone(app: Application) {
     app.travel_to("2026-07-01T23:30:00Z".parse::<Timestamp>().unwrap());
 
     let shows = |date: &str, pattern: &str| {
-        format!("export function render() {{ throw new Error(date('{date}', '{pattern}')); }}")
+        format!("export default definePlugin({{ render() {{ throw new Error(date('{date}', '{pattern}')); }} }});")
     };
 
     assert!(error(&shows("now", "%H:%M")).await.ends_with(" 23:30"));
@@ -231,7 +236,7 @@ async fn dates_use_the_display_time_zone(app: Application) {
 #[laravel::test]
 async fn errors_point_at_the_line_that_was_written(_app: Application) {
     let message = error(
-        "// A comment\n\ninterface Data { current?: { temperature: number } }\n\nexport function render() {
+        "// A comment\n\ninterface Data { current?: { temperature: number } }\n\nexport default definePlugin({ render() {
     const data: Data = {};
 
     return (
@@ -240,13 +245,14 @@ async fn errors_point_at_the_line_that_was_written(_app: Application) {
             <Text>{data.current.temperature}</Text>
         </Column>
     );
-}",
+} });",
     )
     .await;
     assert!(message.starts_with("demo.tsx:11:"), "{message}");
     assert!(message.contains("temperature"), "{message}");
 
-    let message = error("export const render = () => (\n    <Column>\n        <Text>Hello</Column>\n);").await;
+    let message =
+        error("export default definePlugin({ render: () => (\n    <Column>\n        <Text>Hello</Column>\n) });").await;
     assert!(message.starts_with("demo.tsx:3:"), "{message}");
 }
 
@@ -261,35 +267,41 @@ async fn mistakes_are_explained(_app: Application) {
         ("<svg><Text>Hi</Text></svg>", "<Text> can't go inside SVG"),
         ("null", "nothing to draw"),
     ] {
-        let message = error(&format!("export const render = () => {body};")).await;
+        let message = error(&format!("export default definePlugin({{ render: () => {body} }});")).await;
 
         assert!(message.contains(expected), "{message}");
     }
 
     assert!(
-        error("export const data = () => 1;")
+        error("export default definePlugin({ data: () => 1 });")
             .await
-            .contains("export a `render`")
+            .contains("needs a `render`")
     );
 }
 
 #[laravel::test]
 async fn a_plugin_can_skip_its_turn(app: Application) {
     let http = client::fake().with("example.com/*", json!([]));
-    let render = "export const render = (trains) => trains.length ? <Row /> : skip('No trains today');";
-    let data = "export async function data() {
-        const trains = await (await fetch('https://example.com/trains')).json();
-        if (!trains.length) skip();
-        return trains;
-    } export const render = () => <Row />;";
+    let empty = "export default definePlugin({
+            data: () => [],
+            render: (trains) => trains.length ? <Row /> : skip('No trains today'),
+        });";
+    let data = "export default definePlugin({
+            async data() {
+                const trains = await (await fetch('https://example.com/trains')).json();
+                if (!trains.length) skip();
+                return trains;
+            },
+            render: () => <Row />,
+        });";
 
     for (source, reason) in [
-        (format!("export const data = () => []; {render}"), "No trains today"),
-        (data.to_owned(), "It has nothing to show"),
+        (empty, "No trains today"),
+        (data, "It has nothing to show"),
         // The second time comes from what was stored...
-        (data.to_owned(), "It has nothing to show"),
+        (data, "It has nothing to show"),
     ] {
-        assert_eq!(run(&source).await, Ok(Drawing::Skipped(reason.to_owned())));
+        assert_eq!(run(source).await, Ok(Drawing::Skipped(reason.to_owned())));
     }
     http.assert_sent_count(1);
     drop(http);
@@ -306,7 +318,7 @@ async fn runaway_plugins_are_stopped(_app: Application) {
         "while (true) { try { while (true) {} } catch {} }",
         "/^(a+)+$/.test('a'.repeat(40) + 'b');",
     ] {
-        let message = error(&format!("export function render() {{ {body} }}")).await;
+        let message = error(&format!("export default definePlugin({{ render() {{ {body} }} }});")).await;
 
         assert!(message.contains("ran for more than 1 second"), "{message}");
     }
@@ -316,19 +328,21 @@ async fn runaway_plugins_are_stopped(_app: Application) {
         "const again = () => again() + 1; again();",
         "let tree = <Row />; for (let i = 0; i < 5000; i++) tree = <Row>{tree}</Row>; return tree;",
     ] {
-        error(&format!("export function render() {{ {body} }}")).await;
+        error(&format!("export default definePlugin({{ render() {{ {body} }} }});")).await;
     }
 }
 
 #[laravel::test]
 async fn data_is_fetched_once_until_it_expires(app: Application) {
     let http = client::fake().with("example.com/*", json!({ "width": 40 }));
-    let source = "export const refresh = 600;
-        export async function data() {
-            const response = await fetch('https://example.com/size', { headers: { 'X-Key': 'secret' } });
-            return response.json();
-        }
-        export const render = ({ width }) => <Row><Column width={width} background=\"black\" /></Row>;";
+    let source = "export default definePlugin({
+            refresh: 600,
+            async data() {
+                const response = await fetch('https://example.com/size', { headers: { 'X-Key': 'secret' } });
+                return response.json();
+            },
+            render: ({ width }) => <Row><Column width={width} background=\"black\" /></Row>,
+        });";
 
     for _ in 0..2 {
         assert_eq!(ink(&draw(source).await.unwrap()), Some((0, 0, 39, 479)));
@@ -343,8 +357,10 @@ async fn data_is_fetched_once_until_it_expires(app: Application) {
 
 #[laravel::test]
 async fn a_plugin_that_keeps_failing_is_asked_less_often(app: Application) {
-    let source = "export const data = async () => (await fetch('https://example.com/')).json();
-        export const render = () => <Row />;";
+    let source = "export default definePlugin({
+            data: async () => (await fetch('https://example.com/')).json(),
+            render: () => <Row />,
+        });";
     let http = client::fake().with("example.com/*", client::failed_connection());
 
     // Each wait is twice as long, up to an hour...
@@ -385,8 +401,10 @@ async fn a_plugin_that_keeps_failing_is_asked_less_often(app: Application) {
 async fn a_failed_request_does_not_reveal_the_address(_app: Application) {
     let _http = client::fake().with("example.com/*", client::failed_connection());
     let message = error(
-        "export async function data() { await fetch('https://user:pass@example.com/?key=secret'); }
-        export const render = () => <Row />;",
+        "export default definePlugin({
+            async data() { await fetch('https://user:pass@example.com/?key=secret'); },
+            render: () => <Row />,
+        });",
     )
     .await;
 
@@ -397,7 +415,10 @@ async fn a_failed_request_does_not_reveal_the_address(_app: Application) {
 /// Run code in a plugin's `data` function and return the text it throws.
 async fn thrown(code: &str) -> String {
     error(&format!(
-        "export async function data() {{ {code} }} export const render = () => <Row />;"
+        "export default definePlugin({{
+            async data() {{ {code} }},
+            render: () => <Row />,
+        }});"
     ))
     .await
 }
@@ -491,8 +512,10 @@ async fn entered_addresses_can_move_but_not_into_the_local_network(_app: Applica
         .with("*", "secret");
     let fetches = async |url: &str| {
         let source = format!(
-            "export const data = async () => (await fetch('{url}')).text();
-            export const render = (text: string) => skip(text);"
+            "export default definePlugin({{
+                data: async () => (await fetch('{url}')).text(),
+                render: (text) => skip(text),
+            }});"
         );
         run(&source).await
     };
@@ -538,9 +561,9 @@ fn permissions_are_read_without_running_the_plugin() {
 
     let permissions = requested(
         "while (true) {}
-        export const permissions = {
+        export default definePlugin({ permissions: {
             hosts: ['example.com', '192.168.1.10:8123'], 'secrets': { API_TOKEN: 'example.com' },
-        } satisfies Permissions;",
+        } });",
     )
     .unwrap();
     assert_eq!(
@@ -549,11 +572,28 @@ fn permissions_are_read_without_running_the_plugin() {
     );
     assert_eq!(permissions.secrets["API_TOKEN"], "example.com");
 
-    assert_eq!(requested("const permissions = 1;"), Ok(Permissions::default()));
+    // `definePlugin` is only there for its types...
+    let plain = requested("export default { permissions: { hosts: ['example.com'] }, render() {} } satisfies Demo;");
+    assert_eq!(plain.unwrap().hosts, ["example.com".to_owned()].into());
+    assert_eq!(
+        requested("export default definePlugin({ render() {} });"),
+        Ok(Permissions::default())
+    );
+    for source in [
+        "export const permissions = { hosts: ['example.com'] };",
+        "export default plugin;",
+        "export default wrap({ render() {} });",
+    ] {
+        assert!(
+            requested(source)
+                .unwrap_err()
+                .contains("export default definePlugin({ ... })")
+        );
+    }
 
     // Anything that could read differently from how it's used is refused...
     for (value, expected) in [
-        ("{ hosts: [host] }", "demo.tsx:1:38: Write `permissions` out in full"),
+        ("{ hosts: [host] }", "demo.tsx:1:54: Write `permissions` out in full"),
         ("{ hosts: [`${a}.com`] }", "Write `permissions` out in full"),
         ("{ ...more }", "Write `permissions` out in full"),
         ("{ host: ['example.com'] }", "unknown field `host`"),
@@ -562,10 +602,11 @@ fn permissions_are_read_without_running_the_plugin() {
         ("{ hosts: ['good.example@evil.example'] }", "must be only a host"),
         ("{ hosts: ['ex\u{0430}mple.com'] }", "must be only a host"),
         ("{ hosts: ['example.com\\n'] }", "must be only a host"),
+        ("0, get permissions() { return {}; }", "Write `permissions` out in full"),
         ("{ hosts: ['*'] , secrets: { 'A B': '*' } }", "must be"),
         ("{ secrets: { API_TOKEN: 'example.com' } }", "add that to `hosts` too"),
     ] {
-        let message = requested(&format!("export const permissions = {value};")).unwrap_err();
+        let message = requested(&format!("export default definePlugin({{ permissions: {value} }});")).unwrap_err();
 
         assert!(message.contains(expected), "{value}: {message}");
     }
@@ -575,11 +616,11 @@ fn permissions_are_read_without_running_the_plugin() {
 fn settings_fall_back_to_defaults_that_fit() {
     let declared = |source: &str| Settings::declared("demo.tsx", source);
     let settings = declared(
-        "export const settings = {
+        "export default definePlugin({ settings: {
             unit: { label: 'Unit', default: 'c', options: { c: 'Celsius', f: 'Fahrenheit' } },
             offset: { label: 'Offset', default: -1.5, min: -2, max: 2 },
             name: { label: 'Name', default: 'Home' },
-        } satisfies Settings;",
+        } });",
     )
     .unwrap();
 
@@ -601,7 +642,10 @@ fn settings_fall_back_to_defaults_that_fit() {
         ("{ label: 'A', default: 3, max: 2 }", "Enter 2 or less"),
         ("{ label: ' ', default: 3 }", "`label` is empty"),
     ] {
-        let message = declared(&format!("export const settings = {{ a: {field} }};")).unwrap_err();
+        let message = declared(&format!(
+            "export default definePlugin({{ settings: {{ a: {field} }} }});"
+        ))
+        .unwrap_err();
 
         assert!(message.contains(expected), "{field}: {message}");
     }
@@ -611,14 +655,14 @@ fn settings_fall_back_to_defaults_that_fit() {
 async fn forms_become_choices_of_the_right_type(_app: Application) {
     let settings = Settings::declared(
         "demo.tsx",
-        "export const settings = {
+        "export default definePlugin({ settings: {
             mode: { label: 'Mode', default: 'a', options: { a: 'A', b: 'B' } },
             link: { label: 'Link', default: 'https://example.com', format: 'url', when: { mode: 'b' } },
             days: { label: 'Days', default: ['mon'], options: { mon: 'Monday', tue: 'Tuesday' } },
             is_on: { label: 'On', default: true },
             notes: { label: 'Notes', default: '', optional: true, multiline: true },
             zone: { label: 'Zone', default: 'UTC', format: 'timezone' },
-        };",
+        } });",
     )
     .unwrap();
     let parse = |form: Value| settings.parse(&serde_json::from_value(form).unwrap());
@@ -651,10 +695,12 @@ fn gradient(width: u32, height: u32) -> Vec<u8> {
 async fn photos_are_dithered_where_they_are_drawn(_app: Application) {
     let _http = client::fake().with("example.com/photo", client::response().body(gradient(64, 64)));
     let screen = draw(
-        "export const data = () => fetchImage('https://example.com/photo');
-        export const render = (photo: string) => (
-            <Row padding={100}><Image src={photo} width={200} height={100} /></Row>
-        );",
+        "export default definePlugin({
+            data: () => fetchImage('https://example.com/photo'),
+            render: (photo: string) => (
+                <Row padding={100}><Image src={photo} width={200} height={100} /></Row>
+            ),
+        });",
     )
     .await
     .unwrap();
@@ -683,7 +729,7 @@ async fn a_drawing_cannot_read_files(app: Application) {
     )
     .unwrap();
     let screen = draw(&format!(
-        "export const render = () => <svg width={{99}} height={{99}}><image href='{}' width={{99}} height={{99}} /></svg>;",
+        "export default definePlugin({{ render: () => <svg width={{99}} height={{99}}><image href='{}' width={{99}} height={{99}} /></svg> }});",
         path.display()
     ))
     .await
@@ -695,9 +741,11 @@ async fn a_drawing_cannot_read_files(app: Application) {
 
 #[laravel::test]
 async fn data_can_be_compared_with_what_came_before(app: Application) {
-    let source = "export const refresh = 60;
-        export const data = ({ previous }: any) => ({ count: (previous?.count ?? 0) + 1 });
-        export const render = ({ count }: any) => skip(String(count));";
+    let source = "export default definePlugin({
+            refresh: 60,
+            data: ({ previous }: any) => ({ count: (previous?.count ?? 0) + 1 }),
+            render: ({ count }: any) => skip(String(count)),
+        });";
     let count = async || match run(source).await {
         Ok(Drawing::Skipped(count)) => count,
         other => panic!("{other:?}"),

@@ -1,14 +1,3 @@
-export const settings = {
-    user: { label: 'GitHub username', default: 'ryangjchandler' },
-} satisfies Settings;
-
-export const refresh = 30 * 60;
-
-export const permissions: Permissions = {
-    hosts: ['api.github.com'],
-    secrets: { GITHUB_TOKEN: 'api.github.com' },
-};
-
 interface Day {
     date: string;
     /** From 0 for nothing to 4 for the busiest days, as GitHub shades them. */
@@ -44,109 +33,119 @@ interface Contributions {
     errors?: { message: string }[];
 }
 
-export async function data({ settings: { user } }: Screen<typeof settings>) {
-    const response = await fetch('https://api.github.com/graphql', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${secret('GITHUB_TOKEN')}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, variables: { user } }),
-    });
-    if (response.status === 401) throw new Error('GitHub rejected the token. It may have expired');
-    if (!response.ok) throw new Error(`GitHub answered with status ${response.status}`);
+export default definePlugin({
+    refresh: 30 * 60,
 
-    const { data, errors }: Contributions = await response.json();
-    if (!data?.user) throw new Error(errors?.[0]?.message ?? 'GitHub sent no contributions');
+    permissions: {
+        hosts: ['api.github.com'],
+        secrets: { GITHUB_TOKEN: 'api.github.com' },
+    },
 
-    const days: Day[] = data.user.contributionsCollection.contributionCalendar.weeks
-        .flatMap(({ contributionDays }) => contributionDays)
-        .map(({ date, contributionCount, contributionLevel }) => ({
-            date,
-            count: contributionCount,
-            level: levels.indexOf(contributionLevel),
-        }));
+    settings: {
+        user: { label: 'GitHub username', default: 'ryangjchandler' },
+    },
 
-    return days;
-}
+    async data({ settings: { user } }) {
+        const response = await fetch('https://api.github.com/graphql', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${secret('GITHUB_TOKEN')}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query, variables: { user } }),
+        });
+        if (response.status === 401) throw new Error('GitHub rejected the token. It may have expired');
+        if (!response.ok) throw new Error(`GitHub answered with status ${response.status}`);
 
-export function render(
-    days: DataOf<typeof data>,
-    { width, height, updated, settings: { user } }: Screen<typeof settings>,
-) {
-    const total = days.reduce((sum, { count }) => sum + count, 0);
-    const busiest = days.reduce((best, day) => (day.count > best.count ? day : best));
-    const lastWeek = days.slice(-7).reduce((sum, { count }) => sum + count, 0);
-    const isWide = width >= 600;
-    const isTall = height >= 420;
+        const { data, errors }: Contributions = await response.json();
+        if (!data?.user) throw new Error(errors?.[0]?.message ?? 'GitHub sent no contributions');
 
-    if (isWide && isTall) {
-        return (
-            <Column padding={32} justify="between">
-                <Row justify="between" align="end">
-                    <Row gap={20} align="end">
-                        <Text font="serif" size={140} lineHeight={0.8}>
+        const days: Day[] = data.user.contributionsCollection.contributionCalendar.weeks
+            .flatMap(({ contributionDays }) => contributionDays)
+            .map(({ date, contributionCount, contributionLevel }) => ({
+                date,
+                count: contributionCount,
+                level: levels.indexOf(contributionLevel),
+            }));
+
+        return days;
+    },
+
+    render(days, { width, height, updated, settings: { user } }) {
+        const total = days.reduce((sum, { count }) => sum + count, 0);
+        const busiest = days.reduce((best, day) => (day.count > best.count ? day : best));
+        const lastWeek = days.slice(-7).reduce((sum, { count }) => sum + count, 0);
+        const isWide = width >= 600;
+        const isTall = height >= 420;
+
+        if (isWide && isTall) {
+            return (
+                <Column padding={32} justify="between">
+                    <Row justify="between" align="end">
+                        <Row gap={20} align="end">
+                            <Text font="serif" size={140} lineHeight={0.8}>
+                                {total.toLocaleString('en')}
+                            </Text>
+                            <Text size={20}>{'contributions in\nthe last year'}</Text>
+                        </Row>
+                        <Column gap={4}>
+                            <Text size={24} align="end">
+                                {user}
+                            </Text>
+                            {updated !== null && (
+                                <Text size={14} align="end">
+                                    Updated {date(updated, '%H:%M')}
+                                </Text>
+                            )}
+                        </Column>
+                    </Row>
+
+                    <Graph days={days} width={width - 64} />
+
+                    <Row gap={24}>
+                        <Stat label="Last 7 days" value={lastWeek} />
+                        <Stat label="Current streak" value={plural(streak(days), 'day')} />
+                        <Stat label={`Busiest day, ${date(busiest.date, '%-d %B')}`} value={busiest.count} />
+                    </Row>
+                </Column>
+            );
+        }
+
+        if (isWide) {
+            return (
+                <Row padding={24} gap={32} align="center">
+                    <Column width={260} gap={12}>
+                        <Text font="serif" size={96} lineHeight={0.8}>
                             {total.toLocaleString('en')}
                         </Text>
-                        <Text size={20}>{'contributions in\nthe last year'}</Text>
-                    </Row>
-                    <Column gap={4}>
-                        <Text size={24} align="end">
-                            {user}
-                        </Text>
-                        {updated !== null && (
-                            <Text size={14} align="end">
-                                Updated {date(updated, '%H:%M')}
-                            </Text>
-                        )}
+                        <Text size={16}>{'contributions in\nthe last year'}</Text>
+                        <Text size={13}>{user}</Text>
                     </Column>
+                    <Graph days={days} width={width - 48 - 260 - 32} />
                 </Row>
+            );
+        }
 
-                <Graph days={days} width={width - 64} />
+        const padding = isTall ? 24 : 20;
 
-                <Row gap={24}>
-                    <Stat label="Last 7 days" value={lastWeek} />
-                    <Stat label="Current streak" value={plural(streak(days), 'day')} />
-                    <Stat label={`Busiest day, ${date(busiest.date, '%-d %B')}`} value={busiest.count} />
-                </Row>
-            </Column>
-        );
-    }
-
-    if (isWide) {
         return (
-            <Row padding={24} gap={32} align="center">
-                <Column width={260} gap={12}>
-                    <Text font="serif" size={96} lineHeight={0.8}>
+            <Column padding={padding} justify="between">
+                <Column gap={8}>
+                    <Text font="serif" size={isTall ? 96 : 64} lineHeight={0.8}>
                         {total.toLocaleString('en')}
                     </Text>
-                    <Text size={16}>{'contributions in\nthe last year'}</Text>
-                    <Text size={13}>{user}</Text>
+                    <Text size={14}>contributions in the last year</Text>
                 </Column>
-                <Graph days={days} width={width - 48 - 260 - 32} />
-            </Row>
-        );
-    }
 
-    const padding = isTall ? 24 : 20;
+                <Graph days={days} width={width - 2 * padding} />
 
-    return (
-        <Column padding={padding} justify="between">
-            <Column gap={8}>
-                <Text font="serif" size={isTall ? 96 : 64} lineHeight={0.8}>
-                    {total.toLocaleString('en')}
-                </Text>
-                <Text size={14}>contributions in the last year</Text>
+                {height >= 360 && (
+                    <Row gap={24}>
+                        <Stat label="Last 7 days" value={lastWeek} size={width < 300 ? 32 : 48} />
+                        <Stat label="Current streak" value={plural(streak(days), 'day')} size={width < 300 ? 32 : 48} />
+                    </Row>
+                )}
             </Column>
-
-            <Graph days={days} width={width - 2 * padding} />
-
-            {height >= 360 && (
-                <Row gap={24}>
-                    <Stat label="Last 7 days" value={lastWeek} size={width < 300 ? 32 : 48} />
-                    <Stat label="Current streak" value={plural(streak(days), 'day')} size={width < 300 ? 32 : 48} />
-                </Row>
-            )}
-        </Column>
-    );
-}
+        );
+    },
+});
 
 function Stat({ label, value, size = 48 }: { label: string; value: string | number; size?: number }) {
     return (

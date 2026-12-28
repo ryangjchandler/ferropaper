@@ -1,25 +1,27 @@
-export const refresh = 60 * 60;
+export default definePlugin({
+    refresh: 60 * 60,
 
-export const permissions: Permissions = { hosts: ['zenquotes.io'] };
+    permissions: { hosts: ['zenquotes.io'] },
 
-export async function data() {
-    const response = await fetch('https://zenquotes.io/api/today');
-    if (!response.ok) throw new Error(`ZenQuotes answered with status ${response.status}`);
+    async data() {
+        const response = await fetch('https://zenquotes.io/api/today');
+        if (!response.ok) throw new Error(`ZenQuotes answered with status ${response.status}`);
 
-    const [{ q, a }]: { q: string; a: string }[] = await response.json();
-    // Its complaints about too many requests look like quotes.
-    if (a === 'zenquotes.io') throw new Error(q);
+        const [{ q, a }]: { q: string; a: string }[] = await response.json();
+        // Its complaints about too many requests look like quotes.
+        if (a === 'zenquotes.io') throw new Error(q);
 
-    return { quote: q.trim(), author: a.trim() };
-}
+        return { quote: q.trim(), author: a.trim() };
+    },
 
-export const render = ({ quote, author }: DataOf<typeof data>, { height }: Screen) => (
-    <Column padding={height >= 420 ? 40 : 24} gap={12}>
-        <Text size="display">“{quote}”</Text>
-        <Row justify="between" align="end" gap={16}>
-            <Text>{author}</Text>
-            {/* ZenQuotes asks for this in return for using it free. */}
-            <Text size="detail">zenquotes.io</Text>
-        </Row>
-    </Column>
-);
+    render: ({ quote, author }, { height }) => (
+        <Column padding={height >= 420 ? 40 : 24} gap={12}>
+            <Text size="display">“{quote}”</Text>
+            <Row justify="between" align="end" gap={16}>
+                <Text>{author}</Text>
+                {/* ZenQuotes asks for this in return for using it free. */}
+                <Text size="detail">zenquotes.io</Text>
+            </Row>
+        </Column>
+    ),
+});

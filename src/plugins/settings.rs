@@ -10,7 +10,7 @@ use super::compiler;
 const MAX_LENGTH: usize = 200;
 const MAX_MULTILINE_LENGTH: usize = 10_000;
 
-/// What a plugin lets people choose with its `settings` export, in the order it lists them.
+/// What a plugin lets people choose in its `settings`, in the order it lists them.
 #[derive(Debug, Default)]
 pub struct Settings(Vec<(String, Field)>);
 
@@ -71,7 +71,7 @@ struct Choice {
 impl Settings {
     /// Read which settings a plugin has, without running it.
     pub fn declared(filename: &str, source: &str) -> Result<Self, String> {
-        let Some(value) = compiler::exported_value(filename, source, "settings")? else {
+        let Some(value) = compiler::declared_value(filename, source, "settings")? else {
             return Ok(Self::default());
         };
         let fields: Map<String, Value> =

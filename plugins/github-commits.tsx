@@ -1,30 +1,58 @@
-export const settings = {
-    repository: { label: 'Repository', default: 'laravel/framework', hint: 'A public one, such as laravel/framework.' },
-    branch: { label: 'Branch', default: '', optional: true, hint: 'Leave this empty for the default branch.' },
-} satisfies Settings;
+export default definePlugin({
+    refresh: 15 * 60,
 
-export const refresh = 15 * 60;
+    permissions: { hosts: ['github.com'] },
 
-export const permissions: Permissions = { hosts: ['github.com'] };
+    settings: {
+        repository: {
+            label: 'Repository',
+            default: 'laravel/framework',
+            hint: 'A public one, such as laravel/framework.',
+        },
+        branch: { label: 'Branch', default: '', optional: true, hint: 'Leave this empty for the default branch.' },
+    },
 
-export async function data({ settings: { repository, branch } }: Screen<typeof settings>) {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Enter the repository as owner/name');
+    async data({ settings: { repository, branch } }) {
+        if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Enter the repository as owner/name');
 
-    const path = branch ? `commits/${branch.split('/').map(encodeURIComponent).join('/')}` : 'commits';
-    const response = await fetch(`https://github.com/${repository}/${path}.atom`);
-    if (response.status === 404) throw new Error(`GitHub has no public ${repository}${branch && ` with ${branch}`}`);
-    if (!response.ok) throw new Error(`GitHub answered with status ${response.status}`);
+        const path = branch ? `commits/${branch.split('/').map(encodeURIComponent).join('/')}` : 'commits';
+        const response = await fetch(`https://github.com/${repository}/${path}.atom`);
+        if (response.status === 404)
+            throw new Error(`GitHub has no public ${repository}${branch && ` with ${branch}`}`);
+        if (!response.ok) throw new Error(`GitHub answered with status ${response.status}`);
 
-    const entries = (await response.text()).split('<entry>').slice(1, 13);
+        const entries = (await response.text()).split('<entry>').slice(1, 13);
 
-    return {
-        commits: entries.map((entry) => ({
-            title: read(entry, 'title'),
-            author: read(entry, 'name'),
-            when: date(read(entry, 'updated'), '%-d %b, %H:%M'),
-        })),
-    };
-}
+        return {
+            commits: entries.map((entry) => ({
+                title: read(entry, 'title'),
+                author: read(entry, 'name'),
+                when: date(read(entry, 'updated'), '%-d %b, %H:%M'),
+            })),
+        };
+    },
+
+    render: ({ commits }, { updated, settings: { repository, branch } }) => (
+        <Frame
+            title={repository}
+            note={[branch, updated && `updated ${date(updated, '%H:%M')}`]
+                .filter(Boolean)
+                .join(', ')
+                .replace(/^updated/, 'Updated')}
+        >
+            <List>
+                {commits.map(({ title, author, when }) => (
+                    <Column gap={2}>
+                        <Text>{title}</Text>
+                        <Text size="detail">
+                            {author}, {when}
+                        </Text>
+                    </Column>
+                ))}
+            </List>
+        </Frame>
+    ),
+});
 
 /** The text of the first element with this name. */
 function read(xml: string, name: string): string {
@@ -38,27 +66,3 @@ function read(xml: string, name: string): string {
         .replaceAll('&#39;', "'")
         .replaceAll('&amp;', '&');
 }
-
-export const render = (
-    { commits }: DataOf<typeof data>,
-    { updated, settings: { repository, branch } }: Screen<typeof settings>,
-) => (
-    <Frame
-        title={repository}
-        note={[branch, updated && `updated ${date(updated, '%H:%M')}`]
-            .filter(Boolean)
-            .join(', ')
-            .replace(/^updated/, 'Updated')}
-    >
-        <List>
-            {commits.map(({ title, author, when }) => (
-                <Column gap={2}>
-                    <Text>{title}</Text>
-                    <Text size="detail">
-                        {author}, {when}
-                    </Text>
-                </Column>
-            ))}
-        </List>
-    </Frame>
-);

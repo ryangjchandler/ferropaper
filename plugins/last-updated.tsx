@@ -1,1 +1,3 @@
-export const widget = (_: null, { updated }: WidgetScreen) => `Last updated ${date(updated, '%H:%M')}`;
+export default definePlugin({
+    widget: (_, { updated }) => `Last updated ${date(updated, '%H:%M')}`,
+});
