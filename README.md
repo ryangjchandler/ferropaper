@@ -153,16 +153,11 @@ export async function data(): Promise<Office> {
     return response.json();
 }
 
-export function render({ temperature }: Office) {
-    return (
-        <Column padding={32} gap={16}>
-            <Text>Office</Text>
-            <Text font="serif" size={200}>
-                {temperature}°
-            </Text>
-        </Column>
-    );
-}
+export const render = ({ temperature }: Office) => (
+    <Frame title="Office">
+        <Text size="display">{temperature}°</Text>
+    </Frame>
+);
 ```
 
 `refresh` is how many seconds to keep the data before fetching it again, and defaults to 300. Both functions also receive the screen's `width`, `height`, `timezone` and [`settings`](#settings), as the last argument. `date(value, pattern)` formats `'now'`, a date or a timestamp with [strftime patterns](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html).
@@ -194,9 +189,40 @@ Each setting is text, a number, a switch or a list, whichever its `default` is. 
 
 If an update removes an option someone chose, that screen goes back to the default. Settings aren't private, so use a [secret](#hosts-and-secrets) for a password or token.
 
-### Sizes and skipping
+### Fitting any size
 
-`width` and `height` are the space a plugin has: 800 × 480 for a whole TRMNL screen, 400 × 480 or 800 × 240 for half, and 400 × 240 for a quarter. Use them to decide how much to show.
+A plugin can fill a whole screen or share one with others. Say what each piece of text is for, and Ferropaper chooses a size that's readable on the device, wraps it, and shortens it with "…" when there isn't room:
+
+```tsx
+export const render = ({ updated, stories }: News) => (
+    <Frame title="News" note={`Updated ${updated}`}>
+        <List more>
+            {stories.map(({ title, site }) => (
+                <Column gap={2}>
+                    <Text>{title}</Text>
+                    <Text size="detail">{site}</Text>
+                </Column>
+            ))}
+        </List>
+    </Frame>
+);
+```
+
+`<Text size>` is one of these, and `body` when you leave it out:
+
+- `display` is as large as its space allows, for a number or a quote.
+- `title` gets smaller before it takes a second line.
+- `heading` takes up to two lines.
+- `body` wraps, and gives up lines when something else needs the room.
+- `detail` stays on one small line.
+
+`<Frame>` is a whole screen with a title, a line below it and a `note` that disappears when it doesn't fit. `<List>` shows as many whole items as it has room for, in two columns if that helps. Add `more` to end it with how many are missing, such as "3 more". `<Chart>` draws a line through its `values`. Give `<List>`, `<Chart>` and `display` text room to fill, since they take the space that's left.
+
+A `size` in pixels turns the fitting off, so that text can overflow. It's never smaller than 11 pixels, or 8 for the pixel font, because less isn't readable on a TRMNL.
+
+To show something different in a small space, use `width` and `height`: 800 × 480 for a whole TRMNL screen, 400 × 480 or 800 × 240 for half, and 400 × 240 for a quarter.
+
+### Skipping
 
 When there's nothing worth showing, call `skip` with a reason, in `data` or `render`. The playlist moves on to the next screen and shows the reason:
 
@@ -267,11 +293,14 @@ This is JSX without React. It has these components, and you can write your own:
 | Component | Props |
 | --- | --- |
 | `<Row>`, `<Column>` | `width`, `height`, `grow`, `padding`, `gap`, `align`, `justify`, `background`, `border` |
-| `<Text>` | `font` (`sans`, `serif` or `pixel`), `size`, `lineHeight`, `align`, `color`, `width`, `grow` |
+| `<Text>` | `size` (`display`, `title`, `heading`, `body`, `detail` or pixels), `font` (`sans`, `serif` or `pixel`), `strike`, `lineHeight`, `align`, `color`, `width`, `grow` |
+| `<Frame>` | `title`, `note` |
+| `<List>` | `more` |
+| `<Chart>` | `values` |
 | `<Image>` | `src`, `width`, `height`, `fit` (`cover`, `contain` or `fill`), `position` (`top`, `center` or `bottom`), `background` |
 | `<svg>` | Any SVG, with a `width` and `height` in pixels |
 
-Sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
+Other sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
 
 To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter. Reload after you save the file; there's no need to rebuild. If a plugin in a playlist fails, the playlist shows where. When it can't get its data, Ferropaper tries again after a minute, then waits twice as long each time, up to an hour. **Refresh now** tries straight away.
 

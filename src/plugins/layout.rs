@@ -74,7 +74,7 @@ impl Color {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Font {
     #[default]
@@ -93,6 +93,35 @@ impl Font {
     }
 }
 
+/// How large text is: what it's for, or an exact number of pixels.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(
+    untagged,
+    expecting = "expected display, title, heading, body, detail or a number of pixels"
+)]
+enum TextSize {
+    Role(Role),
+    Pixels(f32),
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    /// As large as the space allows.
+    Display,
+    Title,
+    Heading,
+    #[default]
+    Body,
+    Detail,
+}
+
+/// The smallest text that's readable on a TRMNL OG, in pixels.
+const SMALLEST: f32 = 11.0;
+const SMALLEST_PIXEL_FONT: f32 = 8.0;
+const LARGEST_DISPLAY: f32 = 300.0;
+const SMALLEST_DISPLAY: f32 = 16.0;
+
 // Plugins see these props through the types in plugins/ferropaper.d.ts, so change both together.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -108,102 +137,237 @@ struct BoxProps {
     border: f32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 struct TextProps {
     width: Option<Length>,
     grow: Option<f32>,
+    font: Option<Font>,
+    size: Option<TextSize>,
+    line_height: Option<f32>,
+    align: Align,
+    color: Color,
+    strike: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct FrameProps {
+    title: String,
+    note: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct ListProps {
+    more: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct ChartProps {
+    values: Vec<f32>,
+}
+
+/// How to write some text, once its role has become a size.
+#[derive(Clone, Debug)]
+struct TextStyle {
     font: Font,
+    /// In pixels.
     size: f32,
+    /// A multiple of `size`.
     line_height: f32,
     align: Align,
     color: Color,
+    strike: bool,
+    /// What it's for, unless the plugin chose the size.
+    role: Option<Role>,
+    max_lines: usize,
+    /// Leave it out when there isn't room for all of it.
+    is_optional: bool,
 }
 
-impl Default for TextProps {
-    fn default() -> Self {
+impl TextStyle {
+    fn new(props: &TextProps, space: Space) -> Self {
+        let role = match props.size {
+            Some(TextSize::Pixels(_)) => None,
+            Some(TextSize::Role(role)) => Some(role),
+            None => Some(Role::default()),
+        };
+        let font = props.font.unwrap_or(match role {
+            Some(Role::Display | Role::Title) => Font::Serif,
+            _ => Font::Sans,
+        });
+        let smallest = if font == Font::Pixel {
+            SMALLEST_PIXEL_FONT
+        } else {
+            SMALLEST
+        };
+        let (size, line_height, max_lines) = match (role, props.size) {
+            (None, Some(TextSize::Pixels(size))) => (size.max(smallest), 1.25, usize::MAX),
+            (Some(Role::Display), _) => (LARGEST_DISPLAY, 1.1, usize::MAX),
+            (Some(Role::Title), _) => (if space.is_tall() { 40.0 } else { 32.0 }, 1.0, 2),
+            (Some(Role::Heading), _) => (
+                if space.is_whole() {
+                    28.0
+                } else if space.is_tall() {
+                    24.0
+                } else {
+                    20.0
+                },
+                1.15,
+                2,
+            ),
+            (Some(Role::Detail), _) => (13.0, 1.25, 1),
+            _ => (if space.is_whole() { 18.0 } else { 16.0 }, 1.25, usize::MAX),
+        };
+        let size = match (font, role) {
+            // This font is only sharp at these sizes...
+            (Font::Pixel, Some(role)) if role != Role::Display => (size / 8.0).round().max(1.0) * 8.0,
+            _ => size,
+        };
+
         Self {
-            width: None,
-            grow: None,
-            font: Font::default(),
-            size: 16.0,
-            line_height: 1.25,
-            align: Align::default(),
-            color: Color::default(),
+            font,
+            size,
+            line_height: props.line_height.unwrap_or(line_height),
+            align: props.align,
+            color: props.color,
+            strike: props.strike,
+            role,
+            max_lines,
+            is_optional: false,
         }
+    }
+
+    fn line(&self) -> f32 {
+        (self.size * self.line_height).round()
+    }
+}
+
+/// The part of the screen that a plugin fills.
+#[derive(Clone, Copy)]
+struct Space {
+    width: f32,
+    height: f32,
+}
+
+impl Space {
+    /// Whether it's about the size of a whole TRMNL OG screen, instead of a part of one.
+    fn is_whole(self) -> bool {
+        self.is_tall() && self.width >= 600.0
+    }
+
+    fn is_tall(self) -> bool {
+        self.height >= 420.0
+    }
+
+    fn padding(self) -> f32 {
+        if self.is_tall() { 28.0 } else { 20.0 }
+    }
+
+    fn gap(self) -> f32 {
+        if self.is_tall() { 14.0 } else { 10.0 }
     }
 }
 
 /// What to draw in the space that layout gives a node.
 enum Content {
     Box { background: Option<Color>, border: f32 },
-    Text { words: String, props: TextProps },
+    Text { words: String, style: TextStyle },
     Svg { attributes: String, children: String },
+    Chart { values: Vec<f32> },
+}
+
+/// A list, and its items until there's space to put them in.
+struct List {
+    id: NodeId,
+    items: Vec<NodeId>,
+    /// Whether to say how many there wasn't room for.
+    more: bool,
 }
 
 /// Turn what a plugin returned into SVG elements that fill a width and height.
 pub fn to_svg(nodes: &[Node], width: u32, height: u32) -> Result<String, String> {
     match nodes {
         [] => Err("`render` returned nothing to draw".to_owned()),
-        [node @ Node::Element { name, .. }] if is_component(name) => Layout::new().draw(node, width, height),
+        [node @ Node::Element { name, .. }] if is_component(name) => {
+            let space = Space {
+                width: width as f32,
+                height: height as f32,
+            };
+
+            Layout::new(space).draw(node)
+        }
         nodes => nodes.iter().map(svg).collect(),
     }
 }
 
 fn is_component(name: &str) -> bool {
-    matches!(name, "Row" | "Column" | "Text")
+    matches!(name, "Row" | "Column" | "Text" | "Frame" | "List" | "Chart")
+}
+
+/// Whether something in here takes whatever space is left, so that what holds it should too.
+fn fills(node: &Node) -> bool {
+    match node {
+        Node::Element { name, props, children } => match name.as_str() {
+            "Frame" | "List" | "Chart" => true,
+            "Text" => props.get("size").is_some_and(|size| size == "display"),
+            "Row" | "Column" => children.iter().any(fills),
+            _ => false,
+        },
+        Node::Text(_) => false,
+    }
+}
+
+/// Whether text in here can be shortened to make room.
+fn gives_way(node: &Node) -> bool {
+    match node {
+        Node::Element { name, props, children } => match name.as_str() {
+            "Text" => !props.get("size").is_some_and(Value::is_number),
+            "Row" | "Column" => children.iter().any(gives_way),
+            _ => false,
+        },
+        Node::Text(_) => false,
+    }
 }
 
 struct Layout {
+    space: Space,
     tree: TaffyTree<Content>,
     text: TextMeasurer,
+    /// Those on the outside come first.
+    lists: Vec<List>,
 }
 
 impl Layout {
-    fn new() -> Self {
+    fn new(space: Space) -> Self {
         Self {
+            space,
             tree: TaffyTree::new(),
             text: TextMeasurer::default(),
+            lists: Vec::new(),
         }
     }
 
-    fn draw(mut self, node: &Node, width: u32, height: u32) -> Result<String, String> {
+    fn draw(mut self, node: &Node) -> Result<String, String> {
         let root = self.add(node)?;
 
         // The outermost component fills its part of the screen...
         let mut style = self.tree.style(root).map_err(|error| error.to_string())?.clone();
         style.size = Size {
-            width: length(width as f32),
-            height: length(height as f32),
+            width: length(self.space.width),
+            height: length(self.space.height),
         };
         self.tree.set_style(root, style).map_err(|error| error.to_string())?;
 
-        let Self { tree, text } = &mut self;
-        tree.compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, _, content, style| {
-            taffy::compute_leaf_layout(
-                inputs,
-                style,
-                |_, _| 0.0,
-                |known, available| match content {
-                    Some(Content::Text { words, props }) => {
-                        let limit = known.width.unwrap_or(match available.width {
-                            AvailableSpace::Definite(width) => width,
-                            AvailableSpace::MinContent => 0.0,
-                            AvailableSpace::MaxContent => f32::INFINITY,
-                        });
-                        let lines = text.wrap(words, props, limit);
-                        let widest = lines.iter().map(|(_, width)| *width).fold(0.0, f32::max);
+        self.arrange(root, Size::MAX_CONTENT)?;
 
-                        Size {
-                            width: known.width.unwrap_or(widest.ceil()),
-                            height: known.height.unwrap_or(lines.len() as f32 * line_height(props)),
-                        }
-                    }
-                    _ => known.unwrap_or(Size::ZERO),
-                },
-            )
-        })
-        .map_err(|error| error.to_string())?;
+        // A list only knows what it has room for once everything around it has a place...
+        for list in std::mem::take(&mut self.lists) {
+            self.fill(list)?;
+            self.arrange(root, Size::MAX_CONTENT)?;
+        }
 
         let mut output = String::new();
         self.paint(root, Point::ZERO, &mut output)?;
@@ -211,19 +375,203 @@ impl Layout {
         Ok(output)
     }
 
+    fn arrange(&mut self, root: NodeId, available: Size<AvailableSpace>) -> Result<(), String> {
+        let Self { tree, text, .. } = self;
+
+        tree.compute_layout_with_measure(root, available, |inputs, _, content, style| {
+            taffy::compute_leaf_layout(
+                inputs,
+                style,
+                |_, _| 0.0,
+                |known, available| match content {
+                    Some(Content::Text { words, style }) => {
+                        let limit = known.width.unwrap_or(match available.width {
+                            AvailableSpace::Definite(width) => width,
+                            AvailableSpace::MinContent => 0.0,
+                            AvailableSpace::MaxContent => f32::INFINITY,
+                        });
+
+                        text.measure(words, style, limit, known)
+                    }
+                    _ => known.unwrap_or(Size::ZERO),
+                },
+            )
+        })
+        .map_err(|error| error.to_string())
+    }
+
+    /// Put as many whole items in a list as it has room for.
+    fn fill(&mut self, List { id, items, more }: List) -> Result<(), String> {
+        let size = self.tree.layout(id).map_err(|error| error.to_string())?.size;
+        let gap = self.space.gap();
+        let note = TextProps {
+            size: Some(TextSize::Role(Role::Detail)),
+            ..TextProps::default()
+        };
+        let note = TextStyle::new(&note, self.space);
+        let note_height = if more { note.line() + gap } else { 0.0 };
+        let mut best: Option<(usize, usize, usize)> = None;
+
+        // Cut text short only when the whole list doesn't fit. Two lines are easier to follow, so only settle for one to
+        // avoid a very short list...
+        'found: for lines in [usize::MAX, 2, 1] {
+            for item in &items {
+                self.limit_lines(*item, lines)?;
+            }
+            for columns in [1, 2] {
+                if columns == 2 && size.width < WIDE_LIST {
+                    continue;
+                }
+                let heights = self.item_heights(&items, column_width(size.width, columns))?;
+                let count = |room: f32| {
+                    let mut used = -gap;
+                    heights
+                        .chunks(columns)
+                        .take_while(|row| {
+                            used += gap + row.iter().copied().fold(0.0, f32::max);
+                            used <= room + 1.0
+                        })
+                        .map(<[f32]>::len)
+                        .sum::<usize>()
+                };
+                let mut shown = count(size.height);
+                if shown < items.len() {
+                    shown = count(size.height - note_height);
+                }
+
+                if lines == usize::MAX && shown < items.len() {
+                    continue;
+                }
+                if best.is_none_or(|(most, ..)| shown > most) {
+                    best = Some((shown, columns, lines));
+                }
+                if shown == items.len() {
+                    break 'found;
+                }
+            }
+            if best.is_some_and(|(shown, ..)| shown >= 3) {
+                break;
+            }
+        }
+
+        let Some((shown, columns, lines)) = best else {
+            return Ok(());
+        };
+        for item in &items {
+            self.limit_lines(*item, lines)?;
+        }
+        let shown = &items[..shown.max(1).min(items.len())];
+        let heights = self.item_heights(shown, column_width(size.width, columns))?;
+        let rows: Vec<f32> = heights
+            .chunks(columns)
+            .map(|row| row.iter().copied().fold(0.0, f32::max))
+            .collect();
+        let hidden = items.len() - shown.len();
+        let note_height = if hidden > 0 { note_height } else { 0.0 };
+        let spare = size.height - note_height - rows.iter().sum::<f32>() - gap * (rows.len().saturating_sub(1)) as f32;
+        let has_charts = shown.iter().any(|item| self.has_chart(*item));
+
+        let mut children = Vec::new();
+        for row in shown.chunks(columns) {
+            let style = Style {
+                gap: Size::length(COLUMN_GAP),
+                flex_shrink: 0.0,
+                // Charts can use more height, and text can't.
+                flex_grow: if has_charts { 1.0 } else { 0.0 },
+                ..Style::default()
+            };
+            children.push(
+                self.tree
+                    .new_with_children(style, row)
+                    .map_err(|error| error.to_string())?,
+            );
+        }
+
+        if more && hidden > 0 {
+            let style = Style {
+                flex_shrink: 0.0,
+                ..Style::default()
+            };
+            let words = format!("{hidden} more");
+            children.push(self.leaf(style, Content::Text { words, style: note })?);
+        }
+
+        let mut style = self.tree.style(id).map_err(|error| error.to_string())?.clone();
+        // Spread rows out a little, without losing sight of which belong together...
+        let extra = if has_charts || children.len() < 2 {
+            0.0
+        } else {
+            (spare / (children.len() - 1) as f32).clamp(0.0, 24.0).floor()
+        };
+        style.gap = Size::length(gap + extra);
+        self.tree.set_style(id, style).map_err(|error| error.to_string())?;
+        self.tree.set_children(id, &children).map_err(|error| error.to_string())
+    }
+
+    fn item_heights(&mut self, items: &[NodeId], width: f32) -> Result<Vec<f32>, String> {
+        items
+            .iter()
+            .map(|item| {
+                let mut style = self.tree.style(*item).map_err(|error| error.to_string())?.clone();
+                style.size.width = length(width);
+                style.flex_grow = 0.0;
+                style.flex_shrink = 0.0;
+                self.tree.set_style(*item, style).map_err(|error| error.to_string())?;
+                self.arrange(*item, Size::MAX_CONTENT)?;
+
+                Ok(self.tree.layout(*item).map_err(|error| error.to_string())?.size.height)
+            })
+            .collect()
+    }
+
+    fn limit_lines(&mut self, id: NodeId, lines: usize) -> Result<(), String> {
+        if let Some(Content::Text { style, .. }) = self.tree.get_node_context_mut(id)
+            && style.role == Some(Role::Body)
+        {
+            style.max_lines = lines;
+            self.tree.mark_dirty(id).map_err(|error| error.to_string())?;
+        }
+        for child in self.tree.children(id).map_err(|error| error.to_string())? {
+            self.limit_lines(child, lines)?;
+        }
+
+        Ok(())
+    }
+
+    fn has_chart(&self, id: NodeId) -> bool {
+        matches!(self.tree.get_node_context(id), Some(Content::Chart { .. }))
+            || self
+                .tree
+                .children(id)
+                .is_ok_and(|children| children.into_iter().any(|child| self.has_chart(child)))
+    }
+
     fn add(&mut self, node: &Node) -> Result<NodeId, String> {
-        let Node::Element { name, props, children } = node else {
+        let Node::Element {
+            name,
+            props: given,
+            children,
+        } = node
+        else {
             return Err("Put text inside <Text>".to_owned());
         };
 
         match name.as_str() {
             "Row" | "Column" => {
-                let props: BoxProps = parse(name, props)?;
+                let props: BoxProps = parse(name, given)?;
                 let children = children
                     .iter()
                     .map(|child| self.add(child))
                     .collect::<Result<Vec<_>, _>>()?;
-                let style = box_style(&props, name == "Row");
+                let mut style = box_style(&props, name == "Row");
+                if fills(node) {
+                    if props.grow.is_none() {
+                        style.flex_grow = 1.0;
+                    }
+                    style.min_size.height = zero();
+                } else if gives_way(node) {
+                    style.min_size.height = zero();
+                }
                 let id = self
                     .tree
                     .new_with_children(style, &children)
@@ -239,7 +587,7 @@ impl Layout {
                 Ok(id)
             }
             "Text" => {
-                let props: TextProps = parse(name, props)?;
+                let props: TextProps = parse(name, given)?;
                 let words = children
                     .iter()
                     .map(|child| match child {
@@ -247,19 +595,104 @@ impl Layout {
                         Node::Element { name, .. } => Err(format!("<Text> can only hold text, not <{name}>")),
                     })
                     .collect::<Result<String, _>>()?;
-                let style = Style {
+                let text = TextStyle::new(&props, self.space);
+                let mut style = Style {
                     size: Size {
                         width: dimension(props.width),
                         height: auto(),
                     },
                     ..grown(props.grow)
                 };
+                match text.role {
+                    Some(Role::Display) => {
+                        style.flex_grow = props.grow.unwrap_or(1.0);
+                        style.flex_basis = length(0.0);
+                        style.min_size = Size {
+                            width: zero(),
+                            height: length(SMALLEST_DISPLAY),
+                        };
+                    }
+                    // Long text makes room for the rest, down to a line...
+                    Some(_) => style.min_size.height = length(text.line()),
+                    None => {}
+                }
 
-                self.leaf(style, Content::Text { words, props })
+                self.leaf(style, Content::Text { words, style: text })
+            }
+            "Frame" => {
+                let FrameProps { title, note } = parse(name, given)?;
+                let (padding, gap) = (self.space.padding(), self.space.gap());
+                let mut heading = vec![self.heading(title, Role::Title, false)?];
+                if let Some(note) = note {
+                    heading.push(self.heading(note, Role::Detail, true)?);
+                }
+                let heading = self.group(
+                    Style {
+                        justify_content: JustifyContent::SPACE_BETWEEN,
+                        align_items: AlignItems::CENTER,
+                        gap: Size::length(16.0),
+                        flex_shrink: 0.0,
+                        ..Style::default()
+                    },
+                    &heading,
+                )?;
+                let rule = self.leaf(
+                    Style {
+                        size: Size {
+                            width: auto(),
+                            height: length(2.0),
+                        },
+                        flex_shrink: 0.0,
+                        ..Style::default()
+                    },
+                    Content::Box {
+                        background: Some(Color::Black),
+                        border: 0.0,
+                    },
+                )?;
+                let children = children
+                    .iter()
+                    .map(|child| self.add(child))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let body = self.group(filling(gap), &children)?;
+
+                self.group(
+                    Style {
+                        padding: Rect::length(padding),
+                        ..filling(gap)
+                    },
+                    &[heading, rule, body],
+                )
+            }
+            "List" => {
+                let ListProps { more } = parse(name, given)?;
+                let id = self.group(filling(0.0), &[])?;
+                let position = self.lists.len();
+                let items = children
+                    .iter()
+                    .map(|child| self.add(child))
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.lists.insert(position, List { id, items, more });
+
+                Ok(id)
+            }
+            "Chart" => {
+                let ChartProps { values } = parse(name, given)?;
+                let style = Style {
+                    flex_grow: 1.0,
+                    flex_basis: length(0.0),
+                    min_size: Size {
+                        width: length(48.0),
+                        height: length(28.0),
+                    },
+                    ..Style::default()
+                };
+
+                self.leaf(style, Content::Chart { values })
             }
             "svg" => {
                 let side = |side: &str| {
-                    props
+                    given
                         .get(side)
                         .and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()))
                         .map(|pixels| pixels as f32)
@@ -274,7 +707,7 @@ impl Layout {
                     ..Style::default()
                 };
                 let content = Content::Svg {
-                    attributes: attributes(props)?,
+                    attributes: attributes(given)?,
                     children: children.iter().map(svg).collect::<Result<_, _>>()?,
                 };
 
@@ -282,6 +715,39 @@ impl Layout {
             }
             name => Err(format!("Put <{name}> inside <svg> to use it in a layout")),
         }
+    }
+
+    /// Part of a frame's heading.
+    fn heading(&mut self, words: String, role: Role, is_optional: bool) -> Result<NodeId, String> {
+        let props = TextProps {
+            size: Some(TextSize::Role(role)),
+            ..TextProps::default()
+        };
+        let text = TextStyle {
+            is_optional,
+            ..TextStyle::new(&props, self.space)
+        };
+        let style = Style {
+            // The title takes what it needs before the note.
+            flex_shrink: if is_optional { 1.0 } else { 0.0 },
+            min_size: Size {
+                width: zero(),
+                height: auto(),
+            },
+            max_size: Size {
+                width: percent(1.0),
+                height: auto(),
+            },
+            ..Style::default()
+        };
+
+        self.leaf(style, Content::Text { words, style: text })
+    }
+
+    fn group(&mut self, style: Style, children: &[NodeId]) -> Result<NodeId, String> {
+        self.tree
+            .new_with_children(style, children)
+            .map_err(|error| error.to_string())
     }
 
     fn leaf(&mut self, style: Style, content: Content) -> Result<NodeId, String> {
@@ -311,32 +777,48 @@ impl Layout {
                     }
                 }
             }
-            Some(Content::Text { words, props }) => {
-                let (ascent, descent) = screen::font_height(props.font.attributes(), props.size);
-                let leading = (line_height(props) - ascent - descent) / 2.0;
+            Some(Content::Text { words, style }) => {
+                let (lines, style) = self.text.fit(words, style, width, Some(height));
+                let line_height = style.line();
+                let (ascent, descent) = screen::font_height(style.font.attributes(), style.size);
+                let leading = (line_height - ascent - descent) / 2.0;
+                // Text that was sized to fill a space sits in the middle of it...
+                let top = if style.role == Some(Role::Display) {
+                    y + ((height - lines.len() as f32 * line_height) / 2.0).max(0.0)
+                } else {
+                    y
+                };
 
-                for (index, (line, line_width)) in self.text.wrap(words, props, width).iter().enumerate() {
+                for (index, (line, line_width)) in lines.iter().enumerate() {
                     let space = width - line_width;
-                    let indent = match props.align {
+                    let indent = match style.align {
                         Align::Start | Align::Stretch => 0.0,
                         Align::Center => space / 2.0,
                         Align::End => space,
                     };
-                    let baseline = y + index as f32 * line_height(props) + leading + ascent;
+                    let baseline = top + index as f32 * line_height + leading + ascent;
 
                     // Whole pixels keep every copy of a letter the same shape...
                     write!(
                         output,
-                        r#"<text x="{}" y="{}" {} font-size="{}" fill="{}">{}</text>"#,
+                        r#"<text x="{}" y="{}" {} font-size="{}" fill="{}"{}>{}</text>"#,
                         (x + indent).round(),
                         baseline.round(),
-                        props.font.attributes(),
-                        props.size,
-                        props.color.name(),
+                        style.font.attributes(),
+                        style.size,
+                        style.color.name(),
+                        if style.strike {
+                            r#" text-decoration="line-through""#
+                        } else {
+                            ""
+                        },
                         escape(line),
                     )
                     .expect("writing to a string never fails");
                 }
+            }
+            Some(Content::Chart { values }) => {
+                *output += &line_chart(values, x, y, width, height);
             }
             Some(Content::Svg { attributes, children }) => {
                 *output += &format!(r#"<g transform="translate({x} {y})"><svg{attributes}>{children}</svg></g>"#);
@@ -358,8 +840,132 @@ struct TextMeasurer {
 }
 
 impl TextMeasurer {
+    /// The space text takes up when it can't be wider than a limit.
+    fn measure(&mut self, words: &str, style: &TextStyle, limit: f32, known: Size<Option<f32>>) -> Size<f32> {
+        // It takes the space it's given, instead of asking for some.
+        if style.role == Some(Role::Display) {
+            return known.unwrap_or(Size::ZERO);
+        }
+
+        // Text on one line can be shortened, but only until it stops making sense...
+        let shortest = if style.max_lines == 1 { 6.0 * style.size } else { 0.0 };
+        let (lines, style) = self.fit(words, style, limit.max(shortest), None);
+        let widest = lines.iter().map(|(_, width)| *width).fold(0.0, f32::max);
+
+        Size {
+            width: known.width.unwrap_or(widest.ceil()),
+            height: known.height.unwrap_or(lines.len() as f32 * style.line()),
+        }
+    }
+
+    /// Choose a size, break text into lines and shorten it, to fit a width and maybe a height. With the lines come their
+    /// widths. Text that a plugin chose the size of is only broken into lines.
+    fn fit(
+        &mut self,
+        words: &str,
+        style: &TextStyle,
+        width: f32,
+        height: Option<f32>,
+    ) -> (Vec<(String, f32)>, TextStyle) {
+        let Some(role) = style.role else {
+            return (self.wrap(words, style, width), style.clone());
+        };
+        let mut style = style.clone();
+
+        match role {
+            Role::Display => style.size = self.largest(words, &style, width, height.unwrap_or(f32::INFINITY)),
+            // A long title gets smaller before it needs another line...
+            Role::Title => {
+                let largest = style.size;
+                'found: for count in 1..=style.max_lines {
+                    for share in [1.0, 0.85, 0.7] {
+                        style.size = (largest * share).round();
+                        let lines = self.wrap(words, &style, width);
+                        if lines.len() <= count && lines.iter().all(|(_, line_width)| *line_width <= width + 1.0) {
+                            break 'found;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        let lines = self.wrap(words, &style, width);
+        let room = height.map_or(usize::MAX, |height| {
+            ((height + 1.0) / style.line()).floor().max(1.0) as usize
+        });
+        let lines = self.shorten(lines, &style, width, style.max_lines.min(room));
+        if style.is_optional && lines.first().is_none_or(|(line, _)| line != words.trim()) {
+            return (Vec::new(), style);
+        }
+
+        (lines, style)
+    }
+
+    /// The largest size, in pixels, at which all of the text fits.
+    fn largest(&mut self, words: &str, style: &TextStyle, width: f32, height: f32) -> f32 {
+        // The pixel font is only sharp at multiples of 8.
+        let step = if style.font == Font::Pixel { 8.0 } else { 1.0 };
+        let (mut low, mut high) = (SMALLEST_DISPLAY / step, (LARGEST_DISPLAY / step).floor());
+
+        while low < high {
+            let middle = ((low + high) / 2.0).ceil();
+            let style = TextStyle {
+                size: middle * step,
+                ..style.clone()
+            };
+            let lines = self.wrap(words, &style, width);
+            let is_small = lines.len() as f32 * style.line() <= height + 1.0
+                && lines.iter().all(|(_, line_width)| *line_width <= width + 1.0);
+
+            if is_small {
+                low = middle;
+            } else {
+                high = middle - 1.0;
+            }
+        }
+
+        low * step
+    }
+
+    /// Keep only so many lines, no wider than a limit, and end with an ellipsis where something is missing.
+    fn shorten(
+        &mut self,
+        mut lines: Vec<(String, f32)>,
+        style: &TextStyle,
+        limit: f32,
+        max_lines: usize,
+    ) -> Vec<(String, f32)> {
+        let is_cut = lines.len() > max_lines;
+        lines.truncate(max_lines);
+        let last = lines.len().saturating_sub(1);
+
+        for (index, (line, width)) in lines.iter_mut().enumerate() {
+            if *width <= limit + 1.0 && !(is_cut && index == last) {
+                continue;
+            }
+
+            let mut kept = line.as_str();
+            loop {
+                let candidate = format!("{}…", kept.trim_end_matches([' ', ',', ':', ';', '.']));
+                let candidate_width = self.width(&candidate, style);
+                if candidate_width <= limit + 1.0 || kept.is_empty() {
+                    (*line, *width) = (candidate, candidate_width);
+                    break;
+                }
+                // Drop whole words, then letters from the last that's left.
+                kept = match kept.rfind(' ') {
+                    Some(end) => &kept[..end],
+                    None => kept.char_indices().next_back().map_or("", |(end, _)| &kept[..end]),
+                };
+            }
+        }
+
+        lines
+    }
+
     /// Break text into lines no wider than a limit, with the width of each. A long word gets a line to itself.
-    fn wrap(&mut self, text: &str, props: &TextProps, limit: f32) -> Vec<(String, f32)> {
+    fn wrap(&mut self, text: &str, style: &TextStyle, limit: f32) -> Vec<(String, f32)> {
         let mut lines = Vec::new();
 
         for paragraph in text.split('\n') {
@@ -372,13 +978,13 @@ impl TextMeasurer {
                 } else {
                     format!("{line} {word}")
                 };
-                let longer_width = self.width(&longer, props);
+                let longer_width = self.width(&longer, style);
 
                 // Layout rounds widths to whole pixels, so allow for that...
                 if !line.is_empty() && longer_width > limit + 1.0 {
                     lines.push((line, width));
                     line = word.to_owned();
-                    width = self.width(word, props);
+                    width = self.width(word, style);
                 } else {
                     line = longer;
                     width = longer_width;
@@ -391,18 +997,14 @@ impl TextMeasurer {
         lines
     }
 
-    fn width(&mut self, text: &str, props: &TextProps) -> f32 {
-        let font = props.font.attributes();
+    fn width(&mut self, text: &str, style: &TextStyle) -> f32 {
+        let font = style.font.attributes();
 
         *self
             .widths
-            .entry(format!("{font} {} {text}", props.size))
-            .or_insert_with(|| screen::text_width(font, props.size, &escape(text)))
+            .entry(format!("{font} {} {text}", style.size))
+            .or_insert_with(|| screen::text_width(font, style.size, &escape(text)))
     }
-}
-
-fn line_height(props: &TextProps) -> f32 {
-    (props.size * props.line_height).round()
 }
 
 fn box_style(props: &BoxProps, is_row: bool) -> Style {
@@ -433,6 +1035,48 @@ fn box_style(props: &BoxProps, is_row: bool) -> Style {
         },
         ..grown(props.grow)
     }
+}
+
+/// A column that takes whatever space is left.
+fn filling(gap: f32) -> Style {
+    Style {
+        flex_direction: FlexDirection::Column,
+        gap: Size::length(gap),
+        min_size: Size::zero(),
+        ..grown(Some(1.0))
+    }
+}
+
+/// How wide a list has to be for two columns.
+const WIDE_LIST: f32 = 560.0;
+const COLUMN_GAP: f32 = 40.0;
+
+fn column_width(width: f32, columns: usize) -> f32 {
+    ((width - (columns - 1) as f32 * COLUMN_GAP) / columns as f32).floor()
+}
+
+/// A line from the first value to the last, as tall as its space.
+fn line_chart(values: &[f32], x: f32, y: f32, width: f32, height: f32) -> String {
+    if values.len() < 2 {
+        return String::new();
+    }
+    let low = values.iter().copied().fold(f32::INFINITY, f32::min);
+    let range = values.iter().copied().fold(f32::NEG_INFINITY, f32::max) - low;
+    let mut points = String::new();
+
+    for (index, value) in values.iter().enumerate() {
+        let across = index as f32 / (values.len() - 1) as f32;
+        let up = if range > 0.0 { (value - low) / range } else { 0.5 };
+        write!(
+            points,
+            "{:.1},{:.1} ",
+            x + 1.0 + across * (width - 2.0),
+            y + height - 2.0 - up * (height - 4.0),
+        )
+        .expect("writing to a string never fails");
+    }
+
+    format!(r#"<polyline points="{points}" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"/>"#)
 }
 
 /// Components that grow share space in proportion, whatever they hold.

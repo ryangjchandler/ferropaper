@@ -56,7 +56,35 @@ export async function data({ settings: { coins, currency } }: Screen<typeof sett
 }
 
 export function render({ updated, items }: DataOf<typeof data>, { width, height }: Screen<typeof settings>) {
-    return <Market title="Crypto" note={`CoinGecko, ${updated}`} items={items} width={width} height={height} />;
+    // A few get a chart each below their prices. More fit with it in between.
+    const isLarge = width >= 600 && height >= 420 && items.length <= 6;
+
+    return (
+        <Frame title="Crypto" note={`Past week, CoinGecko, ${updated}`}>
+            <List>
+                {items.map(({ symbol, name, price, change, history }) => (
+                    <Column gap={8}>
+                        <Row gap={16} align="center">
+                            <Column width={isLarge ? undefined : 104} grow={isLarge ? 1 : undefined}>
+                                <Text font="serif" size="heading">
+                                    {symbol}
+                                </Text>
+                                <Text size="detail">{name}</Text>
+                            </Column>
+                            {!isLarge && <Chart values={history} />}
+                            <Column align="end">
+                                <Text font="serif" size="heading">
+                                    {price}
+                                </Text>
+                                <Change percent={change} />
+                            </Column>
+                        </Row>
+                        {isLarge && <Chart values={history} />}
+                    </Column>
+                ))}
+            </List>
+        </Frame>
+    );
 }
 
 interface Item {
@@ -68,113 +96,14 @@ interface Item {
     history: number[];
 }
 
-/** Each item in a grid, with a chart below when there's room and beside it when there isn't. */
-function Market({
-    title,
-    note,
-    items,
-    width,
-    height,
-}: {
-    title: string;
-    note: string;
-    items: Item[];
-    width: number;
-    height: number;
-}) {
-    const isTall = height >= 420;
-    const padding = isTall ? 28 : 20;
-    const gap = isTall ? 14 : 10;
-    const titleSize = isTall ? 40 : 32;
-    const columns = width >= 600 && items.length > 1 ? 2 : 1;
-    const cellWidth = (width - 2 * padding - (columns - 1) * 40) / columns;
-    const space = height - 2 * padding - titleSize - 2 - 2 * gap;
-    const rows = Math.min(Math.ceil(items.length / columns), Math.floor(space / 46));
-    const cellHeight = Math.floor(space / rows);
-    const shown = items.slice(0, rows * columns);
-
+function Change({ percent }: { percent: number }) {
     return (
-        <Column padding={padding} gap={gap}>
-            <Row justify="between" align="center">
-                <Text font="serif" size={titleSize} lineHeight={1}>
-                    {title}
-                </Text>
-                {width >= 300 && <Text size={13}>{note}</Text>}
-            </Row>
-
-            <Column height={2} background="black" />
-
-            <Column grow={1}>
-                {Array.from({ length: rows }, (_, row) => (
-                    <Row gap={40} height={cellHeight}>
-                        {shown.slice(row * columns, (row + 1) * columns).map((item) => (
-                            <Cell item={item} width={cellWidth} height={cellHeight} />
-                        ))}
-                    </Row>
-                ))}
-            </Column>
-        </Column>
-    );
-}
-
-function Cell({ item, width, height }: { item: Item; width: number; height: number }) {
-    const { symbol, name, price, change, history } = item;
-    const isStacked = height >= 96;
-    const room = width - (isStacked ? 20 : 90);
-    // Long prices get smaller, with serif letters about 0.45 as wide as they're tall.
-    const size = Math.min(
-        height >= 180 ? 48 : isStacked ? 32 : 24,
-        Math.floor(room / (0.45 * (symbol.length + price.length))),
-    );
-    const nameWidth = isStacked ? width - 90 : 110;
-    const chartWidth = isStacked ? width : width - 230;
-
-    return (
-        <Column width={width} height={height} gap={8} justify={isStacked ? 'start' : 'center'}>
-            <Row justify="between" align="center">
-                <Column width={nameWidth}>
-                    <Text font="serif" size={size} lineHeight={1}>
-                        {symbol}
-                    </Text>
-                    <Text size={13}>
-                        {/* Capitals are wider. */}
-                        {clip(name, 1, nameWidth, /[a-z]/.test(name) ? 13 : 17)}
-                    </Text>
-                </Column>
-                {!isStacked && chartWidth >= 60 && <Chart values={history} width={chartWidth} height={32} />}
-                <Column align="end">
-                    <Text font="serif" size={size} lineHeight={1}>
-                        {price}
-                    </Text>
-                    <Row gap={5} align="center">
-                        <svg width="9" height="8">
-                            {Math.abs(change) >= 0.005 && (
-                                <polygon points={change > 0 ? '0,8 9,8 4.5,0' : '0,0 9,0 4.5,8'} />
-                            )}
-                        </svg>
-                        <Text size={13}>{Math.abs(change).toFixed(2)}%</Text>
-                    </Row>
-                </Column>
-            </Row>
-            {isStacked && <Chart values={history} width={width} height={height - size - 40} />}
-        </Column>
-    );
-}
-
-function Chart({ values, width, height }: { values: number[]; width: number; height: number }) {
-    const low = Math.min(...values);
-    const range = Math.max(...values) - low || 1;
-    const points = values.map((value, index) => {
-        const x = (index / Math.max(1, values.length - 1)) * (width - 2) + 1;
-        const y = height - 2 - ((value - low) / range) * (height - 4);
-
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-    });
-
-    return (
-        <svg width={Math.floor(width)} height={Math.floor(height)}>
-            <polyline points={points.join(' ')} fill="none" stroke="black" stroke-width="2" stroke-linejoin="round" />
-        </svg>
+        <Row gap={5} align="center">
+            <svg width="9" height="8">
+                {Math.abs(percent) >= 0.005 && <polygon points={percent > 0 ? '0,8 9,8 4.5,0' : '0,0 9,0 4.5,8'} />}
+            </svg>
+            <Text size="detail">{Math.abs(percent).toFixed(2)}%</Text>
+        </Row>
     );
 }
 
@@ -186,16 +115,4 @@ function money(value: number, currency: string, decimals: number): string {
     const amount = whole.replace(/\B(?=(\d{3})+$)/g, ',') + (fraction ? `.${fraction}` : '');
 
     return signs[currency] ? signs[currency] + amount : `${amount} ${currency}`;
-}
-
-/** As many words as fit on some lines of text this wide, with letters half as wide as they're tall. */
-function clip(text: string, lines: number, width: number, size: number): string {
-    // A word less on each line, for lines that wrap early.
-    const length = Math.floor(lines * (width / (0.5 * size) - (lines > 1 ? 6 : 1)));
-    if (text.length <= length) return text;
-
-    const start = text.slice(0, length - 1);
-    const end = start.lastIndexOf(' ');
-
-    return `${(end > 0 ? start.slice(0, end) : start).replace(/[,:;.]$/, '')}…`;
 }

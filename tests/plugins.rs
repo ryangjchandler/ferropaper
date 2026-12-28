@@ -122,6 +122,86 @@ async fn text_wraps_inside_its_container(_app: Application) {
 }
 
 #[laravel::test]
+async fn text_with_a_purpose_fits_its_space(_app: Application) {
+    let text = |size: &str, words: &str| {
+        format!("export const render = () => <Column padding={{20}}><Text size=\"{size}\">{{{words}}}</Text></Column>;")
+    };
+
+    // Far too much, and one word that can't wrap...
+    for words in ["'plenty of words '.repeat(500)", "'unbreakable'.repeat(40)"] {
+        for size in ["title", "heading", "body", "detail"] {
+            let (left, top, right, bottom) = ink(&draw(&text(size, words)).await.unwrap()).unwrap();
+
+            assert!(left >= 20 && top >= 20, "{size} started at {left}, {top}");
+            assert!(right < 780 && bottom < 460, "{size} reached {right}, {bottom}");
+        }
+    }
+
+    // `display` fills the space, whether the width or the height is what limits it. A large "W" leans out a little...
+    let (left, _, right, _) = ink(&draw(&text("display", "'Wednesday'")).await.unwrap()).unwrap();
+    assert!(
+        left >= 15 && (700..785).contains(&right),
+        "it went from {left} to {right}"
+    );
+    let (_, top, _, bottom) = ink(&draw(&text("display", "'7'")).await.unwrap()).unwrap();
+    assert!(
+        top >= 20 && bottom < 460 && bottom - top > 180,
+        "it went from {top} to {bottom}"
+    );
+}
+
+#[laravel::test]
+async fn text_is_never_too_small_to_read(_app: Application) {
+    let text = |props: &str| format!("export const render = () => <Column><Text {props}>Small</Text></Column>;");
+
+    for (tiny, smallest) in [
+        ("size={3}", "size={11}"),
+        ("font=\"pixel\" size={3}", "font=\"pixel\" size={8}"),
+    ] {
+        assert_eq!(
+            ink(&draw(&text(tiny)).await.unwrap()),
+            ink(&draw(&text(smallest)).await.unwrap())
+        );
+    }
+}
+
+#[laravel::test]
+async fn lists_show_whole_items_and_count_the_rest(_app: Application) {
+    let list = |count: usize| {
+        format!(
+            "export const render = () => (
+                <Frame title=\"Things\">
+                    <List more>
+                        {{Array.from({{ length: {count} }}, (_, index) => <Text>Item {{index + 1}}!</Text>)}}
+                    </List>
+                </Frame>
+            );"
+        )
+    };
+
+    let Drawing::Elements(elements) = run(&list(3)).await.unwrap() else {
+        panic!("the plugin should draw something");
+    };
+    assert!(
+        elements.contains("Item 3!") && !elements.contains(" more"),
+        "{elements}"
+    );
+
+    let Drawing::Elements(elements) = run(&list(100)).await.unwrap() else {
+        panic!("the plugin should draw something");
+    };
+    let shown = (1..=100)
+        .take_while(|item| elements.contains(&format!("Item {item}!")))
+        .count();
+    assert!((10..100).contains(&shown), "it showed {shown}");
+    assert_eq!(elements.matches("Item ").count(), shown);
+    assert!(elements.contains(&format!(">{} more<", 100 - shown)), "{elements}");
+
+    let (_, _, _, bottom) = ink(&draw(&list(100)).await.unwrap()).unwrap();
+    assert!(bottom < 452, "the list reached {bottom}");
+}
+
+#[laravel::test]
 async fn markup_in_text_is_escaped(_app: Application) {
     let screen = draw("export const render = () => <Text>{'Fish & <Chips>'}{false}{null}</Text>;").await;
 
@@ -168,6 +248,7 @@ async fn mistakes_are_explained(_app: Application) {
     for (body, expected) in [
         ("<Column>Loose</Column>", "Put text inside <Text>"),
         ("<Row gap=\"big\" />", "<Row> has an invalid `gap`"),
+        ("<Text size=\"huge\">Hi</Text>", "expected display, title"),
         ("<Row colour=\"black\" />", "<Row> has an invalid `colour`"),
         ("<Row><rect /></Row>", "Put <rect> inside <svg>"),
         ("<svg><Text>Hi</Text></svg>", "<Text> can't go inside SVG"),

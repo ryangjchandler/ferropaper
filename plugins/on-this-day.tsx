@@ -52,12 +52,9 @@ export function render({ today, events }: DataOf<typeof data>, { width, height }
     const padding = isTall ? 28 : 20;
     // Too narrow for the year beside the text, so it goes above.
     const isNarrow = width < 300;
-    const lines = isWide ? (isTall ? 4 : 2) : 5;
     // How many events fit below the heading. Wide ones have fewer lines, and most don't fill them.
     const shown = Math.min(count, Math.floor((height - 2 * padding - 54) / (isWide ? 72 : isNarrow ? 150 : 110)));
     const year = isWide ? { size: isTall ? 48 : 40, width: 104, gap: 20 } : { size: 36, width: 80, gap: 16 };
-    const textWidth = isNarrow ? width - 2 * padding : width - 2 * padding - year.width - year.gap;
-    const textSize = isWide ? 18 : 16;
     const Event = isNarrow ? Column : Row;
     const titleSize = isWide && isTall ? 40 : 32;
 
@@ -82,8 +79,8 @@ export function render({ today, events }: DataOf<typeof data>, { width, height }
                         <Text font="serif" size={year.size} lineHeight={1} width={isNarrow ? undefined : year.width}>
                             {when < 0 ? `${-when} BC` : when}
                         </Text>
-                        <Text size={textSize} lineHeight={1.3} grow={1}>
-                            {clip(text, lines, textWidth, textSize)}
+                        <Text lineHeight={1.3} grow={isNarrow ? undefined : 1}>
+                            {text}
                         </Text>
                     </Event>
                 ))}
@@ -97,16 +94,4 @@ function spread<T>(items: T[], count: number): T[] {
     if (count === 1 || items.length <= count) return items.slice(0, count);
 
     return Array.from({ length: count }, (_, index) => items[Math.round((index * (items.length - 1)) / (count - 1))]);
-}
-
-/** As many words as fit on some lines of text this wide, with letters half as wide as they're tall. */
-function clip(text: string, lines: number, width: number, size: number): string {
-    // A word less on each line, for lines that wrap early.
-    const length = Math.floor(lines * (width / (0.5 * size) - 6));
-    if (text.length <= length) return text;
-
-    const start = text.slice(0, length - 1);
-    const end = start.lastIndexOf(' ');
-
-    return `${(end > 0 ? start.slice(0, end) : start).replace(/[,:;.]$/, '')}…`;
 }

@@ -14,6 +14,9 @@ globalThis.Fragment = ({ children }) => children;
 globalThis.Row = 'Row';
 globalThis.Column = 'Column';
 globalThis.Text = 'Text';
+globalThis.Frame = 'Frame';
+globalThis.List = 'List';
+globalThis.Chart = 'Chart';
 
 // An image that fills a box, cropped from its middle or whole.
 globalThis.Image = ({ src, width, height, fit = 'cover', position = 'center', background = 'white' }) => {

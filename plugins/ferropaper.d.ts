@@ -107,14 +107,21 @@ interface TextProps {
     width?: Length;
     /** This component's share of the space left over, compared with others that grow. */
     grow?: number;
-    /** Defaults to `sans`. The `pixel` font is sharpest at multiples of 8. */
+    /** Defaults to `serif` for `display` and `title`, and `sans` for the rest. */
     font?: 'sans' | 'serif' | 'pixel';
-    /** In pixels. Defaults to 16. */
-    size?: number;
-    /** A multiple of `size`. Defaults to 1.25. */
+    /**
+     * What the text is for, which defaults to `body`. Ferropaper chooses a size, wraps it and shortens it to fit.
+     * `display` is as large as its space allows, and `detail` stays on one line.
+     *
+     * A number of pixels turns that off, so the text can overflow. It's at least 11, or 8 for the `pixel` font.
+     */
+    size?: 'display' | 'title' | 'heading' | 'body' | 'detail' | number;
+    /** A multiple of the size. */
     lineHeight?: number;
     align?: 'start' | 'center' | 'end';
     color?: Color;
+    /** Draw a line through it. */
+    strike?: boolean;
     children?: TextChildren;
 }
 
@@ -122,8 +129,20 @@ interface TextProps {
 declare function Row(props: BoxProps): JSX.Element;
 /** Lays its children out from top to bottom. */
 declare function Column(props: BoxProps): JSX.Element;
-/** Text that wraps to fit its container. */
+/** Text that fits its container. */
 declare function Text(props: TextProps): JSX.Element;
+
+/** A whole screen with a title, and a note beside it when there's room. */
+declare function Frame(props: { title: string; note?: string; children?: LayoutChildren }): JSX.Element;
+
+/**
+ * As many of its children as fit, in the order they're given. A wide list uses two columns when one isn't enough. It
+ * takes the space that's left. With `more`, it ends by saying how many didn't fit, such as `3 more`.
+ */
+declare function List(props: { more?: boolean; children?: LayoutChildren }): JSX.Element;
+
+/** A line through some values, which takes the space that's left. */
+declare function Chart(props: { values: readonly number[] }): JSX.Element;
 
 /** An image from `fetchImage` or a webhook. Black and white screens dither it. */
 declare function Image(props: {

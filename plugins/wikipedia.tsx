@@ -45,41 +45,16 @@ export function render(article: DataOf<typeof data>, { width, height }: Screen<t
         : isAbove
           ? { width, height: Math.floor(height * 0.4) }
           : { width: Math.floor(width * (width >= 600 ? 0.42 : 0.32)), height };
-    const textWidth = width - (isAbove ? 0 : image.width) - 2 * padding;
-    const space = height - (isAbove ? image.height : 0) - 2 * padding;
-
-    const titleSize = isTall && !isAbove ? 48 : width >= 600 ? 40 : 28;
-    // Serif letters are about 0.4 as wide as they're tall.
-    const titleLines = Math.min(3, Math.ceil((title.length + 2) / (textWidth / (0.42 * titleSize))));
-    const textSize = isTall && !isAbove ? 18 : width >= 600 ? 16 : 14;
-    const lines = Math.floor((space - titleLines * titleSize - 13 * 1.25 - 20) / (textSize * 1.35));
-
     const Layout = isAbove ? Column : Row;
 
     return (
         <Layout>
             {!!picture && <Image src={picture} width={image.width} height={image.height} />}
             <Column grow={1} padding={padding} gap={10}>
-                {width >= 300 && <Text size={13}>From Wikipedia</Text>}
-                <Text font="serif" size={titleSize} lineHeight={1}>
-                    {clip(title, titleLines, textWidth, titleSize * 0.8)}
-                </Text>
-                <Text size={textSize} lineHeight={1.35}>
-                    {clip(extract, lines, textWidth, textSize)}
-                </Text>
+                {width >= 300 && <Text size="detail">From Wikipedia</Text>}
+                <Text size="title">{title}</Text>
+                <Text lineHeight={1.35}>{extract}</Text>
             </Column>
         </Layout>
     );
-}
-
-/** As many words as fit on some lines of text this wide, with letters half as wide as they're tall. */
-function clip(text: string, lines: number, width: number, size: number): string {
-    // A word less on each line, for lines that wrap early.
-    const length = Math.floor(lines * (width / (0.5 * size) - (lines > 1 ? 6 : 1)));
-    if (text.length <= length) return text;
-
-    const start = text.slice(0, length - 1);
-    const end = start.lastIndexOf(' ');
-
-    return `${(end > 0 ? start.slice(0, end) : start).replace(/[,:;.]$/, '')}…`;
 }
