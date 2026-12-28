@@ -154,7 +154,7 @@ async fn run(name: String, layout: Layout, is_widget: bool) -> laravel::Result<R
     let (image, problem) = match drawing {
         Ok(Drawing::Elements(_)) if is_widget => {
             let bar = StatusBar {
-                left: vec![name],
+                left: vec![StatusBar::widget(&name)],
                 right: Vec::new(),
             };
             let (image, problems) = bar.preview(&Readings::EXAMPLE, canvas).await?;

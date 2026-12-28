@@ -228,14 +228,14 @@ pub async fn render(slot: &Slot, size: (u32, u32), page: u32, bar_says_updated: 
     }
 }
 
-/// Run a plugin's widget with its default settings, to fill the height of a status bar. With the drawing comes how wide
+/// Run a plugin's widget with what was chosen for its settings, to fill the height of a status bar. With the drawing comes how wide
 /// it is.
 pub async fn render_widget(
-    name: &str,
+    slot: &Slot,
     size: (u32, u32),
     readings: &Readings,
 ) -> laravel::Result<Result<(Drawing, u32), String>> {
-    let run = match prepare(&Slot::new(name.to_owned()), size, Some(readings)).await? {
+    let run = match prepare(slot, size, Some(readings)).await? {
         Ok(run) => run,
         Err(message) => return Ok(Err(message)),
     };

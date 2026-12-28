@@ -3,8 +3,16 @@ export default definePlugin({
 
     permissions: { hosts: ['zenquotes.io'] },
 
-    async data() {
-        const response = await fetch('https://zenquotes.io/api/today');
+    settings: {
+        every: {
+            label: 'New quote',
+            default: 'day',
+            options: { day: 'Each day', refresh: 'Each time it fetches new data' },
+        },
+    },
+
+    async data({ settings: { every } }) {
+        const response = await fetch(`https://zenquotes.io/api/${every === 'day' ? 'today' : 'random'}`);
         if (!response.ok) throw new Error(`ZenQuotes answered with status ${response.status}`);
 
         const [{ q, a }]: { q: string; a: string }[] = await response.json();

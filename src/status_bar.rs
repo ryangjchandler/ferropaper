@@ -3,6 +3,7 @@ use laravel::task;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::models::Slot;
 use crate::playlist::Problem;
 use crate::plugins::{self, Drawing};
 use crate::screen::{self, Canvas, Part};
@@ -15,18 +16,18 @@ const GAP: u32 = 16;
 /// The widget that says when the screen was updated, so that nothing else has to.
 const LAST_UPDATED: &str = "last-updated";
 
-/// The plugins whose widgets are in a device's status bar, from left to right.
+/// The widgets in a device's status bar, from left to right.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, db::Json)]
 pub struct StatusBar {
-    pub left: Vec<String>,
-    pub right: Vec<String>,
+    pub left: Vec<Slot>,
+    pub right: Vec<Slot>,
 }
 
 impl Default for StatusBar {
     fn default() -> Self {
         Self {
-            left: vec![LAST_UPDATED.to_owned()],
-            right: vec!["wifi".to_owned(), "battery".to_owned()],
+            left: vec![Self::widget(LAST_UPDATED)],
+            right: vec![Self::widget("wifi"), Self::widget("battery")],
         }
     }
 }
@@ -59,18 +60,26 @@ impl StatusBar {
         self.left.is_empty() && self.right.is_empty()
     }
 
-    pub fn plugins(&self) -> impl Iterator<Item = &String> {
+    /// A plugin's widget with its default settings. Widgets can't have webhooks, so it needs no key.
+    pub fn widget(plugin: &str) -> Slot {
+        Slot {
+            key: None,
+            ..Slot::new(plugin.to_owned())
+        }
+    }
+
+    pub fn widgets(&self) -> impl Iterator<Item = &Slot> {
         self.left.iter().chain(&self.right)
     }
 
     pub fn says_updated(&self) -> bool {
-        self.plugins().any(|name| name == LAST_UPDATED)
+        self.widgets().any(|widget| widget.plugin == LAST_UPDATED)
     }
 
     /// Take a plugin's widget out.
     pub fn remove(&mut self, plugin: &str) {
-        self.left.retain(|name| name != plugin);
-        self.right.retain(|name| name != plugin);
+        self.left.retain(|widget| widget.plugin != plugin);
+        self.right.retain(|widget| widget.plugin != plugin);
     }
 
     /// The space each widget can use.
@@ -92,17 +101,17 @@ impl StatusBar {
         }];
 
         // Both sides fill up towards the middle...
-        let left = self.left.iter().map(|plugin| (plugin, true));
-        let right = self.right.iter().rev().map(|plugin| (plugin, false));
-        for (plugin, is_left) in left.chain(right) {
+        let left = self.left.iter().map(|widget| (widget, true));
+        let right = self.right.iter().rev().map(|widget| (widget, false));
+        for (widget, is_left) in left.chain(right) {
             let mut report = |message, is_skip| {
                 problems.push(Problem {
-                    plugin: plugin.clone(),
+                    plugin: widget.plugin.clone(),
                     message,
                     is_skip,
                 });
             };
-            let (elements, width) = match plugins::render_widget(plugin, size, readings).await? {
+            let (elements, width) = match plugins::render_widget(widget, size, readings).await? {
                 Ok((Drawing::Elements(elements), width)) => (elements, width),
                 Ok((Drawing::Skipped(reason), _)) => {
                     report(reason, true);

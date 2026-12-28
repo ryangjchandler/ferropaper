@@ -73,7 +73,7 @@ A click of the button shows the next screen. Under **Button**, choose what a dou
 
 Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped, which leaves photos alone. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
 
-To show a line above each screen with when it was last updated, the Wi-Fi signal and the battery, turn on **Show a status bar**. Choose the [widgets](#status-bar-widgets) on each side below it. One screen can differ, under **Display** in the playlist. **Last updated** is when the oldest data on the screen was fetched, and plugins leave out their own times while it's there. A screen with a status bar doesn't wait for new data, because the bar changes sooner.
+To show a line above each screen with when it was last updated, the Wi-Fi signal and the battery, turn on **Show a status bar**. Choose the [widgets](#status-bar-widgets) on each side below it, and select **Settings** beside one to change what it shows. One screen can differ, under **Display** in the playlist. **Last updated** is when the oldest data on the screen was fetched, and plugins leave out their own times while it's there. A screen with a status bar doesn't wait for new data, because the bar changes sooner.
 
 Grays make text smoother, but a TRMNL OG flashes for every screen that has them. Turn on **Black and white after a button press** to skip that flash while you're waiting, and get the grays back at the next scheduled refresh. The firmware only does this when the device refreshes at least every 30 minutes.
 
@@ -106,18 +106,18 @@ Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed fro
 
 - `agenda` shows events from iCalendar feeds, such as Google Calendar's secret address, for a day, week or month.
 - `calendar` shows the month and the next UK bank holiday.
-- `clock` shows the time and date.
+- `clock` shows the time, with the date if you like.
 - `countdown` shows the days until a date, or since one.
 - `crypto` shows prices and a week's chart for coins, from [CoinGecko](https://www.coingecko.com).
 - `custom-text` shows your own words, and can move through several texts.
 - `github` shows a year of [GitHub](https://github.com) contributions. Set `PLUGIN_GITHUB_TOKEN` to a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with public, read-only access.
 - `github-commits` shows a public repository's latest commits.
-- `hacker-news` shows the top six stories on [Hacker News](https://news.ycombinator.com).
+- `hacker-news` shows the front page of [Hacker News](https://news.ycombinator.com), or its new, Ask or Show posts.
 - `image` shows pictures from the addresses you enter.
 - `on-this-day` shows events from history, from [Wikipedia](https://www.wikipedia.org).
-- `poem` shows a short poem each day, from [PoetryDB](https://poetrydb.org).
+- `poem` shows a short poem, from [PoetryDB](https://poetrydb.org).
 - `pushed-image` shows the last image sent to its [webhook](#webhooks).
-- `quote` shows a quote each day, from [ZenQuotes](https://zenquotes.io).
+- `quote` shows a quote, from [ZenQuotes](https://zenquotes.io).
 - `rss` shows headlines from an RSS or Atom feed, or its latest story with a picture.
 - `status-pages` shows whether services are up, from their [Statuspage](https://www.atlassian.com/software/statuspage) addresses.
 - `stocks` shows prices and a month's chart for shares, indexes and currencies, from Yahoo Finance. Yahoo doesn't document this, so it may stop working.
@@ -126,7 +126,7 @@ Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed fro
 - `todo-list` shows a list you keep in its settings.
 - `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com).
 - `wikipedia` shows Wikipedia's featured article each day.
-- `year-progress` shows how much of the year has passed.
+- `year-progress` shows how much of the year has passed, and the year can start in any month.
 
 To change a plugin's place, user or other options, or how often it fetches new data, select **Settings** on its screen in a playlist.
 
@@ -257,7 +257,7 @@ widget: (_, { device: { battery, charging, wifi } }) =>
     battery !== null && battery < 20 && <Text>Charge me</Text>,
 ```
 
-`battery` is a percentage and `wifi` is in dBm. A widget is as wide as it needs to be and 28 pixels tall. Return nothing to leave it out. Widgets use their default settings and can't receive webhooks yet. A plugin can have both `widget` and `render`, and one with only `widget` stays out of playlists. `last-updated`, `wifi` and `battery` are short examples to copy.
+`battery` is a percentage and `wifi` is in dBm. A widget is as wide as it needs to be and 28 pixels tall. Return nothing to leave it out. A widget has the plugin's [settings](#settings), which people choose for each place in the bar, so the same one can be there twice. Widgets can't receive webhooks yet. A plugin can have both `widget` and `render`, and one with only `widget` stays out of playlists. `last-updated`, `wifi` and `battery` are short examples to copy.
 
 ### Skipping
 

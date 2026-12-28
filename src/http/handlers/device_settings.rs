@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 
 use crate::config::display::Display;
 use crate::firmware::Firmware;
-use crate::models::{Device, TemperatureProfile, TextScale, Webhook};
+use crate::models::{Device, Slot, TemperatureProfile, TextScale, Webhook};
 use crate::playlist::Problem;
-use crate::plugins::{self, PermissionRequest};
+use crate::plugins::{self, PermissionRequest, SettingSummary};
 use crate::screen::Canvas;
 use crate::special_function::SpecialFunction;
 use crate::status_bar::{Readings, StatusBar};
@@ -25,6 +25,14 @@ struct BarPreview {
     /// A data URL.
     image: String,
     problems: Vec<Problem>,
+}
+
+/// A widget in the status bar.
+#[derive(Serialize)]
+struct WidgetSummary {
+    plugin: String,
+    /// Missing when the plugin can't be read.
+    settings: Option<Vec<SettingSummary>>,
 }
 
 pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<Page> {
@@ -61,12 +69,14 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
     let bar = device.widgets();
     let (_, widgets) = plugins::by_use().await?;
     let mut requests: HashMap<String, PermissionRequest> = HashMap::new();
-    for plugin in bar.plugins() {
+    for Slot { plugin, .. } in bar.widgets() {
         if let Some(request) = plugins::permission_request(plugin).await? {
             requests.insert(plugin.clone(), request);
         }
     }
-    let preview = preview_bar(bar.clone(), device.readings(), device.canvas());
+    let left = summarize(&bar.left).await?;
+    let right = summarize(&bar.right).await?;
+    let preview = preview_bar(bar, device.readings(), device.canvas());
 
     Ok(inertia::render(
         "Devices/Settings",
@@ -99,7 +109,7 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
                 "emails_low_battery": device.emails_low_battery,
                 "emails_when_offline": device.emails_when_offline,
             }),
-            status_bar => bar,
+            status_bar => json!({ "left": left, "right": right }),
             widgets,
             permission_requests => requests,
             // A widget can fetch data, so this can take a while...
@@ -111,6 +121,20 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
             can_email => display.alert_email.is_some(),
         },
     ))
+}
+
+async fn summarize(widgets: &[Slot]) -> laravel::Result<Vec<WidgetSummary>> {
+    let mut summaries = Vec::new();
+    for Slot { plugin, choices, .. } in widgets {
+        summaries.push(WidgetSummary {
+            plugin: plugin.clone(),
+            settings: plugins::settings(plugin)
+                .await?
+                .map(|settings| settings.summarize(choices)),
+        });
+    }
+
+    Ok(summaries)
 }
 
 async fn preview_bar(bar: StatusBar, readings: Readings, canvas: Canvas) -> laravel::Result<BarPreview> {

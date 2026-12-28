@@ -1,11 +1,35 @@
 const dayLength = 24 * 60 * 60 * 1000;
 
 export default definePlugin({
-    render(_, { width, height }) {
+    settings: {
+        start: {
+            label: 'Year starts in',
+            default: '1',
+            options: {
+                '1': 'January',
+                '2': 'February',
+                '3': 'March',
+                '4': 'April',
+                '5': 'May',
+                '6': 'June',
+                '7': 'July',
+                '8': 'August',
+                '9': 'September',
+                '10': 'October',
+                '11': 'November',
+                '12': 'December',
+            },
+            hint: 'Such as September for a school year.',
+        },
+    },
+
+    render(_, { width, height, settings: { start } }) {
         const today = date('now', '%Y-%m-%d');
-        const year = Number(today.slice(0, 4));
-        const length = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / dayLength;
-        const gone = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.UTC(year, 0, 1)) / dayLength);
+        const month = Number(start) - 1;
+        const first = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) - 1 < month ? 1 : 0);
+        const year = month === 0 ? first : `${first}/${String(first + 1).slice(2)}`;
+        const length = (Date.UTC(first + 1, month, 1) - Date.UTC(first, month, 1)) / dayLength;
+        const gone = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.UTC(first, month, 1)) / dayLength);
         const left = `${length - gone - 1} ${length - gone - 1 === 1 ? 'day' : 'days'} left`;
         const percent = `${Math.floor((gone / length) * 100)}%`;
         const isTall = height >= 420;

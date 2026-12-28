@@ -402,7 +402,7 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
             &format!("playlist-items/{item}"),
             &[
                 ("name", "Travel"),
-                ("slots[0][settings][none]", ""),
+                ("slots[0][settings][clock]", "24"),
                 ("slots[1][settings][place]", "Lima"),
                 ("slots[1][settings][latitude]", "-12"),
                 ("slots[1][settings][longitude]", "-77"),
@@ -433,7 +433,10 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
     device
         .put(
             &format!("playlist-items/{item}"),
-            &[("slots[0][settings][none]", ""), ("slots[1][settings][latitude]", "91")],
+            &[
+                ("slots[0][settings][clock]", "24"),
+                ("slots[1][settings][latitude]", "91"),
+            ],
         )
         .await
         .assert_redirect_back_with_errors(&["slots.1.settings.latitude"]);

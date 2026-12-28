@@ -9,10 +9,17 @@ export default definePlugin({
 
     permissions: { hosts: ['poetrydb.org'] },
 
-    async data({ width, height, previous }) {
+    settings: {
+        every: {
+            label: 'New poem',
+            default: 'day',
+            options: { day: 'Each day', refresh: 'Each time it fetches new data' },
+        },
+    },
+
+    async data({ width, height, previous, settings: { every } }) {
         const day = date('now', '%F');
-        // A new poem each day, not each time.
-        if (previous?.day === day) return previous as { day: string; poems: Poem[] };
+        if (every === 'day' && previous?.day === day) return previous as { day: string; poems: Poem[] };
 
         const count = height >= 420 ? 14 : width >= 600 ? 12 : 6;
         const response = await fetch(`https://poetrydb.org/linecount,random/${count};8`);

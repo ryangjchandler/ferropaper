@@ -175,7 +175,7 @@ async fn anyone_can_write_a_widget(app: Application) {
         .assert_redirect_back_with_errors(&["plugins"]);
     // ...nor can a screen go in the status bar.
     device
-        .put("status-bar", &[("left[]", "black")])
+        .put("status-bar", &[("left[0][plugin]", "black")])
         .await
         .assert_redirect_back_with_errors(&["left"]);
 
@@ -183,10 +183,10 @@ async fn anyone_can_write_a_widget(app: Application) {
         .put(
             "status-bar",
             &[
-                ("left[]", "broken"),
-                ("left[]", "wide"),
-                ("right[]", "wide"),
-                ("right[]", "both"),
+                ("left[0][plugin]", "broken"),
+                ("left[1][plugin]", "wide"),
+                ("right[0][plugin]", "wide"),
+                ("right[1][plugin]", "both"),
             ],
         )
         .await
@@ -211,7 +211,10 @@ async fn anyone_can_write_a_widget(app: Application) {
     let page = app.get(device.url("settings")).await;
     assert_eq!(
         page.assert_inertia().prop("status_bar").unwrap(),
-        &json!({ "left": ["broken"], "right": ["both"] })
+        &json!({
+            "left": [{ "plugin": "broken", "settings": [] }],
+            "right": [{ "plugin": "both", "settings": [] }],
+        })
     );
 }
 
@@ -251,8 +254,89 @@ async fn the_status_bar_says_how_old_the_data_is(app: Application) {
     assert_ne!(device.screen().await, first);
 
     device
-        .put("status-bar", &[("right[]", "battery")])
+        .put("status-bar", &[("right[0][plugin]", "battery")])
         .await
         .assert_redirect_back_without_errors();
     assert!(is(&device.screen().await[100], 0));
+}
+
+#[laravel::test]
+async fn each_widget_has_its_own_settings(app: Application) {
+    let device = Tester::new(&app).await;
+    let greeting = "export default definePlugin({
+        settings: { name: { label: 'Name', default: 'nobody' }, loud: { label: 'Loud', default: true } },
+        widget: (_, { settings: { name, loud } }) => { throw new Error(`${name} ${loud}`); },
+    });";
+    write("greeting", greeting).await;
+    let page = async || app.get(device.url("settings")).await;
+    let values = async || {
+        let bar = page().await.assert_inertia().prop("status_bar").unwrap().clone();
+        let names = bar["left"].as_array().unwrap().iter();
+
+        names
+            .map(|widget| widget["settings"][0]["value"].clone())
+            .collect::<Vec<Value>>()
+    };
+
+    // The same widget can be there twice, and one that was just added has its defaults...
+    device
+        .put(
+            "status-bar",
+            &[
+                ("left[0][plugin]", "greeting"),
+                ("left[0][settings][name]", "Ada"),
+                ("left[1][plugin]", "greeting"),
+                ("left[1][settings][name]", "Grace"),
+                ("left[1][settings][loud]", "true"),
+                ("left[2][plugin]", "greeting"),
+            ],
+        )
+        .await
+        .assert_redirect_back_without_errors();
+    let shown = page().await.assert_inertia().load_deferred_props().await;
+    let problems = shown.prop("bar_preview").unwrap()["problems"].clone();
+    let messages: Vec<&str> = problems
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| problem["message"].as_str().unwrap().rsplit(": ").next().unwrap())
+        .collect();
+    assert_eq!(messages, ["Ada false", "Grace true", "nobody true"]);
+
+    // A mistake says which widget it's in, and changes nothing...
+    device
+        .put(
+            "status-bar",
+            &[
+                ("left[0][plugin]", "battery"),
+                ("left[1][plugin]", "greeting"),
+                ("left[1][settings][name]", ""),
+            ],
+        )
+        .await
+        .assert_redirect_back_with_errors(&["left.1.settings.name"]);
+    assert_eq!(values().await, ["Ada", "Grace", "nobody"]);
+
+    // While its code is broken, moving it doesn't lose what was chosen.
+    let edit = async |code: &str| {
+        app.put("/custom-plugins/greeting")
+            .from("/")
+            .form([("code", code)])
+            .await
+            .assert_redirect_back_without_errors();
+    };
+    device
+        .put(
+            "status-bar",
+            &[("left[0][plugin]", "greeting"), ("left[0][settings][name]", "Ada")],
+        )
+        .await
+        .assert_redirect_back_without_errors();
+    edit(&greeting.replace("settings: {", "settings: { ...more,")).await;
+    device
+        .put("status-bar", &[("left[0][plugin]", "greeting")])
+        .await
+        .assert_redirect_back_without_errors();
+    edit(greeting).await;
+    assert_eq!(values().await, ["Ada"]);
 }
