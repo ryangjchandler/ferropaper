@@ -1,16 +1,21 @@
 use laravel::http::Request;
-use laravel::model::{create, model, update};
+use laravel::model::{HasMany, create, model, update};
 use laravel::prelude::*;
 use laravel::time::{Timestamp, civil::Time};
+use serde::Serialize;
 
 use crate::battery;
-use crate::quiet_hours::QuietHours;
+use crate::config::display::Display;
+use crate::models::{Layout, PlaylistItem, Slot};
+use crate::schedule::Hours;
+use crate::screen::Canvas;
 
 #[model]
 pub struct Device {
     pub id: u64,
     pub mac_address: String,
     pub friendly_id: String,
+    pub name: Option<String>,
     #[serde(skip)]
     pub api_key: String,
     pub model: Option<String>,
@@ -28,11 +33,11 @@ pub struct Device {
     /// In dBm, where closer to zero is stronger.
     pub wifi_signal: Option<i32>,
     pub firmware_version: Option<String>,
-    /// The plugin it shows, or `None` for the one in `DISPLAY_PLUGIN`.
-    pub plugin: Option<String>,
     /// How many seconds it sleeps between check-ins, outside quiet hours.
     #[default]
     pub refresh_rate: i32,
+    /// How many days a screen can stay the same before the playlist passes it over, or `None` to never do that.
+    pub stale_after_days: Option<i32>,
     pub quiet_from: Option<Time>,
     pub quiet_until: Option<Time>,
     /// When it wakes, if it was told to sleep through quiet hours when it last checked in.
@@ -41,14 +46,32 @@ pub struct Device {
     pub due_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[has_many]
+    pub playlist_items: HasMany<PlaylistItem>,
+}
+
+/// How pages refer to a device.
+#[derive(Serialize)]
+pub struct DeviceLabel {
+    /// Its friendly ID.
+    pub id: String,
+    pub name: String,
 }
 
 impl Device {
+    pub fn label(&self) -> DeviceLabel {
+        DeviceLabel {
+            id: self.friendly_id.clone(),
+            name: self.name.clone().unwrap_or_else(|| self.friendly_id.clone()),
+        }
+    }
+
     /// Find the device that sent a setup request, registering it on first contact.
     pub async fn register(request: &Request) -> laravel::Result<Self> {
         let mac_address = mac_address(request).or_abort(422)?;
 
-        Self::first_or_create(
+        let device = Self::first_or_create(
             Self::mac_address.eq(mac_address),
             create!(Device {
                 friendly_id: laravel::str::random(6).to_uppercase(),
@@ -56,7 +79,43 @@ impl Device {
                 ..
             }),
         )
+        .await?;
+
+        // Give a new device something to show...
+        if device.last_seen_at.is_none() && device.playlist().await?.is_empty() {
+            let plugin = laravel::config().section::<Display>().plugin.clone();
+            device.add_to_playlist(Layout::Full, vec![Slot::new(plugin)]).await?;
+        }
+
+        Ok(device)
+    }
+
+    /// The items in its playlist, in order.
+    pub async fn playlist(&self) -> laravel::Result<Vec<PlaylistItem>> {
+        PlaylistItem::query()
+            .filter(PlaylistItem::device_id.eq(self.id))
+            .order_by(PlaylistItem::position.asc())
+            .order_by(PlaylistItem::id.asc())
+            .get()
+            .await
+    }
+
+    /// Add an item to the end of its playlist. A new item shows at the next check-in.
+    pub async fn add_to_playlist(&self, layout: Layout, slots: Vec<Slot>) -> laravel::Result<PlaylistItem> {
+        let position = self.playlist().await?.last().map_or(1, |item| item.position + 1);
+
+        create!(PlaylistItem {
+            device_id: self.id,
+            position: position,
+            layout: layout,
+            slots: slots,
+            ..
+        })
         .await
+    }
+
+    pub fn canvas(&self) -> Canvas {
+        Canvas::default()
     }
 
     /// Find the registered device that sent a request, checking its API key.
@@ -76,8 +135,8 @@ impl Device {
         Ok(device)
     }
 
-    pub fn quiet_hours(&self) -> Option<QuietHours> {
-        Some(QuietHours {
+    pub fn quiet_hours(&self) -> Option<Hours> {
+        Some(Hours {
             from: self.quiet_from?,
             until: self.quiet_until?,
         })

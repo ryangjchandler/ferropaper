@@ -1,61 +1,30 @@
-import { Form, Head, Link, router, usePoll } from '@inertiajs/react';
-import { useId, useRef, useState } from 'react';
-import { describePlugin, PermissionList, type PermissionRequest } from '@/plugins';
+import { Link, usePoll } from '@inertiajs/react';
+import { DeviceNavigation, formatDuration, muted, Page } from '@/ui';
 
 interface Screen {
     width: number;
     height: number;
 }
 
-interface Setting {
-    name: string;
-    label: string;
-    value: string | number;
-    options: { value: string; label: string }[] | null;
-}
-
 interface Device {
     friendly_id: string;
+    name: string;
     model: string | null;
     width: number | null;
     height: number | null;
     seconds_since_seen: number | null;
     is_overdue: boolean;
-    plugin: string;
-    plugin_error: string | null;
-    settings: Setting[];
-    refresh_rate: number;
-    quiet_hours: { from: string; until: string } | null;
     asleep_until: string | null;
     next_check_in: string | null;
+    /** The size of its last screen. */
+    screen: Screen;
     last_screen_url: string | null;
+    last_screen_name: string | null;
     battery_voltage: number | null;
     battery_percent: number | null;
     is_charging: boolean | null;
     wifi_signal: number | null;
     firmware_version: string | null;
-}
-
-interface Approval {
-    plugin: string;
-    permissions: { hosts: string[]; secrets: Record<string, string> };
-}
-
-interface InstalledPlugin {
-    name: string;
-    version: string;
-    commit: string;
-}
-
-interface Props {
-    devices: Device[];
-    permission_requests: Record<string, PermissionRequest>;
-    approvals: Approval[];
-    installed: InstalledPlugin[];
-    screen: Screen;
-    plugins: string[];
-    timezone: string;
-    server_url: string;
 }
 
 // The models TRMNL's firmware can report...
@@ -97,69 +66,28 @@ const modelNames: Record<string, string> = {
     zectrix_note4c: 'Zectrix Note 4C',
 };
 
-export default function Index({
-    devices,
-    permission_requests,
-    approvals,
-    installed,
-    screen,
-    plugins,
-    timezone,
-    server_url,
-}: Props) {
+export default function Index({ devices, server_url }: { devices: Device[]; server_url: string }) {
     usePoll(3_000);
 
     return (
-        <>
-            <Head title="Devices" />
-
-            <div className="min-h-screen bg-stone-100 px-6 py-10 text-stone-900 sm:py-16 dark:bg-stone-950 dark:text-stone-100">
-                <main className="mx-auto flex max-w-5xl flex-col gap-12">
-                    <h1 className="font-serif text-4xl">Ferropaper</h1>
-
-                    {devices.length === 0 && <NoDevices serverUrl={server_url} />}
-
-                    {devices.map((device) => (
-                        <DevicePreview
-                            key={device.friendly_id}
-                            device={device}
-                            permissionRequest={permission_requests[device.plugin]}
-                            screen={screen}
-                            plugins={plugins}
-                            timezone={timezone}
-                        />
-                    ))}
-
-                    <InstalledPlugins installed={installed} />
-
-                    {approvals.length > 0 && <Approvals approvals={approvals} />}
-                </main>
-            </div>
-        </>
+        <Page title="Devices">
+            {devices.length === 0 && <NoDevices serverUrl={server_url} />}
+            {devices.map((device) => (
+                <DevicePreview key={device.friendly_id} device={device} />
+            ))}
+        </Page>
     );
 }
 
-function DevicePreview({
-    device,
-    permissionRequest,
-    screen,
-    plugins,
-    timezone,
-}: {
-    device: Device;
-    permissionRequest?: PermissionRequest;
-    screen: Screen;
-    plugins: string[];
-    timezone: string;
-}) {
-    const fitsPanel = device.width === null || (device.width === screen.width && device.height === screen.height);
+function DevicePreview({ device }: { device: Device }) {
+    const url = `/devices/${device.friendly_id}`;
 
     return (
         <section aria-labelledby={device.friendly_id} className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <div className="flex flex-col gap-x-4 sm:flex-row sm:items-baseline">
                     <h2 id={device.friendly_id} className="text-lg font-medium">
-                        {device.friendly_id}
+                        {device.name}
                     </h2>
                     <Hardware device={device} />
                 </div>
@@ -169,159 +97,21 @@ function DevicePreview({
                 </div>
             </div>
 
-            <LastScreen url={device.last_screen_url} screen={screen} />
+            <LastScreen name={device.last_screen_name} url={device.last_screen_url} screen={device.screen} />
 
-            {permissionRequest && <PermissionPrompt plugin={device.plugin} request={permissionRequest} />}
-
-            {device.plugin_error && (
-                <div role="alert" className="flex flex-col gap-1 text-sm text-red-700 dark:text-red-400">
-                    <p>
-                        The {device.plugin} plugin has a problem. This device keeps its last screen until it works
-                        again.
-                    </p>
-                    <pre className="font-mono whitespace-pre-wrap">{device.plugin_error}</pre>
-                </div>
-            )}
-
-            <Controls device={device} plugins={plugins} timezone={timezone} />
-
-            {!fitsPanel && (
-                <p className="text-sm text-red-700 dark:text-red-400">
-                    This screen is {screen.width} × {screen.height}, so it won&apos;t match this device&apos;s panel.
-                </p>
-            )}
-        </section>
-    );
-}
-
-function PermissionPrompt({ plugin, request }: { plugin: string; request: PermissionRequest }) {
-    const name = describePlugin(plugin);
-
-    return (
-        <Form
-            action={`/plugins/${plugin}/approval`}
-            method="put"
-            options={{ preserveScroll: true }}
-            aria-label={`Permissions for ${name}`}
-            className="flex flex-col gap-4 rounded-xl bg-white p-5 text-sm shadow-sm ring-1 ring-stone-900/10 dark:bg-stone-900 dark:ring-white/10"
-        >
-            {({ errors, processing }) => (
-                <>
-                    <div className="flex flex-col gap-1">
-                        <h3 className="text-base font-medium">{name} needs your permission</h3>
-                        <p className="max-w-prose text-stone-600 dark:text-stone-400">
-                            This device keeps its last screen until you allow the plugin to:
-                        </p>
-                    </div>
-                    <PermissionList {...request} />
-                    {errors.request && (
-                        <p role="alert" className="text-red-700 dark:text-red-400">
-                            {errors.request}
-                        </p>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2.5 text-sm">
+                <p>
+                    {describeStatus(device)}{' '}
+                    {device.seconds_since_seen !== null && (
+                        <Link href={`${url}/timeline`} className="underline underline-offset-4">
+                            Why?
+                        </Link>
                     )}
-                    <input type="hidden" name="request" value={request.request} />
-                    <button
-                        type="submit"
-                        disabled={processing}
-                        className="cursor-pointer self-start rounded-lg bg-stone-900 px-4 py-2 font-medium text-white hover:bg-stone-700 disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white"
-                    >
-                        Allow
-                    </button>
-                </>
-            )}
-        </Form>
-    );
-}
-
-function InstalledPlugins({ installed }: { installed: InstalledPlugin[] }) {
-    function remove(name: string) {
-        if (confirm(`Remove ${name}? This also removes its settings, and devices showing it go back to the default.`)) {
-            router.delete(`/installed-plugins/${name}`, { preserveScroll: true });
-        }
-    }
-
-    return (
-        <section aria-labelledby="installed" className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between gap-4">
-                <h2 id="installed" className="text-lg font-medium">
-                    Installed plugins
-                </h2>
-                <Link href="/installed-plugins/create" className="text-sm underline underline-offset-4">
-                    Install a plugin
-                </Link>
-            </div>
-            {installed.length === 0 ? (
-                <p className="text-sm text-stone-600 dark:text-stone-400">
-                    Plugins you install from GitHub appear here.
                 </p>
-            ) : (
-                <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
-                    {installed.map(({ name, version, commit }) => (
-                        <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
-                            <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-                                <span className="font-medium">{name}</span>
-                                <span className="text-stone-600 dark:text-stone-400">
-                                    {version} · Commit {commit.slice(0, 7)}
-                                </span>
-                            </div>
-                            <div className="flex gap-5">
-                                <Link
-                                    href="/installed-plugins/create"
-                                    data={{ source: name }}
-                                    className="underline underline-offset-4"
-                                >
-                                    Check for updates<span className="sr-only"> to {name}</span>
-                                </Link>
-                                <button
-                                    type="button"
-                                    onClick={() => remove(name)}
-                                    className="cursor-pointer underline underline-offset-4"
-                                >
-                                    Remove<span className="sr-only"> {name}</span>
-                                </button>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-            )}
+                <DeviceNavigation url={url} />
+            </div>
         </section>
     );
-}
-
-function Approvals({ approvals }: { approvals: Approval[] }) {
-    return (
-        <section aria-labelledby="approvals" className="flex flex-col gap-3">
-            <h2 id="approvals" className="text-lg font-medium">
-                Allowed plugins
-            </h2>
-            <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
-                {approvals.map(({ plugin, permissions }) => (
-                    <li key={plugin} className="flex items-baseline justify-between gap-4 py-3">
-                        <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-                            <span className="font-medium">{describePlugin(plugin)}</span>
-                            <span className="text-stone-600 dark:text-stone-400">
-                                {describePermissions(permissions)}
-                            </span>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => router.delete(`/plugins/${plugin}/approval`, { preserveScroll: true })}
-                            className="cursor-pointer underline underline-offset-4"
-                        >
-                            Remove<span className="sr-only"> permission for {describePlugin(plugin)}</span>
-                        </button>
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
-function describePermissions({ hosts, secrets }: Approval['permissions']): string {
-    const contacts = `Contacts ${hosts.join(', ')}.`;
-    const sends = Object.entries(secrets).map(([secret, host]) => `Sends ${secret} to ${host}.`);
-
-    return [contacts, ...sends].join(' ');
 }
 
 function Hardware({ device }: { device: Device }) {
@@ -396,11 +186,11 @@ function WifiSignal({ signal }: { signal: number }) {
     );
 }
 
-function LastScreen({ url, screen }: { url: string | null; screen: Screen }) {
+function LastScreen({ name, url, screen }: { name: string | null; url: string | null; screen: Screen }) {
     return (
         <figure className="flex flex-col gap-2">
             <figcaption className="flex items-baseline justify-between gap-4 text-sm">
-                <span className="text-stone-600 dark:text-stone-400">Last sent</span>
+                <span className={muted}>Last sent{name && `: ${name}`}</span>
                 {url && (
                     <a href={url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
                         Open full size
@@ -426,343 +216,6 @@ function LastScreen({ url, screen }: { url: string | null; screen: Screen }) {
                 </div>
             </div>
         </figure>
-    );
-}
-
-function Controls({ device, plugins, timezone }: { device: Device; plugins: string[]; timezone: string }) {
-    // Which form is open. The plugin's belongs to one plugin, so it closes when the device shows another...
-    const [editing, setEditing] = useState<string | null>(null);
-    const quietHoursToggle = useRef<HTMLButtonElement>(null);
-    const pluginToggle = useRef<HTMLButtonElement>(null);
-    const url = `/devices/${device.friendly_id}/quiet-hours`;
-    const formId = `${device.friendly_id}-quiet-hours`;
-    const pluginFormId = `${device.friendly_id}-${device.plugin}-settings`;
-    const quietHours = device.quiet_hours;
-    // A device can still have a plugin whose file is gone...
-    const choices = plugins.includes(device.plugin) ? plugins : [device.plugin, ...plugins];
-
-    function close() {
-        setEditing(null);
-        quietHoursToggle.current?.focus();
-    }
-
-    function closePlugin() {
-        setEditing(null);
-        pluginToggle.current?.focus();
-    }
-
-    function toggle(form: string) {
-        setEditing(editing === form ? null : form);
-    }
-
-    function turnOff() {
-        router.delete(url, { preserveScroll: true, onSuccess: close });
-    }
-
-    return (
-        <div className="flex flex-col gap-4 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2.5">
-                <p>{describeStatus(device)}</p>
-                <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2.5">
-                    <div className="flex items-baseline gap-3">
-                        <SettingMenu
-                            label="Show"
-                            url={`/devices/${device.friendly_id}/plugin`}
-                            field="plugin"
-                            value={device.plugin}
-                            options={choices.map((name) => ({ label: describePlugin(name), value: name }))}
-                        />
-                        {device.settings.length > 0 && (
-                            <button
-                                ref={pluginToggle}
-                                type="button"
-                                aria-expanded={editing === pluginFormId}
-                                aria-controls={pluginFormId}
-                                onClick={() => toggle(pluginFormId)}
-                                className="cursor-pointer underline underline-offset-4"
-                            >
-                                <span className="sr-only">{describePlugin(device.plugin)} </span>Settings
-                            </button>
-                        )}
-                    </div>
-                    <SettingMenu
-                        label="Refresh every"
-                        url={`/devices/${device.friendly_id}/refresh-rate`}
-                        field="refresh_rate"
-                        value={device.refresh_rate}
-                        options={refreshRates}
-                    />
-                    <p className="flex items-baseline gap-3">
-                        {quietHours && (
-                            <span className="text-stone-600 dark:text-stone-400">
-                                Quiet from {quietHours.from} to {quietHours.until}
-                            </span>
-                        )}
-                        <button
-                            ref={quietHoursToggle}
-                            type="button"
-                            aria-expanded={editing === formId}
-                            aria-controls={formId}
-                            onClick={() => toggle(formId)}
-                            className="cursor-pointer underline underline-offset-4"
-                        >
-                            {quietHours ? (
-                                <>
-                                    Change<span className="sr-only"> quiet hours</span>
-                                </>
-                            ) : (
-                                'Set quiet hours'
-                            )}
-                        </button>
-                    </p>
-                </div>
-            </div>
-
-            {editing === pluginFormId && <PluginSettings id={pluginFormId} device={device} onClose={closePlugin} />}
-
-            {editing === formId && (
-                <Form
-                    id={formId}
-                    action={url}
-                    method="put"
-                    options={{ preserveScroll: true }}
-                    onSuccess={close}
-                    aria-label={`Quiet hours for ${device.friendly_id}`}
-                    className="flex flex-col gap-4 rounded-xl bg-white p-5 shadow-sm ring-1 ring-stone-900/10 dark:bg-stone-900 dark:ring-white/10"
-                >
-                    {({ errors }) => (
-                        <>
-                            <p className="max-w-prose text-stone-600 dark:text-stone-400">
-                                The device sleeps and keeps its last screen between these times, to save battery.
-                                Changes apply the next time it checks in.
-                            </p>
-                            <div className="flex flex-wrap gap-4">
-                                <TimeField
-                                    name="quiet_from"
-                                    label="From"
-                                    defaultValue={quietHours?.from ?? '23:00'}
-                                    error={errors.quiet_from}
-                                    autoFocus
-                                />
-                                <TimeField
-                                    name="quiet_until"
-                                    label="Until"
-                                    defaultValue={quietHours?.until ?? '07:00'}
-                                    error={errors.quiet_until}
-                                />
-                            </div>
-                            <p className="text-stone-600 dark:text-stone-400">Times are in {timezone}.</p>
-                            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                                <button
-                                    type="submit"
-                                    className="cursor-pointer rounded-lg bg-stone-900 px-4 py-2 font-medium text-white hover:bg-stone-700 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white"
-                                >
-                                    Save
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={close}
-                                    className="cursor-pointer underline underline-offset-4"
-                                >
-                                    Cancel
-                                </button>
-                                {quietHours && (
-                                    <button
-                                        type="button"
-                                        onClick={turnOff}
-                                        className="cursor-pointer underline underline-offset-4 sm:ml-auto"
-                                    >
-                                        Turn off quiet hours
-                                    </button>
-                                )}
-                            </div>
-                        </>
-                    )}
-                </Form>
-            )}
-        </div>
-    );
-}
-
-function PluginSettings({ id, device, onClose }: { id: string; device: Device; onClose: () => void }) {
-    const name = describePlugin(device.plugin);
-
-    return (
-        <Form
-            id={id}
-            action={`/devices/${device.friendly_id}/settings/${device.plugin}`}
-            method="put"
-            options={{ preserveScroll: true }}
-            onSuccess={onClose}
-            noValidate
-            aria-label={`${name} settings for ${device.friendly_id}`}
-            className="flex flex-col gap-4 rounded-xl bg-white p-5 shadow-sm ring-1 ring-stone-900/10 dark:bg-stone-900 dark:ring-white/10"
-        >
-            {({ errors, processing }) => (
-                <>
-                    <p className="max-w-prose text-stone-600 dark:text-stone-400">
-                        {name} uses these on this device only. Changes apply the next time it checks in.
-                    </p>
-                    <div className="flex flex-wrap gap-4">
-                        {device.settings.map((setting, index) => (
-                            <SettingField
-                                key={setting.name}
-                                setting={setting}
-                                error={errors[`settings.${setting.name}`]}
-                                autoFocus={index === 0}
-                            />
-                        ))}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                        <button
-                            type="submit"
-                            disabled={processing}
-                            className="cursor-pointer rounded-lg bg-stone-900 px-4 py-2 font-medium text-white hover:bg-stone-700 disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white"
-                        >
-                            Save
-                        </button>
-                        <button type="button" onClick={onClose} className="cursor-pointer underline underline-offset-4">
-                            Cancel
-                        </button>
-                    </div>
-                </>
-            )}
-        </Form>
-    );
-}
-
-function SettingField({ setting, error, autoFocus }: { setting: Setting; error?: string; autoFocus: boolean }) {
-    const id = useId();
-    const props = {
-        id,
-        name: `settings[${setting.name}]`,
-        defaultValue: setting.value,
-        autoFocus,
-        'aria-invalid': error !== undefined,
-        'aria-describedby': error && `${id}-error`,
-        className:
-            'w-full rounded-lg bg-white px-3 py-2 text-base ring-1 ring-stone-900/20 dark:bg-stone-950 dark:ring-white/20 dark:scheme-dark',
-    };
-
-    return (
-        <div className="flex w-full flex-col gap-1.5 sm:w-56">
-            <label htmlFor={id} className="font-medium">
-                {setting.label}
-            </label>
-            {setting.options ? (
-                <select {...props}>
-                    {setting.options.map(({ value, label }) => (
-                        <option key={value} value={value}>
-                            {label}
-                        </option>
-                    ))}
-                </select>
-            ) : (
-                // A phone's number keypad can have no minus sign, so ask for text...
-                <input {...props} type="text" autoComplete="off" />
-            )}
-            {error && (
-                <p id={`${id}-error`} className="text-red-700 dark:text-red-400">
-                    {error}
-                </p>
-            )}
-        </div>
-    );
-}
-
-const refreshRates = [
-    { label: '1 minute', value: 60 },
-    { label: '5 minutes', value: 300 },
-    { label: '10 minutes', value: 600 },
-    { label: '15 minutes', value: 900 },
-    { label: '30 minutes', value: 1_800 },
-    { label: '1 hour', value: 3_600 },
-    { label: '2 hours', value: 7_200 },
-    { label: '6 hours', value: 21_600 },
-    { label: '12 hours', value: 43_200 },
-    { label: '24 hours', value: 86_400 },
-];
-
-function SettingMenu<Value extends string | number>({
-    label,
-    url,
-    field,
-    value,
-    options,
-}: {
-    label: string;
-    url: string;
-    field: string;
-    value: Value;
-    options: { label: string; value: Value }[];
-}) {
-    // Shows the choice while it saves, then whatever the server has...
-    const [saving, setSaving] = useState<Value | null>(null);
-
-    function save(choice: Value) {
-        setSaving(choice);
-        router.put(
-            url,
-            { [field]: choice },
-            { preserveScroll: true, preserveState: true, onFinish: () => setSaving(null) },
-        );
-    }
-
-    return (
-        <label className="flex items-baseline gap-2">
-            <span className="text-stone-600 dark:text-stone-400">{label}</span>
-            <select
-                value={saving ?? value}
-                onChange={(event) => save(options[event.target.selectedIndex].value)}
-                className="max-w-56 cursor-pointer rounded-md bg-white px-2 py-1 ring-1 ring-stone-900/20 dark:bg-stone-900 dark:ring-white/20 dark:scheme-dark"
-            >
-                {options.map((option) => (
-                    <option key={option.value} value={option.value}>
-                        {option.label}
-                    </option>
-                ))}
-            </select>
-        </label>
-    );
-}
-
-function TimeField({
-    name,
-    label,
-    defaultValue,
-    error,
-    autoFocus,
-}: {
-    name: string;
-    label: string;
-    defaultValue: string;
-    error?: string;
-    autoFocus?: boolean;
-}) {
-    const id = useId();
-
-    return (
-        <div className="flex flex-col gap-1.5">
-            <label htmlFor={id} className="font-medium">
-                {label}
-            </label>
-            <input
-                id={id}
-                name={name}
-                type="time"
-                required
-                defaultValue={defaultValue}
-                autoFocus={autoFocus}
-                aria-invalid={error !== undefined}
-                aria-describedby={error && `${id}-error`}
-                className="self-start rounded-lg bg-white px-3 py-2 text-base ring-1 ring-stone-900/20 dark:bg-stone-950 dark:ring-white/20 dark:scheme-dark"
-            />
-            {error && (
-                <p id={`${id}-error`} className="text-red-700 dark:text-red-400">
-                    {error}
-                </p>
-            )}
-        </div>
     );
 }
 
@@ -799,20 +252,4 @@ function describeStatus(device: Device): string {
     }
 
     return `Checked in ${seen} ago.`;
-}
-
-function formatDuration(seconds: number): string {
-    const minutes = Math.floor(seconds / 60);
-    const hours = Math.floor(minutes / 60);
-    const days = Math.floor(hours / 24);
-
-    if (days > 0) return pluralize(days, 'day');
-    if (hours > 0) return pluralize(hours, 'hour');
-    if (minutes > 0) return pluralize(minutes, 'minute');
-
-    return 'less than a minute';
-}
-
-function pluralize(count: number, unit: string): string {
-    return `${count} ${unit}${count === 1 ? '' : 's'}`;
 }

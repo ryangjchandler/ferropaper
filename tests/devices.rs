@@ -113,7 +113,9 @@ async fn a_device_needs_its_own_api_key(app: Application) -> laravel::Result<()>
 
 #[laravel::test]
 async fn a_device_can_upload_logs(app: Application) {
+    app.travel_to("2026-07-01T12:00:00Z".parse::<Timestamp>().unwrap());
     let setup = set_up(&app, MAC).await;
+    let logs = format!("/devices/{}/logs", setup["friendly_id"].as_str().unwrap());
 
     app.post("/api/log")
         .header("ID", MAC)
@@ -121,6 +123,15 @@ async fn a_device_can_upload_logs(app: Application) {
         .json(json!({ "logs": [{ "message": "Receiving failed. Read: 0", "battery_voltage": 4.1 }] }))
         .await
         .assert_no_content();
+    app.get(&logs)
+        .await
+        .assert_inertia()
+        .equals("entries.0.message", "Receiving failed. Read: 0")
+        .equals("entries.0.details.battery_voltage", 4.1);
+    app.get(format!("{logs}?source=plugin"))
+        .await
+        .assert_inertia()
+        .equals("entries", json!([]));
 }
 
 async fn check_in(app: &Application, setup: &Value) -> Value {
@@ -146,8 +157,7 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
         .component("Devices/Index")
         .equals("devices.0.friendly_id", &setup["friendly_id"])
         .equals("devices.0.last_screen_url", Value::Null)
-        .equals("devices.0.seconds_since_seen", Value::Null)
-        .equals("devices.0.plugin_error", Value::Null);
+        .equals("devices.0.seconds_since_seen", Value::Null);
 
     let display = check_in(&app, &setup).await;
     let screen = format!("/api/screens/{}", display["filename"].as_str().unwrap());
@@ -218,8 +228,8 @@ async fn a_device_keeps_its_last_screen_when_a_plugin_fails(app: Application) {
     let _http = client::fake().with("api.open-meteo.com/*", 503);
     assert_eq!(check_in(&app, &setup).await["filename"], first["filename"]);
 
-    let home = app.get("/").await;
-    assert!(home.text().contains("status 503"));
+    let page = playlist(&app, &setup).await;
+    assert!(page.text().contains("status 503"));
 }
 
 async fn set_refresh_rate(app: &Application, setup: &Value, seconds: &str) -> TestResponse {
@@ -249,10 +259,16 @@ async fn each_device_has_its_own_refresh_rate(app: Application) {
     app.get("/")
         .await
         .assert_inertia()
-        .equals("devices.0.refresh_rate", 300)
         .equals("devices.0.next_check_in", "14:00")
-        .equals("devices.0.is_overdue", false)
-        .equals("devices.1.refresh_rate", 60);
+        .equals("devices.0.is_overdue", false);
+    settings(&app, &setup)
+        .await
+        .assert_inertia()
+        .equals("settings.refresh_rate", 300);
+    settings(&app, &other)
+        .await
+        .assert_inertia()
+        .equals("settings.refresh_rate", 60);
 
     app.travel(8.minutes());
     app.get("/")
@@ -294,12 +310,15 @@ async fn a_plugin_waits_to_be_allowed(app: Application) {
 
     // Until then the device keeps its last screen...
     assert_eq!(check_in(&app, &setup).await["filename"], clock["filename"]);
-    app.get("/")
+    playlist(&app, &setup)
         .await
         .assert_inertia()
         .equals("permission_requests.weather.request", WEATHER_REQUEST)
         .equals("permission_requests.weather.hosts.0.is_new", false)
-        .equals("devices.0.plugin_error", Value::Null)
+        .equals("items.0.problems", json!([]));
+    app.get("/plugins")
+        .await
+        .assert_inertia()
         .equals("approvals", json!([]));
 
     // Only what the plugin asks for now can be allowed...
@@ -317,15 +336,18 @@ async fn a_plugin_waits_to_be_allowed(app: Application) {
     allow(&app, "weather", WEATHER_REQUEST)
         .await
         .assert_redirect_back_without_errors();
-    app.get("/")
+    playlist(&app, &setup)
         .await
         .assert_inertia()
-        .equals("permission_requests", json!({}))
+        .equals("permission_requests", json!({}));
+    app.get("/plugins")
+        .await
+        .assert_inertia()
         .equals("approvals.0.plugin", "weather");
     http.assert_sent_count(1);
 
     app.delete("/plugins/weather/approval").from("/").await;
-    app.get("/")
+    playlist(&app, &setup)
         .await
         .assert_inertia()
         .equals("permission_requests.weather.request", WEATHER_REQUEST);
@@ -348,7 +370,7 @@ async fn a_plugin_that_asks_for_more_waits_again(app: Application) {
     .await
     .unwrap();
 
-    app.get("/")
+    playlist(&app, &setup)
         .await
         .assert_inertia()
         .equals("permission_requests.github.hosts.0.is_new", false)
@@ -356,124 +378,37 @@ async fn a_plugin_that_asks_for_more_waits_again(app: Application) {
         .equals("permission_requests.github.secrets.0.is_new", true);
 }
 
-async fn set_settings(app: &Application, setup: &Value, plugin: &str, settings: &[(&str, &str)]) -> TestResponse {
-    let friendly_id = setup["friendly_id"].as_str().unwrap();
-    let form = settings
-        .iter()
-        .map(|(name, value)| (format!("settings[{name}]"), *value));
-
-    app.put(format!("/devices/{friendly_id}/settings/{plugin}"))
-        .from("/")
-        .form(form.collect::<Vec<_>>())
-        .await
-}
-
-#[laravel::test]
-async fn each_device_has_its_own_plugin_settings(app: Application) {
-    let http = client::fake();
-    let setup = set_up(&app, MAC).await;
-    let other = set_up(&app, "A4:CF:12:9B:03:7F").await;
-    set_plugin(&app, &setup, "weather").await;
-    set_plugin(&app, &other, "weather").await;
-    allow(&app, "weather", WEATHER_REQUEST).await;
-
-    set_settings(
-        &app,
-        &setup,
-        "weather",
-        &[("place", " Lima "), ("latitude", "-12.05"), ("longitude", "-77")],
-    )
-    .await
-    .assert_redirect_back_without_errors();
-
-    app.get("/")
-        .await
-        .assert_inertia()
-        .equals("devices.0.settings.0.name", "place")
-        .equals("devices.0.settings.0.value", "Lima")
-        .equals("devices.0.settings.1.value", -12.05)
-        .equals("devices.1.settings.0.value", "London");
-    http.assert_sent(|request| request.url().contains("latitude=-12.05&longitude=-77&"));
-    http.assert_sent(|request| request.url().contains("latitude=51.5085&longitude=-0.1257&"));
-
-    set_settings(
-        &app,
-        &setup,
-        "weather",
-        &[("place", " "), ("latitude", "90.1"), ("longitude", "west")],
-    )
-    .await
-    .assert_redirect_back_with_errors(&["settings.place", "settings.latitude", "settings.longitude"]);
-    set_settings(&app, &setup, "calendar", &[("bankHolidays", "wales")])
-        .await
-        .assert_redirect_back_with_errors(&["settings.bankHolidays"]);
-    set_settings(&app, &setup, "nothing", &[("place", "Lima")])
-        .await
-        .assert_status(404);
-
-    // Changing the plugin and back keeps what was chosen...
-    set_plugin(&app, &setup, "calendar").await;
-    set_plugin(&app, &setup, "weather").await;
-    app.get("/")
-        .await
-        .assert_inertia()
-        .equals("devices.0.settings.0.value", "Lima");
-}
-
+/// Replace a device's playlist with one plugin.
 async fn set_plugin(app: &Application, setup: &Value, plugin: &str) -> TestResponse {
     let friendly_id = setup["friendly_id"].as_str().unwrap();
+    let playlist = format!("/devices/{friendly_id}/playlist-items");
 
-    app.put(format!("/devices/{friendly_id}/plugin"))
+    for item in playlist_items(app, setup).await {
+        app.delete(format!("{playlist}/{}", item["id"])).await;
+    }
+
+    app.post(playlist)
         .from("/")
-        .form([("plugin", plugin)])
+        .form([("layout", "full"), ("plugins[]", plugin)])
         .await
 }
 
-#[laravel::test]
-async fn each_device_shows_its_own_plugin(app: Application) {
-    app.travel_to("2026-07-01T17:30:20Z".parse::<Timestamp>().unwrap());
+async fn settings(app: &Application, setup: &Value) -> TestResponse {
+    let friendly_id = setup["friendly_id"].as_str().unwrap();
 
-    let setup = set_up(&app, MAC).await;
-    let other = set_up(&app, "A4:CF:12:9B:03:7F").await;
-    set_plugin(&app, &setup, "test-card")
-        .await
-        .assert_redirect_back_without_errors();
-    set_plugin(&app, &other, "weather").await;
-    allow(&app, "weather", WEATHER_REQUEST).await;
+    app.get(format!("/devices/{friendly_id}/settings")).await
+}
 
-    let _http = client::fake().with("api.open-meteo.com/*", 503);
+async fn playlist(app: &Application, setup: &Value) -> TestResponse {
+    let friendly_id = setup["friendly_id"].as_str().unwrap();
 
-    let display = check_in(&app, &setup).await;
-    let sent = app.get(display["image_url"].as_str().unwrap()).await;
-    let expected = app.get("/api/previews/test-card").await;
-    assert_eq!(sent.bytes().to_vec(), expected.bytes().to_vec());
+    app.get(format!("/devices/{friendly_id}/playlist")).await
+}
 
-    // One device's broken plugin doesn't affect the other...
-    let home = app.get("/").await;
-    assert!(home.text().contains("status 503"));
-    home.assert_inertia()
-        .equals(
-            "plugins",
-            json!([
-                "calendar",
-                "clock",
-                "github",
-                "hacker-news",
-                "on-this-day",
-                "sun-and-moon",
-                "test-card",
-                "weather",
-            ]),
-        )
-        .equals("devices.0.plugin", "test-card")
-        .equals("devices.0.plugin_error", Value::Null)
-        .equals("devices.1.plugin", "weather");
+async fn playlist_items(app: &Application, setup: &Value) -> Vec<Value> {
+    let page = playlist(app, setup).await;
 
-    for plugin in ["", "nothing", "ferropaper.d", "../plugins/clock"] {
-        set_plugin(&app, &setup, plugin)
-            .await
-            .assert_redirect_back_with_errors(&["plugin"]);
-    }
+    page.assert_inertia().prop("items").unwrap().as_array().unwrap().clone()
 }
 
 fn in_london() -> Application {
@@ -539,8 +474,11 @@ async fn the_home_page_shows_when_a_device_sleeps(app: Application) {
     app.get("/")
         .await
         .assert_inertia()
-        .equals("devices.0.quiet_hours", json!({ "from": "22:30", "until": "07:00" }))
         .equals("devices.0.asleep_until", Value::Null);
+    settings(&app, &setup)
+        .await
+        .assert_inertia()
+        .equals("settings.quiet_hours", json!({ "from": "22:30", "until": "07:00" }));
 
     check_in(&app, &setup).await;
 
@@ -555,7 +493,6 @@ async fn the_home_page_shows_when_a_device_sleeps(app: Application) {
     app.get("/")
         .await
         .assert_inertia()
-        .equals("devices.0.quiet_hours", Value::Null)
         .equals("devices.0.asleep_until", "07:00")
         .equals("devices.0.is_overdue", false);
 

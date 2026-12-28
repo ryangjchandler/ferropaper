@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use taffy::Point;
 use taffy::prelude::*;
 
-use crate::screen::{self, HEIGHT, WIDTH};
+use crate::screen;
 
 /// What a plugin returned: text, or an element with children.
 #[derive(Debug, Deserialize)]
@@ -141,11 +141,11 @@ enum Content {
     Svg { attributes: String, children: String },
 }
 
-/// Turn what a plugin returned into the SVG elements of a full screen.
-pub fn to_svg(nodes: &[Node]) -> Result<String, String> {
+/// Turn what a plugin returned into SVG elements that fill a width and height.
+pub fn to_svg(nodes: &[Node], width: u32, height: u32) -> Result<String, String> {
     match nodes {
         [] => Err("`render` returned nothing to draw".to_owned()),
-        [node @ Node::Element { name, .. }] if is_component(name) => Layout::new().draw(node),
+        [node @ Node::Element { name, .. }] if is_component(name) => Layout::new().draw(node, width, height),
         nodes => nodes.iter().map(svg).collect(),
     }
 }
@@ -167,14 +167,14 @@ impl Layout {
         }
     }
 
-    fn draw(mut self, node: &Node) -> Result<String, String> {
+    fn draw(mut self, node: &Node, width: u32, height: u32) -> Result<String, String> {
         let root = self.add(node)?;
 
-        // The outermost component fills the screen...
+        // The outermost component fills its part of the screen...
         let mut style = self.tree.style(root).map_err(|error| error.to_string())?.clone();
         style.size = Size {
-            width: length(WIDTH as f32),
-            height: length(HEIGHT as f32),
+            width: length(width as f32),
+            height: length(height as f32),
         };
         self.tree.set_style(root, style).map_err(|error| error.to_string())?;
 

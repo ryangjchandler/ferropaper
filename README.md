@@ -3,7 +3,7 @@
 A self-hosted [TRMNL](https://trmnl.com) server powered by [Laravel Rust](https://laravel.com/rust).
 
 > [!NOTE]
-> Ferropaper is in early development. A TRMNL can connect to it and show a plugin, such as a clock or the weather.
+> Ferropaper is in early development. A TRMNL can connect to it and work through a playlist of plugins, such as a clock and the weather.
 
 ## Hosting on Laravel Cloud
 
@@ -43,21 +43,33 @@ In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, a
 
 Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone such as `Europe/London`.
 
+### Playlists
+
+Each device has a playlist, and moves on to the next screen every time it checks in. Open **Playlist** under a device to add, order, hide and duplicate its screens. A new device starts with the `DISPLAY_PLUGIN` plugin, `clock` unless you change it, and a screen you add shows at the next check-in, ahead of the rest.
+
+A screen holds one [plugin](#plugins), or is split into halves and quarters with a plugin in each. Each place has its own settings, so a playlist can show the weather in two cities.
+
+Under **Schedule** you can choose:
+
+- How long a screen stays, from five minutes to a day, instead of the device's refresh rate.
+- The days, times and dates it can show. Dates can repeat every year.
+- Whether it's important. During its times, only important screens show.
+
+The playlist passes over a screen that's hidden, outside its schedule, has nothing to show or has a problem, and the page says which. It can also skip screens that haven't changed for one to seven days. If nothing is left, the device says you're caught up. **Coming up** lists the next few hours, and **See it at** shows the playlist at another time.
+
 ### Device settings
 
-To choose what a device shows, open the home page and pick a [plugin](#plugins) under **Show**. Devices show the `DISPLAY_PLUGIN` plugin, `clock` unless you change it, until you pick another.
+Devices refresh every five minutes. To change that, choose another time in the device's **Settings**. Refreshing less often makes the battery last longer.
 
-Devices refresh every five minutes. To change that, choose another time under **Refresh every**. Refreshing less often makes the battery last longer.
-
-To save battery overnight, select **Set quiet hours** under a device. The times are in `DISPLAY_TIMEZONE`. The device refreshes once more after quiet hours start, then sleeps with that screen showing until they end.
+To save battery overnight, turn on quiet hours. The device refreshes once more after they start, then sleeps with that screen showing until they end. Times are in `DISPLAY_TIMEZONE`.
 
 Changes apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
-There's no login yet, so anyone who can open the home page can change these, and allow, install and remove plugins.
+There's no login yet, so anyone who can open the server can change these, and allow, install and remove plugins.
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file, either in `plugins/` or [installed from GitHub](#installing-plugins). Files in `plugins/` end in `.tsx`. A new file appears on the home page without a rebuild, so you can [show it on a device](#device-settings). Ferropaper comes with eight:
+Each screen is a plugin: one TypeScript file, either in `plugins/` or [installed from GitHub](#installing-plugins). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with eight:
 
 - `calendar` shows the month and the next UK bank holiday.
 - `clock` shows the time and date.
@@ -68,13 +80,13 @@ Each screen is a plugin: one TypeScript file, either in `plugins/` or [installed
 - `test-card` shows how much detail a screen can hold.
 - `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com).
 
-To change a plugin's place, user or other options, select **Settings** next to **Show**. Each device has its own.
+To change a plugin's place, user or other options, select **Settings** on its screen in a playlist.
 
 ### Installing plugins
 
-To add a plugin someone else made, select **Install a plugin** on the home page and enter its GitHub repository, such as `someone/trains`. If the repository has several plugins, choose one, or enter its folder too, as in `someone/plugins/trains`. You see the latest release's permissions and code before anything is saved. Read both, because installing allows what the plugin asks for.
+To add a plugin someone else made, select **Install a plugin** on the **Plugins** page and enter its GitHub repository, such as `someone/trains`. If the repository has several plugins, choose one, or enter its folder too, as in `someone/plugins/trains`. You see the latest release's permissions and code before anything is saved. Read both, because installing allows what the plugin asks for.
 
-Ferropaper stores the code in its database with the release, commit and hash, so a plugin keeps working and stays the same whatever happens on GitHub. It checks the hash each time the plugin runs. Plugins never update themselves: select **Check for updates** to see what changed since your version, then choose whether to update. Devices keep their settings.
+Ferropaper stores the code in its database with the release, commit and hash, so a plugin keeps working and stays the same whatever happens on GitHub. It checks the hash each time the plugin runs. Plugins never update themselves: select **Check for updates** to see what changed since your version, then choose whether to update. Playlists keep their settings.
 
 ### Writing a plugin
 
@@ -127,7 +139,18 @@ export const settings = {
 export function render(data: Office, { settings: { room, unit, limit } }: Screen<typeof settings>) {
 ```
 
-Each setting is text or a number, whichever its `default` is. `options` limits text to a list, and `min` and `max` limit a number. If an update removes an option someone chose, that device goes back to the default. Settings aren't private, so use a [secret](#hosts-and-secrets) for a password or token.
+Each setting is text or a number, whichever its `default` is. `options` limits text to a list, and `min` and `max` limit a number. If an update removes an option someone chose, that screen goes back to the default. Settings aren't private, so use a [secret](#hosts-and-secrets) for a password or token.
+
+### Sizes and skipping
+
+`width` and `height` are the space a plugin has: 800 × 480 for a whole TRMNL screen, 400 × 480 or 800 × 240 for half, and 400 × 240 for a quarter. Use them to decide how much to show.
+
+When there's nothing worth showing, call `skip` with a reason, in `data` or `render`. The playlist moves on to the next screen and shows the reason:
+
+```tsx
+export function render(trains: Train[]) {
+    if (trains.length === 0) skip('No more trains today');
+```
 
 ### Hosts and secrets
 
@@ -140,7 +163,7 @@ export const permissions: Permissions = {
 };
 ```
 
-When you first show a plugin from `plugins/` on a device, the home page lists what it asks for. The plugin runs once you select **Allow**, and has to wait again if it later asks for more. Approvals cover the request, not the code, so check a plugin before you replace its file. To take one back, select **Remove** under **Allowed plugins**.
+When you first add a plugin from `plugins/` to a playlist, the page lists what it asks for. The plugin runs once you select **Allow**, and has to wait again if it later asks for more. Approvals cover the request, not the code, so check a plugin before you replace its file. To take one back, select **Remove** under **Allowed plugins**.
 
 Set each secret's value in an environment variable that starts with `PLUGIN_`, here `PLUGIN_OFFICE_TOKEN`. With Docker, also add that variable to `compose.yaml`. If a host uses an unusual port, include it, as in `192.168.1.10:8123`.
 
@@ -162,7 +185,7 @@ This is JSX without React. It has these components, and you can write your own:
 
 Sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
 
-To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Reload after you save the file; there's no need to rebuild. If a device's plugin fails, the home page shows where, and the device keeps its last working screen.
+To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter. Reload after you save the file; there's no need to rebuild. If a plugin in a playlist fails, the playlist shows where.
 
 ### Publishing a plugin
 

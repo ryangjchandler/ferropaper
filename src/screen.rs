@@ -1,10 +1,63 @@
 use std::sync::LazyLock;
 
-use resvg::tiny_skia::{Color, Pixmap, PremultipliedColorU8, Rect, Transform};
+use resvg::tiny_skia::{Color, Pixmap, PixmapPaint, PremultipliedColorU8, Rect, Transform};
 use resvg::usvg::{FontdbResolver, Node, Options, Resolvers, Tree, fontdb};
 
-pub const WIDTH: u32 = 800;
-pub const HEIGHT: u32 = 480;
+/// The image a device's panel needs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Canvas {
+    /// In the panel's own pixels, whichever way up it hangs.
+    pub width: u32,
+    pub height: u32,
+    /// How many of the panel's pixels a plugin's pixel covers along each side.
+    pub scale: f32,
+    /// How far to turn what's drawn clockwise, in degrees.
+    pub rotation: u16,
+    /// 1 for black and white, 2 for four grays or 4 for sixteen.
+    pub bit_depth: u8,
+    pub is_inverted: bool,
+}
+
+impl Default for Canvas {
+    fn default() -> Self {
+        Self {
+            width: 800,
+            height: 480,
+            scale: 1.0,
+            rotation: 0,
+            bit_depth: 1,
+            is_inverted: false,
+        }
+    }
+}
+
+impl Canvas {
+    /// The panel's width and height as someone looks at it.
+    fn viewed(&self) -> (u32, u32) {
+        if self.rotation % 180 == 0 {
+            (self.width, self.height)
+        } else {
+            (self.height, self.width)
+        }
+    }
+
+    /// The width and height that plugins draw in.
+    pub fn size(&self) -> (u32, u32) {
+        let (width, height) = self.viewed();
+        let shrink = |side: u32| (side as f32 / self.scale).round() as u32;
+
+        (shrink(width), shrink(height))
+    }
+}
+
+/// Part of a screen in plugins' pixels, and the SVG elements to draw there.
+pub struct Part {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub elements: String,
+}
 
 static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
     FontdbResolver::new(|| {
@@ -17,14 +70,40 @@ static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
     })
 });
 
-/// Draw SVG elements on a white screen, as a 1-bit PNG.
-pub fn render(elements: &str) -> laravel::Result<Vec<u8>> {
-    let tree = parse(elements)?;
-    let mut pixmap = Pixmap::new(WIDTH, HEIGHT).expect("the screen has an area");
-    pixmap.fill(Color::WHITE);
-    resvg::render(&tree, Transform::identity(), &mut pixmap.as_mut());
+/// Draw each part of a white screen, as a PNG.
+pub fn render(canvas: &Canvas, parts: &[Part]) -> laravel::Result<Vec<u8>> {
+    let (width, height) = canvas.viewed();
+    let mut pixmap = pixmap(width, height);
+    let scaled = |length: u32| (length as f32 * canvas.scale).round() as u32;
 
-    encode(&pixmap)
+    for part in parts {
+        // Drawing each part by itself keeps it from spilling into the others...
+        let (part_width, part_height) = (scaled(part.width).max(1), scaled(part.height).max(1));
+        let mut drawn = self::pixmap(part_width, part_height);
+        let tree = parse(&part.elements, part.width, part.height)?;
+        resvg::render(
+            &tree,
+            Transform::from_scale(canvas.scale, canvas.scale),
+            &mut drawn.as_mut(),
+        );
+        pixmap.draw_pixmap(
+            scaled(part.x) as i32,
+            scaled(part.y) as i32,
+            drawn.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
+
+    encode(canvas, &pixmap)
+}
+
+fn pixmap(width: u32, height: u32) -> Pixmap {
+    let mut pixmap = Pixmap::new(width, height).expect("every part of a screen has an area");
+    pixmap.fill(Color::WHITE);
+
+    pixmap
 }
 
 /// Measure escaped text as it will be drawn, from the start of its first letter to where the next would go.
@@ -38,7 +117,7 @@ pub fn font_height(font: &str, size: f32) -> (f32, f32) {
 }
 
 fn text_box(font: &str, size: f32, text: &str) -> Option<Rect> {
-    let tree = parse(&format!(r#"<text {font} font-size="{size}">{text}</text>"#)).ok()?;
+    let tree = parse(&format!(r#"<text {font} font-size="{size}">{text}</text>"#), 1, 1).ok()?;
 
     match tree.root().children().first()? {
         Node::Text(text) => Some(text.bounding_box()),
@@ -50,8 +129,8 @@ fn text_box(font: &str, size: f32, text: &str) -> Option<Rect> {
     }
 }
 
-fn parse(elements: &str) -> laravel::Result<Tree> {
-    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}">{elements}</svg>"#);
+fn parse(elements: &str, width: u32, height: u32) -> laravel::Result<Tree> {
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">{elements}</svg>"#);
     let resolvers = Resolvers {
         font: &*FONTS,
         ..Resolvers::default()
@@ -60,29 +139,52 @@ fn parse(elements: &str) -> laravel::Result<Tree> {
     Ok(Tree::from_str(&svg, &Options::default(), &resolvers)?)
 }
 
-/// Each pixel is black or white, whichever is closer.
-fn encode(pixmap: &Pixmap) -> laravel::Result<Vec<u8>> {
-    let bits: Vec<u8> = pixmap
-        .pixels()
-        .chunks(8)
-        .map(|pixels| {
-            pixels
-                .iter()
-                .fold(0, |byte, pixel| byte << 1 | u8::from(is_white(pixel)))
-        })
-        .collect();
+/// Give each pixel the closest shade the panel has.
+fn encode(canvas: &Canvas, pixmap: &Pixmap) -> laravel::Result<Vec<u8>> {
+    let (width, height) = canvas.viewed();
+    let lightest = (1_u32 << canvas.bit_depth) - 1;
+    let shade = |x: u32, y: u32| {
+        let pixel = pixmap.pixel(x, y).expect("the pixel is on the screen");
+        let shade = (brightness(&pixel) * lightest + 127_500) / 255_000;
+
+        if canvas.is_inverted { lightest - shade } else { shade }
+    };
+
+    let mut bytes = Vec::new();
+    for y in 0..canvas.height {
+        let (mut byte, mut filled) = (0_u32, 0);
+
+        for x in 0..canvas.width {
+            // Where this pixel of the panel falls in what was drawn...
+            let (x, y) = match canvas.rotation {
+                90 => (y, height - 1 - x),
+                180 => (width - 1 - x, height - 1 - y),
+                270 => (width - 1 - y, x),
+                _ => (x, y),
+            };
+            byte = byte << canvas.bit_depth | shade(x, y);
+            filled += canvas.bit_depth;
+
+            if filled == 8 {
+                bytes.push(byte as u8);
+                (byte, filled) = (0, 0);
+            }
+        }
+        if filled > 0 {
+            bytes.push((byte << (8 - filled)) as u8);
+        }
+    }
 
     let mut image = Vec::new();
-    let mut encoder = png::Encoder::new(&mut image, WIDTH, HEIGHT);
+    let mut encoder = png::Encoder::new(&mut image, canvas.width, canvas.height);
     encoder.set_color(png::ColorType::Grayscale);
-    encoder.set_depth(png::BitDepth::One);
-    encoder.write_header()?.write_image_data(&bits)?;
+    encoder.set_depth(png::BitDepth::from_u8(canvas.bit_depth).expect("PNG has this bit depth"));
+    encoder.write_header()?.write_image_data(&bytes)?;
 
     Ok(image)
 }
 
-fn is_white(pixel: &PremultipliedColorU8) -> bool {
-    let brightness = u32::from(pixel.red()) * 299 + u32::from(pixel.green()) * 587 + u32::from(pixel.blue()) * 114;
-
-    brightness >= 127_500
+/// From 0 for black to 255,000 for white.
+fn brightness(pixel: &PremultipliedColorU8) -> u32 {
+    u32::from(pixel.red()) * 299 + u32::from(pixel.green()) * 587 + u32::from(pixel.blue()) * 114
 }

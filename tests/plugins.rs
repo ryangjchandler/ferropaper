@@ -1,10 +1,11 @@
-use app::plugins::{self, Access, Permissions, Secret, Settings};
+use app::plugins::{self, Access, Drawing, Permissions, Secret, Settings};
+use app::screen::{self, Canvas, Part};
 use laravel::http::{Method, client};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::{Map, Value};
 
-async fn draw(source: &str) -> Result<Vec<u8>, String> {
+async fn run(source: &str) -> Result<Drawing, String> {
     let access = Access {
         hosts: [
             "example.com".to_owned(),
@@ -26,9 +27,24 @@ async fn draw(source: &str) -> Result<Vec<u8>, String> {
         ],
     };
 
-    plugins::draw("demo.tsx".to_owned(), source.to_owned(), access, Map::new())
+    plugins::draw("demo.tsx".to_owned(), source.to_owned(), access, Map::new(), (800, 480))
         .await
         .unwrap()
+}
+
+async fn draw(source: &str) -> Result<Vec<u8>, String> {
+    let Drawing::Elements(elements) = run(source).await? else {
+        panic!("the plugin should draw something");
+    };
+    let part = Part {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 480,
+        elements,
+    };
+
+    Ok(screen::render(&Canvas::default(), &[part]).unwrap())
 }
 
 async fn error(source: &str) -> String {
@@ -163,6 +179,32 @@ async fn mistakes_are_explained(_app: Application) {
             .await
             .contains("export a `render`")
     );
+}
+
+#[laravel::test]
+async fn a_plugin_can_skip_its_turn(app: Application) {
+    let http = client::fake().with("example.com/*", json!([]));
+    let render = "export const render = (trains) => trains.length ? <Row /> : skip('No trains today');";
+    let data = "export async function data() {
+        const trains = await (await fetch('https://example.com/trains')).json();
+        if (!trains.length) skip();
+        return trains;
+    } export const render = () => <Row />;";
+
+    for (source, reason) in [
+        (format!("export const data = () => []; {render}"), "No trains today"),
+        (data.to_owned(), "It has nothing to show"),
+        // The second time comes from what was stored...
+        (data.to_owned(), "It has nothing to show"),
+    ] {
+        assert_eq!(run(&source).await, Ok(Drawing::Skipped(reason.to_owned())));
+    }
+    http.assert_sent_count(1);
+    drop(http);
+
+    app.travel(6.minutes());
+    let _http = client::fake().with("example.com/*", json!(["09:15"]));
+    assert!(matches!(run(data).await, Ok(Drawing::Elements(_))));
 }
 
 #[laravel::test]

@@ -1,0 +1,106 @@
+import { Link, router, usePoll } from '@inertiajs/react';
+import { describePlugin } from '@/plugins';
+import { muted, Page, TextButton } from '@/ui';
+
+interface Approval {
+    plugin: string;
+    permissions: { hosts: string[]; secrets: Record<string, string> };
+}
+
+interface InstalledPlugin {
+    name: string;
+    version: string;
+    commit: string;
+}
+
+export default function Index({ installed, approvals }: { installed: InstalledPlugin[]; approvals: Approval[] }) {
+    usePoll(10_000);
+
+    return (
+        <Page title="Plugins">
+            <InstalledPlugins installed={installed} />
+            {approvals.length > 0 && <Approvals approvals={approvals} />}
+        </Page>
+    );
+}
+
+function InstalledPlugins({ installed }: { installed: InstalledPlugin[] }) {
+    function remove(name: string) {
+        if (confirm(`Remove ${name}? This also takes it out of every playlist.`)) {
+            router.delete(`/installed-plugins/${name}`, { preserveScroll: true });
+        }
+    }
+
+    return (
+        <section aria-labelledby="installed" className="flex flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-4">
+                <h2 id="installed" className="text-lg font-medium">
+                    Installed plugins
+                </h2>
+                <Link href="/installed-plugins/create" className="text-sm underline underline-offset-4">
+                    Install a plugin
+                </Link>
+            </div>
+            {installed.length === 0 ? (
+                <p className={`text-sm ${muted}`}>Plugins you install from GitHub appear here.</p>
+            ) : (
+                <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
+                    {installed.map(({ name, version, commit }) => (
+                        <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
+                            <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+                                <span className="font-medium">{name}</span>
+                                <span className={muted}>
+                                    {version} · Commit {commit.slice(0, 7)}
+                                </span>
+                            </div>
+                            <div className="flex gap-5">
+                                <Link
+                                    href="/installed-plugins/create"
+                                    data={{ source: name }}
+                                    className="underline underline-offset-4"
+                                >
+                                    Check for updates<span className="sr-only"> to {name}</span>
+                                </Link>
+                                <TextButton onClick={() => remove(name)}>
+                                    Remove<span className="sr-only"> {name}</span>
+                                </TextButton>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+function Approvals({ approvals }: { approvals: Approval[] }) {
+    return (
+        <section aria-labelledby="approvals" className="flex flex-col gap-3">
+            <h2 id="approvals" className="text-lg font-medium">
+                Allowed plugins
+            </h2>
+            <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
+                {approvals.map(({ plugin, permissions }) => (
+                    <li key={plugin} className="flex items-baseline justify-between gap-4 py-3">
+                        <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+                            <span className="font-medium">{describePlugin(plugin)}</span>
+                            <span className={muted}>{describePermissions(permissions)}</span>
+                        </div>
+                        <TextButton
+                            onClick={() => router.delete(`/plugins/${plugin}/approval`, { preserveScroll: true })}
+                        >
+                            Remove<span className="sr-only"> permission for {describePlugin(plugin)}</span>
+                        </TextButton>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function describePermissions({ hosts, secrets }: Approval['permissions']): string {
+    const contacts = `Contacts ${hosts.join(', ')}.`;
+    const sends = Object.entries(secrets).map(([secret, host]) => `Sends ${secret} to ${host}.`);
+
+    return [contacts, ...sends].join(' ');
+}

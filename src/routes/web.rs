@@ -2,21 +2,40 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    devices, installed_plugins, plugin, plugin_approvals, plugin_settings, quiet_hours, refresh_rate,
+    device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies, playlist_item_schedules,
+    playlist_item_visibility, playlist_items, playlists, plugin_approvals, plugins, previews, quiet_hours,
+    refresh_rate, smart_skip, timelines,
 };
 
 pub fn routes(route: &mut Router) {
     route.get("/", devices::index);
-    route.put("/devices/{device:friendly_id}/plugin", plugin::update);
+    route.get("/devices/{device:friendly_id}/settings", device_settings::show);
+    route.put("/devices/{device:friendly_id}/name", device_settings::update_name);
     route.put("/devices/{device:friendly_id}/refresh-rate", refresh_rate::update);
     route.put("/devices/{device:friendly_id}/quiet-hours", quiet_hours::update);
     route.delete("/devices/{device:friendly_id}/quiet-hours", quiet_hours::destroy);
 
-    route.put(
-        "/devices/{device:friendly_id}/settings/{*plugin}",
-        plugin_settings::update,
-    );
+    route.put("/devices/{device:friendly_id}/smart-skip", smart_skip::update);
 
+    route.get("/devices/{device:friendly_id}/timeline", timelines::show);
+    route.get("/devices/{device:friendly_id}/logs", logs::index);
+    route.get("/devices/{device:friendly_id}/playlist", playlists::show);
+    route.post("/devices/{device:friendly_id}/playlist/copies", playlist_copies::store);
+    route
+        .prefix("/devices/{device:friendly_id}/playlist-items")
+        .scope_bindings()
+        .group(|route| {
+            route.post("/", playlist_items::store);
+            route.put("/{playlist_item}", playlist_items::update);
+            route.delete("/{playlist_item}", playlist_items::destroy);
+            route.put("/{playlist_item}/position", playlist_items::reposition);
+            route.put("/{playlist_item}/schedule", playlist_item_schedules::update);
+            route.put("/{playlist_item}/visibility", playlist_item_visibility::update);
+            route.post("/{playlist_item}/copies", playlist_item_copies::store);
+            route.get("/{playlist_item}/preview", previews::item);
+        });
+
+    route.get("/plugins", plugins::index);
     route.put("/plugins/{plugin}/approval", plugin_approvals::update);
     route.delete("/plugins/{plugin}/approval", plugin_approvals::destroy);
 

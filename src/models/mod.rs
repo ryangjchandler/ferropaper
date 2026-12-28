@@ -1,11 +1,15 @@
+mod check_in;
 mod device;
 mod installed_plugin;
+mod log_entry;
+mod playlist_item;
 mod plugin_approval;
-mod plugin_setting;
 mod user;
 
-pub use device::Device;
+pub use check_in::CheckIn;
+pub use device::{Device, DeviceLabel};
 pub use installed_plugin::InstalledPlugin;
+pub use log_entry::{LogEntry, LogSource};
+pub use playlist_item::{Layout, PlaylistItem, Slot};
 pub use plugin_approval::PluginApproval;
-pub use plugin_setting::PluginSetting;
 pub use user::{User, UserFactory};

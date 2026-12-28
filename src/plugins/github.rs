@@ -103,7 +103,7 @@ impl Release {
     }
 }
 
-pub fn sha256(code: &str) -> String {
+pub fn sha256(code: impl AsRef<[u8]>) -> String {
     Sha256::digest(code).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

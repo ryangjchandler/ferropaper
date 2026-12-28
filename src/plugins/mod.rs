@@ -20,14 +20,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 pub use access::{Access, Secret};
-pub use github::Latest;
+pub use github::{Latest, sha256};
 pub use permissions::Permissions;
 pub use review::Review;
 pub use settings::{SettingSummary, Settings};
 
 use crate::config::display::Display;
-use crate::models::{InstalledPlugin, PluginApproval, PluginSetting};
-use crate::screen::{self, HEIGHT, WIDTH};
+use crate::models::{InstalledPlugin, PluginApproval, Slot};
 
 /// How long to wait before asking for data again after a plugin fails to get it.
 const RETRY_SECONDS: i64 = 60;
@@ -36,6 +35,24 @@ const RETRY_SECONDS: i64 = 60;
 struct Fetched {
     data: Value,
     refresh: f64,
+}
+
+/// What a plugin decided to show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Drawing {
+    /// SVG elements that fill the space it was given.
+    Elements(String),
+    /// Why it has nothing to show for now.
+    Skipped(String),
+}
+
+/// What `__render` returns.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Rendered {
+    Nodes(Vec<layout::Node>),
+    Skipped { skip: String },
 }
 
 /// What a plugin asks to do that it isn't allowed to yet.
@@ -87,10 +104,11 @@ impl PermissionRequest {
     }
 }
 
-/// Run the named plugin with what was chosen for its settings, and draw its screen as a PNG.
+/// Run a plugin with what was chosen for its settings, to fill a width and height.
 ///
 /// The inner error is the plugin's fault, and is written for whoever is editing it.
-pub async fn render(name: &str, choices: &Value) -> laravel::Result<Result<Vec<u8>, String>> {
+pub async fn render(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Drawing, String>> {
+    let Slot { plugin: name, choices } = slot;
     let (filename, source) = match read(name).await? {
         Ok(plugin) => plugin,
         Err(message) => return Ok(Err(message)),
@@ -101,7 +119,7 @@ pub async fn render(name: &str, choices: &Value) -> laravel::Result<Result<Vec<u
     };
     if !is_installed(name) && !allowed(name).await?.unwrap_or_default().cover(&requested) {
         return Ok(Err(format!(
-            "{filename}: Allow this plugin's permissions on the home page"
+            "{filename}: Allow this plugin's permissions in the playlist"
         )));
     }
     let settings = match Settings::declared(&filename, &source) {
@@ -109,7 +127,7 @@ pub async fn render(name: &str, choices: &Value) -> laravel::Result<Result<Vec<u
         Err(message) => return Ok(Err(message)),
     };
 
-    draw(filename, source, Access::new(requested), settings).await
+    draw(filename, source, Access::new(requested), settings, size).await
 }
 
 /// The named plugin's settings, or `None` if they can't be read.
@@ -118,16 +136,6 @@ pub async fn settings(name: &str) -> laravel::Result<Option<Settings>> {
         .await?
         .ok()
         .and_then(|(filename, source)| Settings::declared(&filename, &source).ok()))
-}
-
-/// What was chosen for the named plugin's settings on a device.
-pub async fn choices(device_id: u64, name: &str) -> laravel::Result<Value> {
-    let setting = PluginSetting::query()
-        .filter(PluginSetting::device_id.eq(device_id) & PluginSetting::plugin.eq(name))
-        .first()
-        .await?;
-
-    Ok(setting.map(|setting| setting.choices).unwrap_or_default())
 }
 
 /// What the named plugin needs permission for before it can run, if anything.
@@ -182,15 +190,16 @@ async fn allowed(name: &str) -> laravel::Result<Option<Permissions>> {
     Ok(approval.map(|approval| approval.permissions))
 }
 
-/// Run a plugin's source code and draw its screen as a PNG.
+/// Run a plugin's source code to fill a width and height.
 pub async fn draw(
     filename: String,
     source: String,
     access: Access,
     settings: Map<String, Value>,
-) -> laravel::Result<Result<Vec<u8>, String>> {
+    (width, height): (u32, u32),
+) -> laravel::Result<Result<Drawing, String>> {
     let timezone = laravel::config().section::<Display>().timezone.clone();
-    let screen = json!({ "width": WIDTH, "height": HEIGHT, "timezone": timezone, "settings": settings }).to_string();
+    let screen = json!({ "width": width, "height": height, "timezone": timezone, "settings": settings }).to_string();
 
     // Changing a plugin, its settings or what it may do changes its key, so it never sees data that was stored before...
     let mut hasher = DefaultHasher::new();
@@ -221,26 +230,28 @@ pub async fn draw(
             },
         };
 
-        let image = data.clone().and_then(|data| {
+        let drawing = data.clone().and_then(|data| {
             let json = call("__render", &data.to_string())?;
 
-            serde_json::from_str::<Vec<layout::Node>>(&json)
+            serde_json::from_str::<Rendered>(&json)
                 .map_err(|error| error.to_string())
-                .and_then(|nodes| layout::to_svg(&nodes))
-                .and_then(|svg| screen::render(&svg).map_err(|error| error.to_string()))
+                .and_then(|rendered| match rendered {
+                    Rendered::Nodes(nodes) => layout::to_svg(&nodes, width, height).map(Drawing::Elements),
+                    Rendered::Skipped { skip } => Ok(Drawing::Skipped(skip)),
+                })
                 .map_err(|message| format!("{filename}: {message}"))
         });
 
-        (image, lifetime.map(|lifetime| (data, lifetime)))
+        (drawing, lifetime.map(|lifetime| (data, lifetime)))
     })
     .await?;
 
-    let (image, fresh) = drawn;
+    let (drawing, fresh) = drawn;
     if let Some((data, lifetime)) = fresh {
         cache::put(&key, data, lifetime.seconds()).await?;
     }
 
-    Ok(image)
+    Ok(drawing)
 }
 
 /// The names of every plugin in `plugins/` and every installed one, in alphabetical order.
@@ -263,6 +274,17 @@ pub async fn names() -> laravel::Result<BTreeSet<String>> {
     }
 
     Ok(names)
+}
+
+/// A plugin's name in words, such as `Hacker news`.
+pub fn describe(name: &str) -> String {
+    if is_installed(name) {
+        return name.to_owned();
+    }
+    let words = name.replace('-', " ");
+    let first = words.chars().next().map(char::to_uppercase).into_iter().flatten();
+
+    first.chain(words.chars().skip(1)).collect()
 }
 
 fn is_name(name: &str) -> bool {
@@ -303,7 +325,7 @@ async fn read_installed(name: &str) -> laravel::Result<Result<(String, String), 
         .await?;
 
     Ok(match plugin {
-        Some(plugin) if github::sha256(&plugin.code) == plugin.sha256 => Ok((plugin.filename, plugin.code)),
+        Some(plugin) if sha256(&plugin.code) == plugin.sha256 => Ok((plugin.filename, plugin.code)),
         Some(_) => Err(format!(
             "The code of {name} has changed since it was installed. Remove it, then install it again"
         )),

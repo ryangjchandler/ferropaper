@@ -22,7 +22,7 @@ struct Field {
     max: Option<f64>,
 }
 
-/// A setting as the home page shows it.
+/// A setting as a playlist shows it.
 #[derive(Serialize)]
 pub struct SettingSummary {
     name: String,

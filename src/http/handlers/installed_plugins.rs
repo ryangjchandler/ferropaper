@@ -1,10 +1,10 @@
 use laravel::db;
 use laravel::inertia::{self, Page, props};
-use laravel::model::{create, update};
+use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::models::{Device, InstalledPlugin, PluginSetting};
+use crate::models::{InstalledPlugin, PlaylistItem};
 use crate::plugins::{Latest, Review};
 
 #[laravel::query]
@@ -71,21 +71,18 @@ pub async fn store(Valid(form): Valid<InstallPlugin>) -> laravel::Result<Redirec
     )
     .await?;
 
-    Ok(Redirect::to("/"))
+    Ok(Redirect::to("/plugins"))
 }
 
 pub async fn destroy(Params(name): Params<String>) -> laravel::Result<Redirect> {
     let plugin = find(&name).await?.or_abort(404)?;
 
     db::transaction(async |_| {
-        // Devices go back to the default plugin...
-        for mut device in Device::query().filter(Device::plugin.eq(&name)).get().await? {
-            update!(device { plugin: None }).await?;
+        for item in PlaylistItem::query().get().await? {
+            if item.slots.iter().any(|slot| slot.plugin == name) {
+                item.delete().await?;
+            }
         }
-        PluginSetting::query()
-            .filter(PluginSetting::plugin.eq(&name))
-            .delete()
-            .await?;
         plugin.delete().await
     })
     .await?;

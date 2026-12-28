@@ -6,10 +6,11 @@ pub mod events;
 pub mod http;
 pub mod listeners;
 pub mod models;
+mod playlist;
 pub mod plugins;
-mod quiet_hours;
 pub mod routes;
-mod screen;
+mod schedule;
+pub mod screen;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod testing;

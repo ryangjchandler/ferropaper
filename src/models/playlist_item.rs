@@ -1,0 +1,79 @@
+use laravel::db::Json;
+use laravel::model::{BelongsTo, model};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::models::Device;
+use crate::schedule::Schedule;
+
+/// A screen in a device's playlist.
+#[model]
+pub struct PlaylistItem {
+    pub id: u64,
+    pub device_id: u64,
+    #[belongs_to]
+    pub device: BelongsTo<Device>,
+    /// Where it comes in the playlist, counting from 1.
+    pub position: i32,
+    pub name: Option<String>,
+    pub layout: Layout,
+    /// What goes in each part of the layout, from left to right, then top to bottom.
+    pub slots: Json<Vec<Slot>>,
+    /// How many seconds it stays on the screen, or `None` for the device's refresh rate.
+    pub duration: Option<i32>,
+    /// When it can be shown, or `None` for any time.
+    pub schedule: Option<Schedule>,
+    /// Whether nothing else shows during its schedule.
+    #[default]
+    pub is_important: bool,
+    #[default]
+    pub is_hidden: bool,
+    /// The hash of its last image, to tell when that changes.
+    pub image_hash: Option<String>,
+    pub changed_at: Option<Timestamp>,
+    pub shown_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A plugin in one place, with what was chosen for its settings there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Slot {
+    pub plugin: String,
+    /// The chosen text or number under each setting's name.
+    #[serde(default)]
+    pub choices: Value,
+}
+
+impl Slot {
+    /// A plugin with its default settings.
+    pub fn new(plugin: String) -> Self {
+        Self {
+            plugin,
+            choices: Value::Null,
+        }
+    }
+}
+
+/// How a screen is split between plugins, named by TRMNL from the parts on its left, right, top and bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Enum)]
+pub enum Layout {
+    #[serde(rename = "full")]
+    Full,
+    #[serde(rename = "1Lx1R")]
+    LeftRight,
+    #[serde(rename = "1Tx1B")]
+    TopBottom,
+    #[serde(rename = "1Lx2R")]
+    LeftTwoRight,
+    #[serde(rename = "2Lx1R")]
+    TwoLeftRight,
+    #[serde(rename = "2Tx1B")]
+    TwoTopBottom,
+    #[serde(rename = "1Tx2B")]
+    TopTwoBottom,
+    #[serde(rename = "2x2")]
+    Quarters,
+}

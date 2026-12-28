@@ -1,4 +1,4 @@
-use app::models::InstalledPlugin;
+use app::models::{InstalledPlugin, Slot};
 use app::plugins;
 use laravel::http::client::{self, HttpFake};
 use laravel::model::update;
@@ -66,12 +66,24 @@ async fn set_up(app: &Application) -> Value {
     app.get("/api/setup").header("ID", MAC).await.assert_ok().json()
 }
 
-async fn put(app: &Application, setup: &Value, path: &str, field: &str, value: &str) -> TestResponse {
-    let friendly_id = setup["friendly_id"].as_str().unwrap();
+fn playlist(setup: &Value) -> String {
+    format!("/devices/{}/playlist", setup["friendly_id"].as_str().unwrap())
+}
 
-    app.put(format!("/devices/{friendly_id}/{path}"))
+async fn show(app: &Application, setup: &Value, plugin: &str) -> TestResponse {
+    app.post(format!("{}-items", playlist(setup)))
         .from("/")
-        .form([(field, value)])
+        .form([("layout", "full"), ("plugins[]", plugin)])
+        .await
+}
+
+async fn change_station(app: &Application, setup: &Value, station: &str) -> TestResponse {
+    let page = app.get(playlist(setup)).await;
+    let item = page.assert_inertia().prop("items.1.id").unwrap().clone();
+
+    app.put(format!("{}-items/{item}", playlist(setup)))
+        .from("/")
+        .form([("slots[0][settings][station]", station)])
         .await
 }
 
@@ -88,35 +100,29 @@ async fn a_reviewed_release_can_be_installed_and_shown(app: Application) {
     assert_eq!(reviewed["review"]["lines"].as_array().unwrap().len(), 2);
     app.assert_database_count("installed_plugins", 0).await;
 
-    install(&app, &reviewed).await.assert_redirect_to("/");
+    install(&app, &reviewed).await.assert_redirect_to("/plugins");
     assert_eq!(review(&app, "someone/trains").await["review"]["is_installed"], true);
     drop(http);
 
     // From here on it runs from the database, without GitHub...
     let http = client::fake();
-    put(&app, &setup, "plugin", "plugin", "someone/trains")
+    show(&app, &setup, "someone/trains")
         .await
         .assert_redirect_back_without_errors();
-    put(
-        &app,
-        &setup,
-        "settings/someone/trains",
-        "settings[station]",
-        "Peterborough",
-    )
-    .await
-    .assert_redirect_back_without_errors();
-    app.get("/")
+    change_station(&app, &setup, "Peterborough")
+        .await
+        .assert_redirect_back_without_errors();
+    app.get(playlist(&setup))
         .await
         .assert_inertia()
-        .equals("devices.0.plugin", "someone/trains")
-        .equals("devices.0.plugin_error", Value::Null)
-        .equals("devices.0.settings.0.value", "Peterborough")
-        .equals("permission_requests", json!({}))
-        .equals(
-            "installed",
-            json!([{ "name": "someone/trains", "version": "v1", "commit": FIRST }]),
-        );
+        .equals("items.1.slots.0.plugin", "someone/trains")
+        .equals("items.1.slots.0.settings.0.value", "Peterborough")
+        .equals("items.1.problems", json!([]))
+        .equals("permission_requests", json!({}));
+    app.get("/plugins").await.assert_inertia().equals(
+        "installed",
+        json!([{ "name": "someone/trains", "version": "v1", "commit": FIRST }]),
+    );
     let screen = app.get("/api/previews/someone/trains").await;
     screen.assert_ok().assert_header("content-type", "image/png");
     http.assert_nothing_sent();
@@ -125,12 +131,11 @@ async fn a_reviewed_release_can_be_installed_and_shown(app: Application) {
         .from("/")
         .await
         .assert_redirect_back_without_errors();
-    app.get("/")
+    app.get("/plugins")
         .await
         .assert_inertia()
-        .equals("devices.0.plugin", "clock")
         .equals("installed", json!([]));
-    app.assert_database_count("plugin_settings", 0).await;
+    app.assert_database_count("playlist_items", 1).await;
 }
 
 #[laravel::test]
@@ -157,8 +162,8 @@ async fn an_update_shows_what_changed_and_keeps_settings(app: Application) {
     let setup = set_up(&app).await;
     let reviewed = review(&app, "someone/trains").await;
     install(&app, &reviewed).await;
-    put(&app, &setup, "plugin", "plugin", "someone/trains").await;
-    put(&app, &setup, "settings/someone/trains", "settings[station]", "York").await;
+    show(&app, &setup, "someone/trains").await;
+    change_station(&app, &setup, "York").await;
     drop(http);
 
     let added = "export const permissions = { hosts: ['trains.example'] };\n";
@@ -175,16 +180,18 @@ async fn an_update_shows_what_changed_and_keeps_settings(app: Application) {
     assert_eq!(update["lines"][1]["kind"], "same");
 
     // Looking at an update doesn't install it...
-    let home = app.get("/").await;
+    let home = app.get("/plugins").await;
     home.assert_inertia().equals("installed.0.version", "v1");
 
-    install(&app, &reviewed).await.assert_redirect_to("/");
-    app.get("/")
+    install(&app, &reviewed).await.assert_redirect_to("/plugins");
+    app.get("/plugins")
         .await
         .assert_inertia()
-        .equals("installed.0.version", "v2")
-        .equals("devices.0.plugin", "someone/trains")
-        .equals("devices.0.settings.0.value", "York");
+        .equals("installed.0.version", "v2");
+    app.get(playlist(&setup))
+        .await
+        .assert_inertia()
+        .equals("items.1.slots.0.settings.0.value", "York");
     app.assert_database_count("installed_plugins", 1).await;
 }
 
@@ -218,14 +225,14 @@ async fn a_repository_can_have_several_plugins(app: Application) {
     for name in ["someone/plugins/trains", "someone/plugins/uk/buses"] {
         let reviewed = review(&app, name).await;
         assert_eq!(reviewed["review"]["name"], name);
-        install(&app, &reviewed).await.assert_redirect_to("/");
+        install(&app, &reviewed).await.assert_redirect_to("/plugins");
     }
     let error = review(&app, "someone/plugins/boats").await["error"].clone();
     assert!(error.as_str().unwrap().contains("has no boats/plugin.tsx"), "{error}");
     drop(http);
 
     app.get("/api/previews/someone/plugins/trains").await.assert_ok();
-    let error = plugins::render("someone/plugins/uk/buses", &Value::Null)
+    let error = plugins::render(&Slot::new("someone/plugins/uk/buses".to_owned()), (800, 480))
         .await
         .unwrap()
         .unwrap_err();
@@ -233,7 +240,7 @@ async fn a_repository_can_have_several_plugins(app: Application) {
 
     // Each one is separate from then on...
     app.delete("/installed-plugins/someone/plugins/trains").from("/").await;
-    app.get("/").await.assert_inertia().equals(
+    app.get("/plugins").await.assert_inertia().equals(
         "installed",
         json!([{ "name": "someone/plugins/uk/buses", "version": "v1", "commit": FIRST }]),
     );
@@ -284,7 +291,7 @@ async fn a_changed_copy_or_release_is_noticed(app: Application) {
     })
     .await
     .unwrap();
-    let error = plugins::render("someone/trains", &Value::Null)
+    let error = plugins::render(&Slot::new("someone/trains".to_owned()), (800, 480))
         .await
         .unwrap()
         .unwrap_err();

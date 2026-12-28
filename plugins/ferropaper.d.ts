@@ -1,7 +1,7 @@
 // Everything Ferropaper gives a plugin. Your editor reads this file, and Ferropaper itself doesn't.
 
 /**
- * What people can choose for each device, in an export named `settings`, under names the plugin picks. Ferropaper reads
+ * What people can choose for each screen, in an export named `settings`, under names the plugin picks. Ferropaper reads
  * this without running the plugin, so write every value out in full.
  */
 type Settings = Record<string, TextSetting | NumberSetting>;
@@ -22,9 +22,9 @@ interface NumberSetting {
 
 /** The screen being drawn, passed last to `data` and `render`. With settings, it's `Screen<typeof settings>`. */
 interface Screen<S extends Settings = Record<never, never>> {
-    /** In pixels. */
+    /** In pixels: 800 for a whole TRMNL screen or 400 for half. */
     width: number;
-    /** In pixels. */
+    /** In pixels: 480 for a whole TRMNL screen or 240 for half. */
     height: number;
     /** An IANA time zone, such as `Europe/London`. */
     timezone: string;
@@ -93,6 +93,9 @@ declare function Text(props: TextProps): JSX.Element;
  */
 declare function date(value: string, pattern: string): string;
 
+/** Let the playlist move on to the next screen, from `data` or `render`. The playlist page shows the reason. */
+declare function skip(reason?: string): never;
+
 interface FetchResponse {
     status: number;
     /** Whether the status is between 200 and 299. */
@@ -110,7 +113,7 @@ interface FetchOptions {
 }
 
 /**
- * What a plugin asks to do, in an export named `permissions`. Someone allows it on the home page before the plugin runs,
+ * What a plugin asks to do, in an export named `permissions`. Someone allows it before the plugin runs,
  * and again when it asks for more. Ferropaper reads this without running the plugin, so write every value out in full.
  */
 interface Permissions {
