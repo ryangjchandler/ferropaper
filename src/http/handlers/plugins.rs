@@ -43,13 +43,23 @@ pub async fn index() -> laravel::Result<Page> {
         })
         .collect();
 
+    let (screens, widgets) = plugins::by_use().await?;
+    let mut blocked = Vec::new();
+    for name in plugins::names().await? {
+        if plugins::permission_request(&name).await?.is_some() {
+            blocked.push(name);
+        }
+    }
+
     Ok(inertia::render(
         "Plugins/Index",
         props! {
             custom => CustomPlugin::query().order_by(CustomPlugin::name.asc()).pluck(CustomPlugin::name).await?,
             installed,
             included => plugins::included().await?,
-            widgets => plugins::by_use().await?.1,
+            screens,
+            widgets,
+            blocked,
             approvals,
         },
     ))

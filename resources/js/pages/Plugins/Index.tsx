@@ -1,6 +1,8 @@
 import { Link, router, usePoll } from '@inertiajs/react';
-import { describePlugin } from '@/plugins';
-import { Badge, muted, Page, TextButton } from '@/ui';
+import { CopyPlus, Download, FileCode, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { describePlugin, PluginThumbnail } from '@/plugins';
+import { Badge, buttonStyle, card, Menu, menuItem, muted, Page, PageHeader, row, TextButton } from '@/ui';
 
 interface Approval {
     plugin: string;
@@ -17,178 +19,161 @@ interface Props {
     custom: string[];
     installed: InstalledPlugin[];
     included: string[];
+    /** The plugins that fill a screen. */
+    screens: string[];
     /** The plugins that have a widget for the status bar. */
     widgets: string[];
+    /** The plugins that wait for permission. */
+    blocked: string[];
     approvals: Approval[];
 }
 
-export default function Index({ custom, installed, included, widgets, approvals }: Props) {
+export default function Index({ custom, installed, included, screens, widgets, blocked, approvals }: Props) {
     usePoll(10_000);
+
+    const about = (name: string) => ({
+        name,
+        isScreen: screens.includes(name),
+        isWidget: widgets.includes(name),
+        isBlocked: blocked.includes(name),
+    });
 
     return (
         <Page title="Plugins">
-            <CustomPlugins custom={custom} widgets={widgets} />
-            <InstalledPlugins installed={installed} widgets={widgets} />
-            <IncludedPlugins included={included} widgets={widgets} />
+            <PageHeader title="Plugins" hint="Everything that can go on a screen or in the status bar.">
+                <Link href="/installed-plugins/create" className={buttonStyle('secondary')}>
+                    <Plus />
+                    Install
+                </Link>
+                <Link href="/custom-plugins/create" className={buttonStyle()}>
+                    <FileCode />
+                    Write a plugin
+                </Link>
+            </PageHeader>
+
+            {custom.length > 0 && (
+                <Section title="Yours">
+                    {custom.map((name) => (
+                        <PluginCard key={name} {...about(name)}>
+                            <Link href={`/custom-plugins/${name}/edit`} {...menuItem}>
+                                <Pencil />
+                                Edit
+                            </Link>
+                        </PluginCard>
+                    ))}
+                </Section>
+            )}
+            {installed.length > 0 && (
+                <Section title="Installed">
+                    {installed.map(({ name, version, commit }) => (
+                        <PluginCard key={name} {...about(name)} detail={`${version}, commit ${commit.slice(0, 7)}`}>
+                            <Link href="/installed-plugins/create" data={{ source: name }} {...menuItem}>
+                                <RefreshCw />
+                                Check for updates
+                            </Link>
+                            <button type="button" onClick={() => remove(name)} {...menuItem}>
+                                <Trash2 />
+                                Remove
+                            </button>
+                        </PluginCard>
+                    ))}
+                </Section>
+            )}
+            <Section title="Included">
+                {included.map((name) => (
+                    <PluginCard key={name} {...about(name)} />
+                ))}
+            </Section>
+
             {approvals.length > 0 && <Approvals approvals={approvals} />}
         </Page>
     );
 }
 
-function WidgetBadge() {
-    return (
-        <span className="ml-2">
-            <Badge>Status bar</Badge>
-        </span>
-    );
-}
-
-function CustomPlugins({ custom, widgets }: { custom: string[]; widgets: string[] }) {
-    return (
-        <section aria-labelledby="custom" className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between gap-4">
-                <h2 id="custom" className="text-lg font-medium">
-                    Your plugins
-                </h2>
-                <Link href="/custom-plugins/create" className="text-sm underline underline-offset-4">
-                    Write a plugin
-                </Link>
-            </div>
-            {custom.length === 0 ? (
-                <p className={`text-sm ${muted}`}>Plugins you write or upload appear here.</p>
-            ) : (
-                <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
-                    {custom.map((name) => (
-                        <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
-                            <span className="min-w-0 font-medium wrap-anywhere">
-                                {describePlugin(name)}
-                                {widgets.includes(name) && <WidgetBadge />}
-                            </span>
-                            <div className="flex gap-5">
-                                <Link href={`/custom-plugins/${name}/edit`} className="underline underline-offset-4">
-                                    Edit<span className="sr-only"> {name}</span>
-                                </Link>
-                                <DownloadLink name={name} />
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </section>
-    );
-}
-
-function IncludedPlugins({ included, widgets }: { included: string[]; widgets: string[] }) {
-    return (
-        <section aria-labelledby="included" className="flex flex-col gap-3">
-            <h2 id="included" className="text-lg font-medium">
-                Included plugins
-            </h2>
-            <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
-                {included.map((name) => (
-                    <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
-                        <span className="font-medium">
-                            {describePlugin(name)}
-                            {widgets.includes(name) && <WidgetBadge />}
-                        </span>
-                        <div className="flex gap-5">
-                            <CopyLink name={name} />
-                            <DownloadLink name={name} />
-                        </div>
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
-function CopyLink({ name }: { name: string }) {
-    return (
-        <Link href="/custom-plugins/create" data={{ from: name }} className="underline underline-offset-4">
-            Copy<span className="sr-only"> {name}</span>
-        </Link>
-    );
-}
-
-function DownloadLink({ name }: { name: string }) {
-    return (
-        <a href={`/plugin-files/${name}`} className="underline underline-offset-4">
-            Download<span className="sr-only"> {name}</span>
-        </a>
-    );
-}
-
-function InstalledPlugins({ installed, widgets }: { installed: InstalledPlugin[]; widgets: string[] }) {
-    function remove(name: string) {
-        if (confirm(`Remove ${name}? This also takes it out of every playlist.`)) {
-            router.delete(`/installed-plugins/${name}`, { preserveScroll: true });
-        }
+function remove(name: string) {
+    if (confirm(`Remove ${name}? This also takes it out of every playlist.`)) {
+        router.delete(`/installed-plugins/${name}`, { preserveScroll: true });
     }
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+    return (
+        <section aria-label={title} className="flex flex-col gap-3">
+            <h2 className="text-base font-medium">{title}</h2>
+            <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">{children}</ul>
+        </section>
+    );
+}
+
+function PluginCard({
+    name,
+    detail,
+    isScreen,
+    isWidget,
+    isBlocked,
+    children,
+}: {
+    name: string;
+    detail?: string;
+    isScreen: boolean;
+    isWidget: boolean;
+    isBlocked: boolean;
+    /** What else its menu has. */
+    children?: ReactNode;
+}) {
+    const title = describePlugin(name);
 
     return (
-        <section aria-labelledby="installed" className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between gap-4">
-                <h2 id="installed" className="text-lg font-medium">
-                    Installed plugins
-                </h2>
-                <Link href="/installed-plugins/create" className="text-sm underline underline-offset-4">
-                    Install a plugin
-                </Link>
+        // Lets the menu reach past its card...
+        <li className={`flex flex-col ${card} overflow-visible!`}>
+            <div className="overflow-hidden rounded-t-xl border-b border-stone-900/10 dark:border-white/10">
+                {isScreen ? (
+                    <PluginThumbnail name={name} isBlocked={isBlocked} />
+                ) : (
+                    <div className="flex aspect-5/3 items-center justify-center bg-stone-50 dark:bg-stone-950">
+                        <Badge>Status bar only</Badge>
+                    </div>
+                )}
             </div>
-            {installed.length === 0 ? (
-                <p className={`text-sm ${muted}`}>Plugins you install from GitHub appear here.</p>
-            ) : (
-                <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
-                    {installed.map(({ name, version, commit }) => (
-                        <li key={name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
-                            <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-                                <span className="font-medium">
-                                    {name}
-                                    {widgets.includes(name) && <WidgetBadge />}
-                                </span>
-                                <span className={muted}>
-                                    {version} · Commit {commit.slice(0, 7)}
-                                </span>
-                            </div>
-                            <div className="flex flex-wrap gap-x-5 gap-y-2">
-                                <Link
-                                    href="/installed-plugins/create"
-                                    data={{ source: name }}
-                                    className="underline underline-offset-4"
-                                >
-                                    Check for updates<span className="sr-only"> to {name}</span>
-                                </Link>
-                                <CopyLink name={name} />
-                                <DownloadLink name={name} />
-                                <TextButton onClick={() => remove(name)}>
-                                    Remove<span className="sr-only"> {name}</span>
-                                </TextButton>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </section>
+            <div className="flex grow items-start justify-between gap-1 py-2 pr-1.5 pl-3.5">
+                <div className="flex min-w-0 flex-col gap-1 pt-1.5 wrap-anywhere">
+                    <h3 className="font-medium">{title}</h3>
+                    {detail && <span className={muted}>{detail}</span>}
+                    {isScreen && isWidget && <span className={muted}>Also in the status bar</span>}
+                </div>
+                <Menu label={`More for ${title}`}>
+                    {children}
+                    <Link href="/custom-plugins/create" data={{ from: name }} {...menuItem}>
+                        <CopyPlus />
+                        Make your own copy
+                    </Link>
+                    <a href={`/plugin-files/${name}`} {...menuItem}>
+                        <Download />
+                        Download
+                    </a>
+                </Menu>
+            </div>
+        </li>
     );
 }
 
 function Approvals({ approvals }: { approvals: Approval[] }) {
     return (
         <section aria-labelledby="approvals" className="flex flex-col gap-3">
-            <h2 id="approvals" className="text-lg font-medium">
-                Allowed plugins
+            <h2 id="approvals" className="text-base font-medium">
+                Permissions
             </h2>
-            <ul className="flex flex-col divide-y divide-stone-900/10 text-sm dark:divide-white/10">
+            <ul className={`divide-y divide-stone-900/10 dark:divide-white/10 ${card}`}>
                 {approvals.map(({ plugin, permissions }) => (
-                    <li key={plugin} className="flex items-baseline justify-between gap-4 py-3">
-                        <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+                    <li key={plugin} className={row}>
+                        <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
                             <span className="font-medium">{describePlugin(plugin)}</span>
                             <span className={muted}>{describePermissions(permissions)}</span>
                         </div>
                         <TextButton
                             onClick={() => router.delete(`/plugins/${plugin}/approval`, { preserveScroll: true })}
                         >
-                            Remove<span className="sr-only"> permission for {describePlugin(plugin)}</span>
+                            Stop allowing<span className="sr-only"> {describePlugin(plugin)}</span>
                         </TextButton>
                     </li>
                 ))}

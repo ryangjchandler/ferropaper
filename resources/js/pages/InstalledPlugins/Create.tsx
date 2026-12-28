@@ -1,5 +1,6 @@
-import { Form, Head, Link } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
 import { PermissionList, type PermissionRequest } from '@/plugins';
+import { BackLink, Button, buttonStyle, card, inputStyle, Page, PageHeader, row } from '@/ui';
 
 interface Line {
     kind: 'same' | 'added' | 'removed' | 'gap';
@@ -27,31 +28,23 @@ interface Props {
     error: string | null;
 }
 
-const buttonStyle =
-    'cursor-pointer rounded-lg bg-stone-900 px-4 py-2 font-medium text-white hover:bg-stone-700 disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white';
-
 export default function Create({ source, review, plugins, error }: Props) {
     return (
-        <>
-            <Head title="Install a plugin" />
-
-            <div className="min-h-screen bg-stone-100 px-6 py-10 text-stone-900 sm:py-16 dark:bg-stone-950 dark:text-stone-100">
-                <main className="mx-auto flex max-w-5xl flex-col gap-10 text-sm">
-                    <div className="flex flex-col gap-3">
-                        <Link href="/" className="self-start underline underline-offset-4">
-                            Back to devices
-                        </Link>
-                        <h1 className="font-serif text-4xl">Install a plugin</h1>
-                    </div>
-
-                    <SourceForm key={source} source={source} error={error} />
-
-                    {plugins.length > 0 && <Choices plugins={plugins} />}
-
-                    {review && <ReviewSection review={review} />}
-                </main>
+        <Page title="Install a plugin">
+            <div className="flex flex-col gap-3">
+                <BackLink href="/plugins">Plugins</BackLink>
+                <PageHeader
+                    title="Install a plugin"
+                    hint="You see its permissions and code before anything is saved."
+                />
             </div>
-        </>
+
+            <SourceForm key={source} source={source} error={error} />
+
+            {plugins.length > 0 && <Choices plugins={plugins} />}
+
+            {review && <ReviewSection review={review} />}
+        </Page>
     );
 }
 
@@ -76,11 +69,9 @@ function SourceForm({ source, error }: { source: string; error: string | null })
                             spellCheck={false}
                             aria-invalid={error !== null}
                             aria-describedby={error === null ? undefined : 'source-error'}
-                            className="min-w-0 flex-1 basis-64 rounded-lg bg-white px-3 py-2 text-base ring-1 ring-stone-900/20 dark:bg-stone-900 dark:ring-white/20"
+                            className={`min-w-0 flex-1 basis-64 ${inputStyle}`}
                         />
-                        <button type="submit" disabled={processing} className={buttonStyle}>
-                            Review
-                        </button>
+                        <Button disabled={processing}>Review</Button>
                     </div>
                     {error && (
                         <p id="source-error" role="alert" className="text-red-700 dark:text-red-400">
@@ -96,17 +87,17 @@ function SourceForm({ source, error }: { source: string; error: string | null })
 function Choices({ plugins }: { plugins: string[] }) {
     return (
         <section aria-labelledby="choices" className="flex flex-col gap-3">
-            <h2 id="choices" className="text-lg font-medium">
+            <h2 id="choices" className="text-base font-medium">
                 Choose a plugin
             </h2>
-            <ul className="flex flex-col divide-y divide-stone-900/10 dark:divide-white/10">
+            <ul className={`divide-y divide-stone-900/10 dark:divide-white/10 ${card}`}>
                 {plugins.map((name) => (
-                    <li key={name} className="flex items-baseline justify-between gap-4 py-3">
+                    <li key={name} className={row}>
                         <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
                         <Link
                             href="/installed-plugins/create"
                             data={{ source: name }}
-                            className="underline underline-offset-4"
+                            className={buttonStyle('secondary')}
                         >
                             Review<span className="sr-only"> {name}</span>
                         </Link>
@@ -126,7 +117,7 @@ function ReviewSection({ review }: { review: Review }) {
     return (
         <section aria-labelledby="review" className="flex flex-col gap-6">
             <div className="flex flex-col gap-1">
-                <h2 id="review" className="text-lg font-medium wrap-anywhere">
+                <h2 id="review" className="text-base font-medium wrap-anywhere">
                     {name}
                 </h2>
                 <p className="text-stone-600 wrap-anywhere dark:text-stone-400">
@@ -253,9 +244,9 @@ function InstallForm({ review }: { review: Review }) {
                             {errors.source}
                         </p>
                     )}
-                    <button type="submit" disabled={processing} className={`self-start ${buttonStyle}`}>
+                    <Button disabled={processing} className="self-start">
                         {isUpdate ? `Update to ${review.version}` : `Install ${review.version}`}
-                    </button>
+                    </Button>
                 </>
             )}
         </Form>

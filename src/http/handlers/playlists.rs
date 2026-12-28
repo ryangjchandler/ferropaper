@@ -5,13 +5,12 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::time::civil::DateTime;
-use laravel::url;
 use serde::Serialize;
 
 use crate::config::display::Display;
-use crate::models::{Device, DeviceLabel, Layout, Look, PlaylistItem, PlaylistSwitch, SavedPlaylist};
+use crate::models::{Device, DeviceLabel, Layout, PlaylistItem, PlaylistSwitch, SavedPlaylist};
 use crate::playlist::{self, Absence, Problem};
-use crate::plugins::{self, PermissionRequest, SettingSummary, WebhookKind};
+use crate::plugins::{self, PermissionRequest};
 use crate::schedule::{Dates, Schedule};
 
 /// How far ahead to list the screens to come.
@@ -29,10 +28,10 @@ struct ItemSummary {
     id: u64,
     name: Option<String>,
     layout: Layout,
-    slots: Vec<SlotSummary>,
+    /// The plugin in each part.
+    slots: Vec<String>,
     duration: Option<i32>,
     schedule: Option<Schedule>,
-    look: Look,
     is_important: bool,
     is_hidden: bool,
     absence: Option<Absence>,
@@ -42,22 +41,6 @@ struct ItemSummary {
     seconds_since_shown: Option<i64>,
     /// Changes whenever the item does, so that browsers fetch its preview again.
     version: i64,
-}
-
-#[derive(Serialize)]
-struct SlotSummary {
-    plugin: String,
-    webhook: Option<WebhookSummary>,
-    settings: Vec<SettingSummary>,
-    /// Whether it fetches data, and how many seconds it was told to keep that.
-    fetches: bool,
-    refresh: Option<i32>,
-}
-
-#[derive(Serialize)]
-struct WebhookSummary {
-    kind: WebhookKind,
-    url: String,
 }
 
 #[derive(Serialize)]
@@ -114,29 +97,13 @@ pub async fn show(
     let mut can_show = Vec::new();
 
     for (index, item) in items.iter().enumerate() {
-        let mut slots = Vec::new();
+        let slots: Vec<String> = item.slots.iter().map(|slot| slot.plugin.clone()).collect();
         let mut blocked = 0;
-        for slot in item.slots.iter() {
-            if let Some(request) = plugins::permission_request(&slot.plugin).await? {
-                requests.insert(slot.plugin.clone(), request);
+        for plugin in &slots {
+            if let Some(request) = plugins::permission_request(plugin).await? {
+                requests.insert(plugin.clone(), request);
                 blocked += 1;
             }
-            slots.push(SlotSummary {
-                plugin: slot.plugin.clone(),
-                webhook: plugins::webhook_kind(&slot.plugin)
-                    .await?
-                    .zip(slot.key.as_ref())
-                    .map(|(kind, key)| WebhookSummary {
-                        kind,
-                        url: url::to(&format!("/api/webhooks/{key}")).to_string(),
-                    }),
-                settings: plugins::settings(&slot.plugin)
-                    .await?
-                    .unwrap_or_default()
-                    .summarize(&slot.choices),
-                fetches: plugins::fetches(&slot.plugin).await?,
-                refresh: slot.refresh,
-            });
         }
         let problems = item.problems(device.canvas_for(item)).await?;
         let is_stale = item.has_been_unchanged(device.stale_after_days, time);
@@ -149,7 +116,6 @@ pub async fn show(
             slots,
             duration: item.duration,
             schedule: item.schedule.clone(),
-            look: item.look.unwrap_or_default(),
             is_important: item.is_important,
             is_hidden: item.is_hidden,
             absence: absences[index],
@@ -222,7 +188,6 @@ pub async fn show(
             stale_after_days => device.stale_after_days,
             other_devices => others,
             items => summaries,
-            bit_depths => device.bit_depths(),
             permission_requests => requests,
             upcoming,
             next_switch,
@@ -230,7 +195,6 @@ pub async fn show(
             switches,
             gap,
             at => query.at.map(|at| at.strftime("%Y-%m-%dT%H:%M").to_string()),
-            plugins => plugins::by_use().await?.0,
             timezone => display.timezone.clone(),
         },
     ))

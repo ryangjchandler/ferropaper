@@ -75,18 +75,37 @@ fn playlist(setup: &Value) -> String {
 async fn show(app: &Application, setup: &Value, plugin: &str) -> TestResponse {
     app.post(format!("{}-items", playlist(setup)))
         .from("/")
-        .form([("layout", "full"), ("plugins[]", plugin)])
+        .form([("layout", "full"), ("slots[0][plugin]", plugin)])
         .await
 }
 
-async fn change_station(app: &Application, setup: &Value, station: &str) -> TestResponse {
+/// Where the first screen after the clock is.
+async fn screen(app: &Application, setup: &Value) -> String {
     let page = app.get(playlist(setup)).await;
     let item = page.assert_inertia().prop("items.1.id").unwrap().clone();
 
-    app.put(format!("{}-items/{item}", playlist(setup)))
+    format!("{}-items/{item}", playlist(setup))
+}
+
+async fn change_station(app: &Application, setup: &Value, station: &str) -> TestResponse {
+    app.put(screen(app, setup).await)
         .from("/")
-        .form([("slots[0][settings][station]", station)])
+        .form([
+            ("layout", "full"),
+            ("slots[0][plugin]", "someone/trains"),
+            ("slots[0][settings][station]", station),
+        ])
         .await
+}
+
+async fn station(app: &Application, setup: &Value) -> Value {
+    let builder = app.get(format!("{}/edit", screen(app, setup).await)).await;
+
+    builder
+        .assert_inertia()
+        .prop("item.slots.0.settings.station")
+        .unwrap()
+        .clone()
 }
 
 #[laravel::test]
@@ -110,17 +129,17 @@ async fn a_reviewed_release_can_be_installed_and_shown(app: Application) {
     let http = client::fake();
     show(&app, &setup, "someone/trains")
         .await
-        .assert_redirect_back_without_errors();
+        .assert_redirect_to(playlist(&setup));
     change_station(&app, &setup, "Peterborough")
         .await
         .assert_redirect_back_without_errors();
     app.get(playlist(&setup))
         .await
         .assert_inertia()
-        .equals("items.1.slots.0.plugin", "someone/trains")
-        .equals("items.1.slots.0.settings.0.value", "Peterborough")
+        .equals("items.1.slots.0", "someone/trains")
         .equals("items.1.problems", json!([]))
         .equals("permission_requests", json!({}));
+    assert_eq!(station(&app, &setup).await, "Peterborough");
     app.get("/plugins").await.assert_inertia().equals(
         "installed",
         json!([{ "name": "someone/trains", "version": "v1", "commit": FIRST }]),
@@ -196,10 +215,7 @@ async fn an_update_shows_what_changed_and_keeps_settings(app: Application) {
         .await
         .assert_inertia()
         .equals("installed.0.version", "v2");
-    app.get(playlist(&setup))
-        .await
-        .assert_inertia()
-        .equals("items.1.slots.0.settings.0.value", "York");
+    assert_eq!(station(&app, &setup).await, "York");
     app.assert_database_count("installed_plugins", 1).await;
 }
 

@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 
+use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::{InvalidInput, invalid};
-use serde_json::Value;
+use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::models::{Device, Slot};
 use crate::plugins;
@@ -28,53 +30,103 @@ pub struct Widget {
     settings: Option<HashMap<String, Value>>,
 }
 
-pub async fn update(mut device: Device, Valid(form): Valid<UpdateStatusBar>) -> laravel::Result<Redirect> {
-    let current = device.widgets();
-    let (_, widgets) = plugins::by_use().await?;
-    let mut bar = StatusBar {
-        left: Vec::new(),
-        right: Vec::new(),
-    };
-    let mut errors = InvalidInput::new();
-    let mut is_valid = true;
+/// A widget as the editor shows it.
+#[derive(Serialize)]
+struct WidgetSummary {
+    plugin: String,
+    /// Missing when the plugin can't be read.
+    settings: Option<Map<String, Value>>,
+}
 
-    for (side, inputs, slots) in [
-        ("left", form.left, &mut bar.left),
-        ("right", form.right, &mut bar.right),
-    ] {
-        for (
-            index,
-            Widget {
-                plugin,
-                settings: input,
-            },
-        ) in inputs.into_iter().enumerate()
-        {
-            let existing = current.widgets().find(|widget| widget.plugin == plugin);
-            // One whose file has gone can stay until someone takes it out...
-            if !widgets.contains(&plugin) && existing.is_none() {
-                invalid!(left => "Choose widgets from the list.");
-            }
+pub async fn show(device: Device) -> laravel::Result<Page> {
+    let bar = device.widgets();
 
-            let mut slot = StatusBar::widget(&plugin);
-            match (plugins::settings(&plugin).await?, input) {
-                (Some(settings), Some(input)) => match settings.parse(&input) {
-                    Ok(choices) => slot.choices = choices,
-                    Err(problems) => {
-                        is_valid = false;
-                        for (name, message) in problems {
-                            errors.add(format!("{side}.{index}.settings.{name}"), message);
-                        }
-                    }
-                },
-                (Some(_), None) => {}
-                // ...and keeps what was chosen, in case the file comes back.
-                (None, _) => slot.choices = existing.map(|Slot { choices, .. }| choices.clone()).unwrap_or_default(),
-            }
-            slots.push(slot);
-        }
+    Ok(inertia::render(
+        "Devices/StatusBar",
+        props! {
+            device => device.label(),
+            shows_status_bar => device.shows_status_bar,
+            left => summarize(&bar.left).await?,
+            right => summarize(&bar.right).await?,
+            catalogue => plugins::catalogue().await?,
+        },
+    ))
+}
+
+async fn summarize(widgets: &[Slot]) -> laravel::Result<Vec<WidgetSummary>> {
+    let mut summaries = Vec::new();
+    for Slot { plugin, choices, .. } in widgets {
+        summaries.push(WidgetSummary {
+            plugin: plugin.clone(),
+            settings: plugins::settings(plugin)
+                .await?
+                .map(|settings| settings.values(choices)),
+        });
     }
-    if !is_valid {
+
+    Ok(summaries)
+}
+
+impl UpdateStatusBar {
+    /// The bar these make, given what's there now, and what's wrong with their settings.
+    pub async fn bar(self, current: &StatusBar) -> laravel::Result<(StatusBar, Vec<(String, String)>)> {
+        let (_, widgets) = plugins::by_use().await?;
+        let mut bar = StatusBar {
+            left: Vec::new(),
+            right: Vec::new(),
+        };
+        let mut errors = Vec::new();
+
+        for (side, inputs, slots) in [
+            ("left", self.left, &mut bar.left),
+            ("right", self.right, &mut bar.right),
+        ] {
+            for (
+                index,
+                Widget {
+                    plugin,
+                    settings: input,
+                },
+            ) in inputs.into_iter().enumerate()
+            {
+                let existing = current.widgets().find(|widget| widget.plugin == plugin);
+                // One whose file has gone can stay until someone takes it out...
+                if !widgets.contains(&plugin) && existing.is_none() {
+                    invalid!(left => "Choose widgets from the list.");
+                }
+
+                let mut slot = StatusBar::widget(&plugin);
+                match (plugins::settings(&plugin).await?, input) {
+                    (Some(settings), Some(input)) => {
+                        let (choices, problems) = settings.parse(&input);
+                        slot.choices = choices;
+                        errors.extend(
+                            problems
+                                .into_iter()
+                                .map(|(name, message)| (format!("{side}.{index}.settings.{name}"), message)),
+                        );
+                    }
+                    (Some(_), None) => {}
+                    // ...and keeps what was chosen, in case the file comes back.
+                    (None, _) => {
+                        slot.choices = existing.map(|Slot { choices, .. }| choices.clone()).unwrap_or_default()
+                    }
+                }
+                slots.push(slot);
+            }
+        }
+
+        Ok((bar, errors))
+    }
+}
+
+pub async fn update(mut device: Device, Valid(form): Valid<UpdateStatusBar>) -> laravel::Result<Redirect> {
+    let (bar, problems) = form.bar(&device.widgets()).await?;
+    if !problems.is_empty() {
+        let mut errors = InvalidInput::new();
+        for (field, message) in problems {
+            errors.add(field, message);
+        }
         return Err(errors.into());
     }
 

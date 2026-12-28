@@ -1,7 +1,7 @@
 import { useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { describePlugin } from '@/plugins';
-import { Button, ErrorText, Field, inputStyle, muted, Page, panel } from '@/ui';
+import { BackLink, Button, ErrorText, Field, inputStyle, Page, PageHeader, panel, Select } from '@/ui';
 
 export default function Create({ from, plugins }: { from: string | null; plugins: string[] }) {
     const [file, setFile] = useState<File | null>(null);
@@ -16,19 +16,19 @@ export default function Create({ from, plugins }: { from: string | null; plugins
 
     return (
         <Page title="Write a plugin">
-            <div className="flex flex-col gap-2">
-                <h1 className="text-xl font-medium">Write a plugin</h1>
-                <p className={`max-w-prose text-sm ${muted}`}>
-                    Start from an example, copy another plugin or upload a file. You can edit it and see what it draws
-                    on the next page.
-                </p>
+            <div className="flex flex-col gap-3">
+                <BackLink href="/plugins">Plugins</BackLink>
+                <PageHeader
+                    title="Write a plugin"
+                    hint="Start from an example, copy another plugin or upload a file. You can edit it and see what it draws on the next page."
+                />
             </div>
             <form
                 onSubmit={(event) => {
                     event.preventDefault();
                     void submit();
                 }}
-                className={`flex flex-col gap-5 text-sm ${panel}`}
+                className={`flex flex-col gap-5 ${panel}`}
             >
                 <Field
                     label="Name"
@@ -51,12 +51,11 @@ export default function Create({ from, plugins }: { from: string | null; plugins
                 </Field>
                 <Field label="Start from" error={form.errors.from} className="sm:w-80">
                     {(props) => (
-                        <select
+                        <Select
                             {...props}
                             value={form.data.from}
                             disabled={file !== null}
                             onChange={(event) => form.setData('from', event.target.value)}
-                            className={`${inputStyle} disabled:opacity-60`}
                         >
                             <option value="">An example</option>
                             {plugins.map((name) => (
@@ -64,7 +63,7 @@ export default function Create({ from, plugins }: { from: string | null; plugins
                                     A copy of {describePlugin(name)}
                                 </option>
                             ))}
-                        </select>
+                        </Select>
                     )}
                 </Field>
                 <Field label="Or upload a file" hint="A .tsx or .jsx file of up to 256 KB." className="sm:w-80">

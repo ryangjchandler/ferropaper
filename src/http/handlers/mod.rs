@@ -6,7 +6,6 @@ pub mod installed_plugins;
 pub mod logs;
 pub mod playlist_copies;
 pub mod playlist_item_copies;
-pub mod playlist_item_looks;
 pub mod playlist_item_refreshes;
 pub mod playlist_item_schedules;
 pub mod playlist_item_visibility;

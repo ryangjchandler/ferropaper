@@ -669,15 +669,14 @@ async fn forms_become_choices_of_the_right_type(_app: Application) {
 
     // A browser leaves out switches that are off, lists with nothing chosen and fields that aren't shown...
     assert_eq!(
-        parse(json!({ "mode": "a", "notes": "One\r\nTwo ", "zone": "Europe/London" })).unwrap(),
+        parse(json!({ "mode": "a", "notes": "One\r\nTwo ", "zone": "Europe/London" })).0,
         json!({
             "mode": "a", "link": "https://example.com", "days": [], "is_on": false,
             "notes": "One\nTwo", "zone": "Europe/London",
         })
     );
 
-    let errors =
-        parse(json!({ "mode": "b", "link": "file:///etc/passwd", "days": ["wed"], "zone": "Mars" })).unwrap_err();
+    let (_, errors) = parse(json!({ "mode": "b", "link": "file:///etc/passwd", "days": ["wed"], "zone": "Mars" }));
     let names: Vec<&str> = errors.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["link", "days", "zone"]);
 }

@@ -1,39 +1,14 @@
-use std::collections::HashMap;
-
-use base64::Engine;
-use base64::prelude::BASE64_STANDARD;
 use laravel::config::Section;
 use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
-use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::config::display::Display;
 use crate::firmware::Firmware;
-use crate::models::{Device, Slot, TemperatureProfile, TextScale, Webhook};
-use crate::playlist::Problem;
-use crate::plugins::{self, PermissionRequest, SettingSummary};
-use crate::screen::Canvas;
+use crate::models::{Device, TemperatureProfile, TextScale, Webhook};
 use crate::special_function::SpecialFunction;
-use crate::status_bar::{Readings, StatusBar};
-
-/// What a device's status bar looks like now.
-#[derive(Serialize)]
-struct BarPreview {
-    /// A data URL.
-    image: String,
-    problems: Vec<Problem>,
-}
-
-/// A widget in the status bar.
-#[derive(Serialize)]
-struct WidgetSummary {
-    plugin: String,
-    /// Missing when the plugin can't be read.
-    settings: Option<Vec<SettingSummary>>,
-}
 
 pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<Page> {
     let time = |time: laravel::time::civil::Time| time.strftime("%H:%M").to_string();
@@ -66,18 +41,6 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
         None
     };
 
-    let bar = device.widgets();
-    let (_, widgets) = plugins::by_use().await?;
-    let mut requests: HashMap<String, PermissionRequest> = HashMap::new();
-    for Slot { plugin, .. } in bar.widgets() {
-        if let Some(request) = plugins::permission_request(plugin).await? {
-            requests.insert(plugin.clone(), request);
-        }
-    }
-    let left = summarize(&bar.left).await?;
-    let right = summarize(&bar.right).await?;
-    let preview = preview_bar(bar, device.readings(), device.canvas());
-
     Ok(inertia::render(
         "Devices/Settings",
         props! {
@@ -102,18 +65,12 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
                 "text_scale": device.text_scale,
                 "is_dark": device.is_dark,
                 "is_quick_when_pressed": device.is_quick_when_pressed,
-                "shows_status_bar": device.shows_status_bar,
                 "always_refreshes_fully": device.always_refreshes_fully,
                 "temperature_profile": device.temperature_profile,
                 "updates_firmware": device.updates_firmware,
                 "emails_low_battery": device.emails_low_battery,
                 "emails_when_offline": device.emails_when_offline,
             }),
-            status_bar => json!({ "left": left, "right": right }),
-            widgets,
-            permission_requests => requests,
-            // A widget can fetch data, so this can take a while...
-            bar_preview => inertia::defer(async move || preview.await),
             bit_depths => device.bit_depths(),
             firmware,
             items,
@@ -121,29 +78,6 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
             can_email => display.alert_email.is_some(),
         },
     ))
-}
-
-async fn summarize(widgets: &[Slot]) -> laravel::Result<Vec<WidgetSummary>> {
-    let mut summaries = Vec::new();
-    for Slot { plugin, choices, .. } in widgets {
-        summaries.push(WidgetSummary {
-            plugin: plugin.clone(),
-            settings: plugins::settings(plugin)
-                .await?
-                .map(|settings| settings.summarize(choices)),
-        });
-    }
-
-    Ok(summaries)
-}
-
-async fn preview_bar(bar: StatusBar, readings: Readings, canvas: Canvas) -> laravel::Result<BarPreview> {
-    let (image, problems) = bar.preview(&readings, canvas).await?;
-
-    Ok(BarPreview {
-        image: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(image)),
-        problems,
-    })
 }
 
 /// The settings to change. Those that are missing stay as they are.

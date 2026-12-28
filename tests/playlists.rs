@@ -73,11 +73,18 @@ impl Tester {
         self.app
             .post(self.url("playlist-items"))
             .from("/")
-            .form([("layout", "full"), ("plugins[]", plugin)])
+            .form([("layout", "full"), ("slots[0][plugin]", plugin)])
             .await
-            .assert_redirect_back_without_errors();
+            .assert_redirect_to(self.url("playlist"));
 
         self.items().await.last().unwrap()["id"].as_u64().unwrap()
+    }
+
+    /// What each part of a screen has, as the builder edits it.
+    async fn slots(&self, item: u64) -> Value {
+        let builder = self.app.get(self.url(&format!("playlist-items/{item}/edit"))).await;
+
+        builder.assert_ok().assert_inertia().prop("item.slots").unwrap().clone()
     }
 
     async fn put(&self, path: &str, form: &[(&str, &str)]) -> TestResponse {
@@ -388,12 +395,12 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
         .from("/")
         .form([
             ("layout", "1Lx2R"),
-            ("plugins[]", "clock"),
-            ("plugins[]", "weather"),
-            ("plugins[]", "weather"),
+            ("slots[0][plugin]", "clock"),
+            ("slots[1][plugin]", "weather"),
+            ("slots[2][plugin]", "weather"),
         ])
         .await
-        .assert_redirect_back_without_errors();
+        .assert_redirect_to(device.url("playlist"));
     let item = device.items().await[1]["id"].as_u64().unwrap();
 
     // Each place has its own settings...
@@ -402,10 +409,14 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
             &format!("playlist-items/{item}"),
             &[
                 ("name", "Travel"),
+                ("layout", "1Lx2R"),
+                ("slots[0][plugin]", "clock"),
                 ("slots[0][settings][clock]", "24"),
+                ("slots[1][plugin]", "weather"),
                 ("slots[1][settings][place]", "Lima"),
                 ("slots[1][settings][latitude]", "-12"),
                 ("slots[1][settings][longitude]", "-77"),
+                ("slots[2][plugin]", "weather"),
                 ("slots[2][settings][place]", "Oslo"),
                 ("slots[2][settings][latitude]", "60"),
                 ("slots[2][settings][longitude]", "11"),
@@ -413,13 +424,10 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
         )
         .await
         .assert_redirect_back_without_errors();
-    device
-        .page("")
-        .await
-        .assert_inertia()
-        .equals("items.1.name", "Travel")
-        .equals("items.1.slots.1.settings.0.value", "Lima")
-        .equals("items.1.slots.2.settings.0.value", "Oslo");
+    device.page("").await.assert_inertia().equals("items.1.name", "Travel");
+    let slots = device.slots(item).await;
+    assert_eq!(slots[1]["settings"]["place"], "Lima");
+    assert_eq!(slots[2]["settings"]["place"], "Oslo");
     http.assert_nothing_sent();
 
     // ...and the parts that work are shown.
@@ -434,7 +442,9 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
         .put(
             &format!("playlist-items/{item}"),
             &[
-                ("slots[0][settings][clock]", "24"),
+                ("layout", "1Lx1R"),
+                ("slots[0][plugin]", "clock"),
+                ("slots[1][plugin]", "weather"),
                 ("slots[1][settings][latitude]", "91"),
             ],
         )
@@ -442,9 +452,10 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
         .assert_redirect_back_with_errors(&["slots.1.settings.latitude"]);
     app.post(device.url("playlist-items"))
         .from("/")
-        .form([("layout", "2x2"), ("plugins[]", "clock")])
+        .form([("layout", "2x2"), ("slots[0][plugin]", "clock")])
         .await
-        .assert_redirect_back_with_errors(&["plugins"]);
+        .assert_redirect_back_with_errors(&["slots"]);
+    assert_eq!(device.slots(item).await, slots);
 }
 
 impl Tester {
@@ -573,11 +584,11 @@ async fn the_button_turns_pages(app: Application) {
         .from("/")
         .form([
             ("layout", "1Lx1R"),
-            ("plugins[]", "demo/photos"),
-            ("plugins[]", "demo/long"),
+            ("slots[0][plugin]", "demo/photos"),
+            ("slots[1][plugin]", "demo/long"),
         ])
         .await
-        .assert_redirect_back_without_errors();
+        .assert_redirect_to(device.url("playlist"));
     let mut images = Vec::new();
     for screen in [
         "demo/photos, demo/long",
@@ -829,11 +840,12 @@ async fn other_software_can_send_data_to_a_screen(app: Application) {
     device.check_in().await;
     assert_eq!(device.sent().await, "Clock");
 
-    let address = |item: &Value| {
-        let url = item["slots"][0]["webhook"]["url"].as_str().unwrap();
+    let address = async |item: u64| {
+        let slots = device.slots(item).await;
+        let url = slots[0]["webhook_url"].as_str().unwrap();
         url[url.find("/api/").unwrap()..].to_owned()
     };
-    let url = address(&device.items().await[1]);
+    let url = address(item).await;
     let push = async |body: Value| app.post(&url).json(body).await;
     let stored = async || app.get(&url).await.assert_ok().json()["merge_variables"].clone();
 
@@ -866,12 +878,97 @@ async fn other_software_can_send_data_to_a_screen(app: Application) {
     app.post(device.url(&format!("playlist-items/{item}/copies")))
         .from("/")
         .await;
-    assert_ne!(address(&device.items().await[2]), url);
+    let copy = device.items().await[2]["id"].as_u64().unwrap();
+    assert_ne!(address(copy).await, url);
     app.delete(device.url(&format!("playlist-items/{item}")))
         .from("/")
         .await;
     app.get(&url).await.assert_not_found();
     app.assert_database_count("webhooks", 0).await;
+}
+
+#[laravel::test]
+async fn a_draft_is_drawn_without_saving_it(app: Application) {
+    install("someone/inbox", SHOWS_WEBHOOK).await;
+    let device = Tester::new(&app, MAC).await;
+    let item = device.add("someone/inbox").await;
+    let slot = device.slots(item).await[0].clone();
+    let url = slot["webhook_url"].as_str().unwrap();
+    app.post(&url[url.find("/api/").unwrap()..])
+        .json(json!({ "merge_variables": { "a": 1 } }))
+        .await
+        .assert_ok();
+    let before = device.items().await;
+    let preview = async |device: &Tester, slots: Value| -> Value {
+        app.post(device.url("screen-previews"))
+            .json(json!({ "layout": "1Lx1R", "slots": slots, "look": { "shows_status_bar": true } }))
+            .await
+            .assert_ok()
+            .json()
+    };
+
+    // What can't be used is drawn with its default, and a part can be empty...
+    let clock = json!({ "plugin": "clock", "settings": { "clock": "25", "shows_date": true } });
+    let drawn = preview(&device, json!([clock, { "plugin": null }])).await;
+    assert!(drawn["image"].as_str().unwrap().starts_with("data:image/png;base64,"));
+    assert_eq!(
+        (&drawn["width"], &drawn["height"], &drawn["bar_height"]),
+        (&json!(800), &json!(480), &json!(30))
+    );
+    assert_eq!(
+        drawn["errors"],
+        json!({ "slots.0.settings.clock": "Choose one of the options." })
+    );
+    assert_eq!(preview(&device, json!([])).await["image"], Value::Null);
+
+    // It shows what was sent to its webhook, but not to another device's.
+    let inbox = json!([{ "plugin": "someone/inbox", "key": slot["key"] }]);
+    assert!(preview(&device, inbox.clone()).await["image"].is_string());
+    let other = Tester::new(&app, "A4:CF:12:9B:03:7F").await;
+    assert_eq!(
+        preview(&other, inbox).await["problems"][0]["message"],
+        "Nothing was sent yet"
+    );
+
+    assert_eq!(device.items().await, before);
+}
+
+#[laravel::test]
+async fn a_webhook_keeps_its_address_when_its_screen_changes(app: Application) {
+    install("someone/inbox", SHOWS_WEBHOOK).await;
+    let device = Tester::new(&app, MAC).await;
+    let item = device.add("someone/inbox").await;
+    let slot = device.slots(item).await[0].clone();
+    let key = slot["key"].as_str().unwrap();
+    let save = async |device: &Tester, item: u64| {
+        device
+            .put(
+                &format!("playlist-items/{item}"),
+                &[
+                    ("layout", "1Lx2R"),
+                    ("slots[0][plugin]", "clock"),
+                    ("slots[1][plugin]", "someone/inbox"),
+                    ("slots[1][key]", key),
+                    ("slots[2][plugin]", "someone/inbox"),
+                    ("slots[2][key]", key),
+                ],
+            )
+            .await
+            .assert_redirect_back_without_errors();
+
+        device.slots(item).await
+    };
+
+    // Two parts can't share it...
+    let slots = save(&device, item).await;
+    assert_eq!(slots[1]["webhook_url"], slot["webhook_url"]);
+    assert_ne!(slots[2]["webhook_url"], slot["webhook_url"]);
+
+    // ...and nor can another device.
+    let other = Tester::new(&app, "A4:CF:12:9B:03:7F").await;
+    let clock = other.items().await[0]["id"].as_u64().unwrap();
+    let slots = save(&other, clock).await;
+    assert_ne!(slots[1]["webhook_url"], slot["webhook_url"]);
 }
 
 #[laravel::test]
@@ -926,7 +1023,7 @@ impl Tester {
         self.items()
             .await
             .iter()
-            .map(|item| item["slots"][0]["plugin"].as_str().unwrap().to_owned())
+            .map(|item| item["slots"][0].as_str().unwrap().to_owned())
             .collect()
     }
 }
@@ -941,7 +1038,7 @@ async fn saved_playlists_can_be_brought_back(app: Application) {
         .put(&format!("playlist-items/{inbox}/schedule"), &[("duration", "3600")])
         .await;
     device.choose("guest_item_id", &inbox.to_string()).await;
-    let url = device.items().await[1]["slots"][0]["webhook"]["url"].clone();
+    let url = device.slots(inbox).await[0]["webhook_url"].clone();
     let path = url.as_str().unwrap().split_once("/api/").unwrap().1.to_owned();
     let push = json!({ "merge_variables": { "a": 1 } });
     app.post(format!("/api/{path}")).json(push).await.assert_ok();
@@ -968,7 +1065,8 @@ async fn saved_playlists_can_be_brought_back(app: Application) {
     assert_eq!(device.titles().await, ["clock", "someone/inbox"]);
     let items = device.items().await;
     assert_eq!(items[1]["duration"], 3600);
-    assert_eq!(items[1]["slots"][0]["webhook"]["url"], url);
+    let restored = items[1]["id"].as_u64().unwrap();
+    assert_eq!(device.slots(restored).await[0]["webhook_url"], url);
     app.get(device.url("settings"))
         .await
         .assert_inertia()
@@ -1127,12 +1225,24 @@ async fn each_place_can_choose_how_often_it_fetches(app: Application) {
             .bytes()
             .to_vec()
     };
-    let items = device.items().await;
-    assert_eq!(items[0]["slots"][0]["fetches"], false);
-    assert_eq!(items[1]["slots"][0]["fetches"], true);
+    let builder = app.get(device.url("playlist-items/create")).await;
+    let catalogue = builder.assert_inertia().prop("catalogue").unwrap().clone();
+    let fetches = |name: &str| {
+        let mut plugins = catalogue.as_array().unwrap().iter();
+        plugins.find(|plugin| plugin["name"] == name).unwrap()["fetches"].clone()
+    };
+    assert_eq!(fetches("clock"), false);
+    assert_eq!(fetches("someone/counter"), true);
 
     device
-        .put(&format!("playlist-items/{item}"), &[("slots[0][refresh]", "600")])
+        .put(
+            &format!("playlist-items/{item}"),
+            &[
+                ("layout", "full"),
+                ("slots[0][plugin]", "someone/counter"),
+                ("slots[0][refresh]", "600"),
+            ],
+        )
         .await
         .assert_redirect_back_without_errors();
     let first = preview().await;

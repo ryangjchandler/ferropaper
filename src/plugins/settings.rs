@@ -49,12 +49,12 @@ enum Format {
     Timezone,
 }
 
-/// A setting as a playlist shows it.
+/// A setting as a form shows it.
 #[derive(Serialize)]
 pub struct SettingSummary {
     name: String,
     label: String,
-    value: Value,
+    default: Value,
     hint: Option<String>,
     options: Option<Vec<Choice>>,
     multiline: bool,
@@ -106,8 +106,8 @@ impl Settings {
             .collect()
     }
 
-    /// Turn a submitted form into choices, or return what's wrong with each setting.
-    pub fn parse(&self, form: &HashMap<String, Value>) -> Result<Value, Vec<(String, String)>> {
+    /// Turn a submitted form into choices, with what's wrong with each setting that can't be used.
+    pub fn parse(&self, form: &HashMap<String, Value>) -> (Value, Vec<(String, String)>) {
         let mut choices: Map<String, Value> = self
             .0
             .iter()
@@ -132,20 +132,14 @@ impl Settings {
             }
         }
 
-        if errors.is_empty() {
-            Ok(choices.into())
-        } else {
-            Err(errors)
-        }
+        (choices.into(), errors)
     }
 
-    pub fn summarize(self, choices: &Value) -> Vec<SettingSummary> {
-        let mut values = self.values(choices);
-
+    pub fn summarize(self) -> Vec<SettingSummary> {
         self.0
             .into_iter()
             .map(|(name, field)| SettingSummary {
-                value: values.remove(&name).unwrap_or_default(),
+                default: field.default,
                 name,
                 label: field.label,
                 hint: field.hint,

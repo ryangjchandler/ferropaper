@@ -208,7 +208,11 @@ impl Device {
 
     /// The image its panel needs for a playlist item, which can look different from the rest.
     pub fn canvas_for(&self, item: &PlaylistItem) -> Canvas {
-        let look = item.look.unwrap_or_default();
+        self.canvas_like(item.look.unwrap_or_default())
+    }
+
+    /// The image its panel needs for a screen that looks like this.
+    pub fn canvas_like(&self, look: Look) -> Canvas {
         let has_bar = look.shows_status_bar.unwrap_or(self.shows_status_bar) && !self.widgets().is_empty();
 
         Canvas {

@@ -389,7 +389,7 @@ async fn set_plugin(app: &Application, setup: &Value, plugin: &str) -> TestRespo
 
     app.post(playlist)
         .from("/")
-        .form([("layout", "full"), ("plugins[]", plugin)])
+        .form([("layout", "full"), ("slots[0][plugin]", plugin)])
         .await
 }
 
@@ -720,9 +720,10 @@ async fn one_screen_can_look_different_from_the_rest(app: Application) {
     let id = setup["friendly_id"].as_str().unwrap();
     let item = playlist_items(&app, &setup).await[0]["id"].clone();
     let look = async |form: &[(&'static str, &'static str)]| {
-        app.put(format!("/devices/{id}/playlist-items/{item}/look"))
+        let screen = [("layout", "full"), ("slots[0][plugin]", "clock")];
+        app.put(format!("/devices/{id}/playlist-items/{item}"))
             .from("/")
-            .form(form.to_vec())
+            .form([&screen, form].concat())
             .await
     };
     let header = async || {
@@ -734,13 +735,15 @@ async fn one_screen_can_look_different_from_the_rest(app: Application) {
         (info.width, info.height, info.bit_depth as u8)
     };
 
-    look(&[("bit_depth", "2")]).await.assert_redirect_back_without_errors();
-    assert_eq!(header().await, (800, 480, 2));
-    look(&[("bit_depth", "")]).await;
-    assert_eq!(header().await, (800, 480, 1));
-    look(&[("bit_depth", "4")])
+    look(&[("look[bit_depth]", "2")])
         .await
-        .assert_redirect_back_with_errors(&["bit_depth"]);
+        .assert_redirect_back_without_errors();
+    assert_eq!(header().await, (800, 480, 2));
+    look(&[("look[bit_depth]", "")]).await;
+    assert_eq!(header().await, (800, 480, 1));
+    look(&[("look[bit_depth]", "4")])
+        .await
+        .assert_redirect_back_with_errors(&["look.bit_depth"]);
 
     // Someone can correct a panel's size, but needs both sides...
     let resize = async |width: &'static str, height: &'static str| {

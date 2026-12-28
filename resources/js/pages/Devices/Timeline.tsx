@@ -1,5 +1,6 @@
 import { Link, usePoll } from '@inertiajs/react';
-import { DevicePage, formatDuration, muted } from '@/ui';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { buttonStyle, card, DevicePage, formatDuration, muted, pluralize } from '@/ui';
 
 interface CheckIn {
     id: number;
@@ -26,18 +27,20 @@ export default function Timeline({ device, day, older, newer, check_ins }: Props
 
     return (
         <DevicePage title="Timeline" device={device}>
-            <section aria-labelledby="day" className="flex flex-col gap-4 text-sm">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-                    <h2 id="day" className="text-lg font-medium">
+            <section aria-labelledby="day" className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                    <h2 id="day" className="text-base font-medium">
                         {day}
                     </h2>
-                    <div className="flex gap-5">
-                        <Link href="?" data={{ date: older }} className="underline underline-offset-4">
+                    <div className="flex gap-2">
+                        <Link href="?" data={{ date: older }} className={buttonStyle('secondary')}>
+                            <ChevronLeft />
                             Older
                         </Link>
                         {newer && (
-                            <Link href="?" data={{ date: newer }} className="underline underline-offset-4">
+                            <Link href="?" data={{ date: newer }} className={buttonStyle('secondary')}>
                                 Newer
+                                <ChevronRight />
                             </Link>
                         )}
                     </div>
@@ -48,18 +51,27 @@ export default function Timeline({ device, day, older, newer, check_ins }: Props
                         This device didn&apos;t check in on this day. Check-ins are kept for 30 days.
                     </p>
                 ) : (
-                    <ol className="flex flex-col divide-y divide-stone-900/10 dark:divide-white/10">
+                    <ol className={`divide-y divide-stone-900/10 dark:divide-white/10 ${card}`}>
                         {check_ins.map((checkIn) => (
-                            <li key={checkIn.id} className="flex gap-6 py-3">
+                            <li key={checkIn.id} className="flex gap-4 px-5 py-3 sm:gap-6">
                                 <time className={`w-10 shrink-0 ${muted}`}>{checkIn.time}</time>
                                 <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
                                     <span className="font-medium">{checkIn.screen}</span>
                                     <span className={muted}>{describe(checkIn)}</span>
-                                    {checkIn.passed_over.map(({ screen, reason }, index) => (
-                                        <span key={index} className={muted}>
-                                            Passed over {screen}: {reason}
-                                        </span>
-                                    ))}
+                                    {checkIn.passed_over.length > 0 && (
+                                        <details className={muted}>
+                                            <summary className="cursor-pointer">
+                                                Passed over {pluralize(checkIn.passed_over.length, 'screen')}
+                                            </summary>
+                                            <ul className="flex flex-col gap-1 pt-1.5 pl-4">
+                                                {checkIn.passed_over.map(({ screen, reason }, index) => (
+                                                    <li key={index}>
+                                                        {screen}: {reason}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </details>
+                                    )}
                                 </div>
                             </li>
                         ))}

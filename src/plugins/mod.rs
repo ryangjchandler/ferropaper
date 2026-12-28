@@ -642,6 +642,41 @@ fn retry_seconds(failures: i64) -> i64 {
     (RETRY_SECONDS << failures.clamp(0, 10)).min(MAX_RETRY_SECONDS)
 }
 
+/// A plugin as the screen builder offers it.
+#[derive(Serialize)]
+pub struct CatalogueEntry {
+    name: String,
+    /// Whether it fills a screen, or part of one.
+    is_screen: bool,
+    /// Whether it has a widget for the status bar.
+    is_widget: bool,
+    /// Each setting with its default.
+    settings: Vec<SettingSummary>,
+    fetches: bool,
+    webhook: Option<WebhookKind>,
+    permission_request: Option<PermissionRequest>,
+}
+
+/// Every plugin, with what someone can choose for it.
+pub async fn catalogue() -> laravel::Result<Vec<CatalogueEntry>> {
+    let (screens, widgets) = by_use().await?;
+    let mut entries = Vec::new();
+
+    for name in names().await? {
+        entries.push(CatalogueEntry {
+            is_screen: screens.contains(&name),
+            is_widget: widgets.contains(&name),
+            settings: settings(&name).await?.unwrap_or_default().summarize(),
+            fetches: fetches(&name).await?,
+            webhook: webhook_kind(&name).await?,
+            permission_request: permission_request(&name).await?,
+            name,
+        });
+    }
+
+    Ok(entries)
+}
+
 /// The names of every plugin there is, in alphabetical order.
 pub async fn names() -> laravel::Result<BTreeSet<String>> {
     let mut names = included().await?;
@@ -701,7 +736,17 @@ pub fn describe(name: &str) -> String {
     if is_installed(name) {
         return name.to_owned();
     }
-    let words = name.replace('-', " ");
+    let words: Vec<&str> = name
+        .split('-')
+        .map(|word| match word {
+            "github" => "GitHub",
+            "rss" => "RSS",
+            "wifi" => "Wi-Fi",
+            "todo" => "to-do",
+            word => word,
+        })
+        .collect();
+    let words = words.join(" ");
     let first = words.chars().next().map(char::to_uppercase).into_iter().flatten();
 
     first.chain(words.chars().skip(1)).collect()

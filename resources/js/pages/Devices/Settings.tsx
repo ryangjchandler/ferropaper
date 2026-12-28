@@ -1,14 +1,15 @@
 import { Form, router } from '@inertiajs/react';
+import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { StatusBar, type StatusBarProps } from '@/statusBar';
 import {
     Button,
     DevicePage,
     Field,
     inputStyle,
     muted,
-    panel,
     refreshRates,
+    row,
+    Rows,
     SettingMenu,
     SettingSwitch,
     shades,
@@ -16,7 +17,7 @@ import {
     textScales,
 } from '@/ui';
 
-interface Props extends Omit<StatusBarProps, 'url'> {
+interface Props {
     device: { id: string; name: string };
     settings: {
         name: string | null;
@@ -36,7 +37,6 @@ interface Props extends Omit<StatusBarProps, 'url'> {
         text_scale: string;
         is_dark: boolean;
         is_quick_when_pressed: boolean;
-        shows_status_bar: boolean;
         always_refreshes_fully: boolean;
         temperature_profile: string;
         updates_firmware: boolean;
@@ -97,82 +97,67 @@ const guestTimes = [
 
 const options = { preserveScroll: true, preserveState: true };
 
-export default function Settings({
-    device,
-    settings,
-    bit_depths,
-    firmware,
-    items,
-    timezone,
-    can_email,
-    ...statusBar
-}: Props) {
+export default function Settings({ device, settings, bit_depths, firmware, items, timezone, can_email }: Props) {
     const url = `/devices/${device.id}`;
     const settingsUrl = `${url}/settings`;
 
     return (
         <DevicePage title="Settings" device={device}>
-            <p className={`text-sm ${muted}`}>Changes reach the device the next time it checks in.</p>
+            <p className={muted}>Changes save as you make them, and reach the device the next time it checks in.</p>
 
-            <Section title="Name">
-                <Form action={`${url}/name`} method="put" options={options} className="flex flex-col gap-4">
+            <Rows title="Device">
+                <Form action={`${url}/name`} method="put" options={options} className="px-5 py-4">
                     {({ errors, processing, recentlySuccessful }) => (
-                        <>
-                            <Field label="Name" error={errors.name} className="sm:w-72">
-                                {(props) => (
+                        <Field label="Name" error={errors.name}>
+                            {(props) => (
+                                <div className="flex gap-2">
                                     <input
                                         {...props}
                                         name="name"
                                         defaultValue={settings.name ?? ''}
                                         placeholder={device.id}
                                         autoComplete="off"
-                                        className={inputStyle}
+                                        className={`min-w-0 grow ${inputStyle}`}
                                     />
-                                )}
-                            </Field>
-                            <Save processing={processing} isSaved={recentlySuccessful} />
-                        </>
+                                    <Save processing={processing} isSaved={recentlySuccessful} />
+                                </div>
+                            )}
+                        </Field>
                     )}
                 </Form>
-            </Section>
+                <SettingMenu
+                    label="Hangs in"
+                    url={settingsUrl}
+                    field="rotation"
+                    value={settings.rotation}
+                    options={rotations}
+                />
+            </Rows>
 
-            <Section title="Display">
-                <div className="flex flex-wrap gap-x-6 gap-y-3">
-                    <SettingMenu
-                        label="Hangs in"
-                        url={settingsUrl}
-                        field="rotation"
-                        value={settings.rotation}
-                        options={rotations}
-                    />
-                    <SettingMenu
-                        label="Shades"
-                        url={settingsUrl}
-                        field="bit_depth"
-                        value={settings.bit_depth}
-                        options={bit_depths.map((value) => ({ label: shades[value], value }))}
-                    />
-                    <SettingMenu
-                        label="Size"
-                        url={settingsUrl}
-                        field="text_scale"
-                        value={settings.text_scale}
-                        options={textScales}
-                    />
-                </div>
+            <Rows title="Display" hint="A screen can look different. Choose how when you edit it.">
+                <SettingMenu
+                    label="Size"
+                    url={settingsUrl}
+                    field="text_scale"
+                    value={settings.text_scale}
+                    options={textScales}
+                />
+                <SettingMenu
+                    label="Shades"
+                    hint="Grays look smoother, but the panel flashes each time it shows them."
+                    url={settingsUrl}
+                    field="bit_depth"
+                    value={settings.bit_depth}
+                    options={bit_depths.map((value) => ({ label: shades[value], value }))}
+                />
                 {settings.bit_depth > 1 && (
-                    <>
-                        <p className={`max-w-prose ${muted}`}>
-                            Grays look smoother, but the panel flashes each time it shows them.
-                        </p>
-                        <SettingSwitch
-                            label="Black and white after a button press"
-                            hint="Shows what you asked for sooner. The next scheduled refresh brings the grays back."
-                            url={settingsUrl}
-                            field="is_quick_when_pressed"
-                            value={settings.is_quick_when_pressed}
-                        />
-                    </>
+                    <SettingSwitch
+                        label="Black and white after a button press"
+                        hint="Shows what you asked for sooner. The next scheduled refresh brings the grays back."
+                        url={settingsUrl}
+                        field="is_quick_when_pressed"
+                        value={settings.is_quick_when_pressed}
+                    />
                 )}
                 <SettingSwitch
                     label="Dark mode"
@@ -181,9 +166,12 @@ export default function Settings({
                     field="is_dark"
                     value={settings.is_dark}
                 />
-                <details>
-                    <summary className="cursor-pointer font-medium">If the panel looks wrong</summary>
-                    <div className="flex flex-col gap-4 pt-4">
+                <details className="group">
+                    <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 font-medium -outline-offset-2 [&::-webkit-details-marker]:hidden">
+                        If the panel looks wrong
+                        <ChevronRight className={`size-4 group-open:rotate-90 ${muted}`} />
+                    </summary>
+                    <div className="divide-y divide-stone-900/10 border-t border-stone-900/10 dark:divide-white/10 dark:border-white/10">
                         <SettingSwitch
                             label="Always refresh fully"
                             hint="The panel flashes for every screen, which clears leftovers of the last one. Some panels show nothing without it."
@@ -193,14 +181,12 @@ export default function Settings({
                         />
                         <SettingMenu
                             label="Temperature profile"
+                            hint="If blacks look washed out, try another. It takes two refreshes to show."
                             url={settingsUrl}
                             field="temperature_profile"
                             value={settings.temperature_profile}
                             options={temperatureProfiles}
                         />
-                        <p className={`max-w-prose ${muted}`}>
-                            If blacks look washed out, try another profile. It takes two refreshes to show.
-                        </p>
                         <PanelSize
                             url={`${url}/size`}
                             custom={settings.custom_size}
@@ -208,31 +194,17 @@ export default function Settings({
                         />
                     </div>
                 </details>
-            </Section>
+            </Rows>
 
-            <Section title="Status bar">
-                <SettingSwitch
-                    label="Show a status bar"
-                    hint="A screen can do something else: select Display on it in the playlist."
-                    url={settingsUrl}
-                    field="shows_status_bar"
-                    value={settings.shows_status_bar}
-                />
-                <StatusBar url={`${url}/status-bar`} {...statusBar} />
-            </Section>
-
-            <Section title="Refresh rate">
+            <Rows title="Checking in" hint="The device uses less battery the less often it does this.">
                 <SettingMenu
                     label="Check in every"
+                    hint="Each time, the playlist moves on to its next screen, unless a screen has its own time."
                     url={`${url}/refresh-rate`}
                     field="refresh_rate"
                     value={settings.refresh_rate}
                     options={refreshRates}
                 />
-                <p className={`max-w-prose ${muted}`}>
-                    Each check-in moves the playlist on to its next screen, unless a screen has its own time. Checking
-                    in less often makes the battery last longer.
-                </p>
                 <SettingSwitch
                     label="Wait for new data"
                     hint="When only one screen can show, sleep until its plugin has something new, for up to 2 hours."
@@ -240,9 +212,6 @@ export default function Settings({
                     field="waits_for_update"
                     value={settings.waits_for_update}
                 />
-            </Section>
-
-            <Section title="Quiet hours">
                 <QuietHours url={`${url}/quiet-hours`} hours={settings.quiet_hours} timezone={timezone} />
                 {settings.quiet_hours && (
                     <SettingSwitch
@@ -253,11 +222,18 @@ export default function Settings({
                         value={settings.shows_sleep_screen}
                     />
                 )}
-            </Section>
+            </Rows>
 
-            <Section title="Button">
+            <Rows
+                title="Button"
+                hint="A single click always asks for the next screen. The device learns a new action when it next checks in."
+            >
                 <SettingMenu
-                    label="Double-click or hold for a second to"
+                    label="Double-click, or hold for a second"
+                    hint={
+                        settings.special_function === 'next_page' &&
+                        'Lists that don’t fit show their next items, then start again. On a split screen, every part turns together, and shorter ones stay on their last page.'
+                    }
                     url={settingsUrl}
                     field="special_function"
                     value={settings.special_function}
@@ -265,48 +241,34 @@ export default function Settings({
                         ({ value }) => can_email || value !== 'send_to_me' || value === settings.special_function,
                     )}
                 />
-                {settings.special_function === 'next_page' && (
-                    <p className={`max-w-prose ${muted}`}>
-                        Lists that don’t fit show their next items, then start again. On a split screen, every part
-                        turns together, and shorter ones stay on their last page.
-                    </p>
-                )}
                 {settings.special_function === 'guest_mode' && (
                     <>
-                        <div className="flex flex-wrap gap-x-6 gap-y-3">
-                            <SettingMenu
-                                label="Show guests"
-                                url={settingsUrl}
-                                field="guest_item_id"
-                                value={settings.guest_item_id ?? ''}
-                                options={[
-                                    ...(settings.guest_item_id === null
-                                        ? [{ label: 'The device’s ID', value: '' as const }]
-                                        : []),
-                                    ...items.map(({ id, title }) => ({ label: title, value: id })),
-                                ]}
-                            />
-                            <SettingMenu
-                                label="For"
-                                url={settingsUrl}
-                                field="guest_minutes"
-                                value={settings.guest_minutes}
-                                options={guestTimes}
-                            />
-                        </div>
-                        <p className={`max-w-prose ${muted}`}>
-                            Everything else in the playlist stays off the screen for that long. Use the button the same
-                            way again to end it early.
-                        </p>
+                        <SettingMenu
+                            label="Show guests"
+                            hint="Everything else in the playlist stays off the screen."
+                            url={settingsUrl}
+                            field="guest_item_id"
+                            value={settings.guest_item_id ?? ''}
+                            options={[
+                                ...(settings.guest_item_id === null
+                                    ? [{ label: 'The device’s ID', value: '' as const }]
+                                    : []),
+                                ...items.map(({ id, title }) => ({ label: title, value: id })),
+                            ]}
+                        />
+                        <SettingMenu
+                            label="For"
+                            hint="Use the button the same way again to end it early."
+                            url={settingsUrl}
+                            field="guest_minutes"
+                            value={settings.guest_minutes}
+                            options={guestTimes}
+                        />
                     </>
                 )}
-                <p className={`max-w-prose ${muted}`}>
-                    A single click always asks for the next screen. The device learns a new action when it next checks
-                    in.
-                </p>
-            </Section>
+            </Rows>
 
-            <Section title="Battery">
+            <Rows title="Battery and emails">
                 <SettingSwitch
                     label="Show a low battery screen"
                     hint="It replaces the playlist once the battery is nearly empty: below 7% on a TRMNL OG, 3% on a TRMNL X and 10% on others."
@@ -314,20 +276,17 @@ export default function Settings({
                     field="shows_low_battery_screen"
                     value={settings.shows_low_battery_screen}
                 />
-            </Section>
-
-            <Section title="Emails">
                 {can_email ? (
                     <>
                         <SettingSwitch
-                            label="When the battery is low"
+                            label="Email me when the battery is low"
                             hint="Below 15%, then again after 1, 2 and 4 days and so on until it’s charged."
                             url={settingsUrl}
                             field="emails_low_battery"
                             value={settings.emails_low_battery}
                         />
                         <SettingSwitch
-                            label="When it stops checking in"
+                            label="Email me when it stops checking in"
                             hint="Once it’s a day late."
                             url={settingsUrl}
                             field="emails_when_offline"
@@ -335,15 +294,15 @@ export default function Settings({
                         />
                     </>
                 ) : (
-                    <p className={`max-w-prose ${muted}`}>
+                    <p className={`px-5 py-4 ${muted}`}>
                         Ferropaper can email you when the battery is low or the device stops checking in. To turn this
                         on, set <code>ALERT_EMAIL</code> on the server.
                     </p>
                 )}
-            </Section>
+            </Rows>
 
             {firmware && (
-                <Section title="Firmware">
+                <Rows title="Firmware" hint={describeFirmware(firmware, settings.updates_firmware)}>
                     <SettingSwitch
                         label="Update automatically"
                         hint="The device installs new firmware from TRMNL when it checks in, unless its battery is nearly empty."
@@ -351,24 +310,26 @@ export default function Settings({
                         field="updates_firmware"
                         value={settings.updates_firmware}
                     />
-                    <p className={`max-w-prose ${muted}`}>{describeFirmware(firmware, settings.updates_firmware)}</p>
-                </Section>
+                </Rows>
             )}
 
-            <Section title="Remove this device">
-                <p className={`max-w-prose ${muted}`}>
-                    This deletes its settings, playlist and history. To connect it again afterwards, hold its button for
-                    15 seconds to reset it, then set it up like a new one.
-                </p>
-                <TextButton
-                    className="self-start text-red-700 dark:text-red-400"
-                    onClick={() => {
-                        if (confirm(`Remove ${device.name} and its playlist?`)) router.delete(url);
-                    }}
-                >
-                    Remove {device.name}
-                </TextButton>
-            </Section>
+            <Rows title="Remove">
+                <div className={row}>
+                    <p className={`max-w-prose flex-1 basis-64 ${muted}`}>
+                        This deletes its settings, playlist and history. To connect it again afterwards, hold its button
+                        for 15 seconds to reset it, then set it up like a new one.
+                    </p>
+                    <Button
+                        type="button"
+                        look="danger"
+                        onClick={() => {
+                            if (confirm(`Remove ${device.name} and its playlist?`)) router.delete(url);
+                        }}
+                    >
+                        Remove {device.name}
+                    </Button>
+                </div>
+            </Rows>
         </DevicePage>
     );
 }
@@ -383,10 +344,10 @@ function PanelSize({
     reported: [number, number] | null;
 }) {
     return (
-        <Form action={url} method="put" options={options} className="flex flex-col gap-4">
+        <Form action={url} method="put" options={options} className="flex flex-col gap-3 px-5 py-4">
             {({ errors, processing, recentlySuccessful }) => (
                 <>
-                    <div className="flex flex-wrap gap-4">
+                    <div className="flex flex-wrap items-end gap-4">
                         {(['Width', 'Height'] as const).map((label, index) => (
                             <Field
                                 key={label}
@@ -407,6 +368,7 @@ function PanelSize({
                                 )}
                             </Field>
                         ))}
+                        <Save processing={processing} isSaved={recentlySuccessful} />
                     </div>
                     <p className={`max-w-prose ${muted}`}>
                         In pixels, before it’s turned. Leave these empty to use{' '}
@@ -415,7 +377,6 @@ function PanelSize({
                             : 'the size of a TRMNL OG, as this device reports none'}
                         .
                     </p>
-                    <Save processing={processing} isSaved={recentlySuccessful} />
                 </>
             )}
         </Form>
@@ -434,24 +395,11 @@ function describeFirmware({ installed, latest, is_behind, was_offered }: Firmwar
     return `${version} It’s offered ${latest} the next time it checks in.`;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Save({ processing, isSaved, label = 'Save' }: { processing: boolean; isSaved: boolean; label?: ReactNode }) {
     return (
-        <section aria-label={title} className="flex flex-col gap-3 text-sm">
-            <h2 className="text-lg font-medium">{title}</h2>
-            <div className={`flex flex-col gap-4 ${panel}`}>{children}</div>
-        </section>
-    );
-}
-
-function Save({ processing, isSaved, children }: { processing: boolean; isSaved: boolean; children?: ReactNode }) {
-    return (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-            <Button disabled={processing}>Save</Button>
-            {children}
-            <span role="status" className={muted}>
-                {isSaved && 'Saved'}
-            </span>
-        </div>
+        <Button look="secondary" disabled={processing}>
+            <span role="status">{isSaved ? 'Saved' : label}</span>
+        </Button>
     );
 }
 
@@ -466,13 +414,22 @@ function QuietHours({
 }) {
     return (
         // Starts over when the hours are turned off...
-        <Form key={hours ? 'on' : 'off'} action={url} method="put" options={options} className="flex flex-col gap-4">
+        <Form
+            key={hours ? 'on' : 'off'}
+            action={url}
+            method="put"
+            options={options}
+            className="flex flex-col gap-3 px-5 py-4"
+        >
             {({ errors, processing, recentlySuccessful }) => (
                 <>
-                    <p className={`max-w-prose ${muted}`}>
-                        The device sleeps between these times, to save battery. Times are in {timezone}.
-                    </p>
-                    <div className="flex flex-wrap gap-4">
+                    <div className="flex flex-col gap-0.5">
+                        <h3 className="font-medium">Quiet hours</h3>
+                        <p className={muted}>
+                            The device sleeps between these times, to save battery. Times are in {timezone}.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
                         <Field label="From" error={errors.quiet_from}>
                             {(props) => (
                                 <input
@@ -497,15 +454,12 @@ function QuietHours({
                                 />
                             )}
                         </Field>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                        <Button disabled={processing}>{hours ? 'Save' : 'Turn on'}</Button>
+                        <Save processing={processing} isSaved={recentlySuccessful} label={hours ? 'Save' : 'Turn on'} />
                         {hours && (
-                            <TextButton onClick={() => router.delete(url, options)}>Turn off quiet hours</TextButton>
+                            <TextButton className="py-2" onClick={() => router.delete(url, options)}>
+                                Turn off
+                            </TextButton>
                         )}
-                        <span role="status" className={muted}>
-                            {recentlySuccessful && 'Saved'}
-                        </span>
                     </div>
                 </>
             )}

@@ -1,6 +1,7 @@
 import { Form } from '@inertiajs/react';
+import { ImageOff, Search, ShieldAlert } from 'lucide-react';
 import { useId, useState } from 'react';
-import { Button, ErrorText, Field, inputStyle, muted, panel, TextButton } from '@/ui';
+import { Badge, Button, ErrorText, Field, inputStyle, muted, Select, Switch } from '@/ui';
 
 export interface PermissionRequest {
     request: string;
@@ -9,10 +10,13 @@ export interface PermissionRequest {
     secrets: { name: string; host: string; is_new: boolean }[];
 }
 
+export type SettingValue = string | number | boolean | string[];
+export type SettingValues = Record<string, SettingValue>;
+
 export interface Setting {
     name: string;
     label: string;
-    value: string | number | boolean | string[];
+    default: SettingValue;
     hint: string | null;
     options: { value: string; label: string }[] | null;
     multiline: boolean;
@@ -21,11 +25,33 @@ export interface Setting {
     when: Record<string, string | number | boolean> | null;
 }
 
+/** A plugin to choose, and what someone can choose for it. */
+export interface CatalogueEntry {
+    name: string;
+    /** Whether it fills a screen, or part of one. */
+    is_screen: boolean;
+    /** Whether it has a widget for the status bar. */
+    is_widget: boolean;
+    settings: Setting[];
+    fetches: boolean;
+    webhook: 'data' | 'image' | null;
+    permission_request: PermissionRequest | null;
+}
+
+export function defaultsOf({ settings }: CatalogueEntry): SettingValues {
+    return Object.fromEntries(settings.map((setting) => [setting.name, setting.default]));
+}
+
+const spellings: Record<string, string> = { github: 'GitHub', rss: 'RSS', wifi: 'Wi-Fi', todo: 'to-do' };
+
 export function describePlugin(name: string): string {
     // An installed plugin is known by its repository, such as `someone/trains`...
     if (name.includes('/')) return name;
 
-    const words = name.replaceAll('-', ' ');
+    const words = name
+        .split('-')
+        .map((word) => spellings[word] ?? word)
+        .join(' ');
 
     return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -58,8 +84,8 @@ export function PermissionList({ hosts, addresses, secrets }: PermissionRequest)
 
 function NewBadge() {
     return (
-        <span className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
-            New
+        <span className="ml-2">
+            <Badge tone="warning">New</Badge>
         </span>
     );
 }
@@ -71,15 +97,18 @@ export function PermissionPrompt({ plugin, request }: { plugin: string; request:
         <Form
             action={`/plugins/${plugin}/approval`}
             method="put"
-            options={{ preserveScroll: true }}
+            options={{ preserveScroll: true, preserveState: true }}
             aria-label={`Permissions for ${name}`}
-            className={`flex flex-col gap-4 text-sm ${panel}`}
+            className="flex flex-col gap-3 rounded-xl bg-amber-50 p-4 text-amber-950 ring-1 ring-amber-900/20 dark:bg-amber-950/60 dark:text-amber-50 dark:ring-amber-200/20"
         >
             {({ errors, processing }) => (
                 <>
                     <div className="flex flex-col gap-1">
-                        <h3 className="text-base font-medium">{name} needs your permission</h3>
-                        <p className={`max-w-prose ${muted}`}>It doesn’t show anywhere until you allow it to:</p>
+                        <h3 className="flex items-center gap-2 font-medium">
+                            <ShieldAlert className="size-4 shrink-0" />
+                            {name} needs your permission
+                        </h3>
+                        <p>It doesn’t show anywhere until you allow it to:</p>
                     </div>
                     <PermissionList {...request} />
                     {errors.request && <ErrorText>{errors.request}</ErrorText>}
@@ -93,32 +122,26 @@ export function PermissionPrompt({ plugin, request }: { plugin: string; request:
     );
 }
 
-type SettingValue = Setting['value'];
-
-/** The inputs for a plugin's settings, each named after its setting inside `prefix`. */
+/** The inputs for a plugin's settings. */
 export function SettingFields({
     settings,
-    prefix,
+    values,
     errorFor,
+    onChange,
 }: {
     settings: Setting[];
-    prefix: string;
+    values: SettingValues;
     errorFor: (name: string) => string | undefined;
+    onChange: (values: SettingValues) => void;
 }) {
-    // Some settings only matter while others have certain values...
-    const [values, setValues] = useState<Record<string, SettingValue>>(() =>
-        Object.fromEntries(settings.map(({ name, value }) => [name, value])),
-    );
-
     return settings
         .filter(({ when }) => Object.entries(when ?? {}).every(([name, value]) => values[name] === value))
         .map((setting) => (
             <SettingField
                 key={setting.name}
                 setting={setting}
-                name={`${prefix}[${setting.name}]`}
                 value={values[setting.name]}
-                onChange={(value) => setValues({ ...values, [setting.name]: value })}
+                onChange={(value) => onChange({ ...values, [setting.name]: value })}
                 error={errorFor(setting.name)}
             />
         ));
@@ -127,49 +150,50 @@ export function SettingFields({
 const inputTypes = { date: 'date', time: 'time', url: 'url', timezone: 'text' };
 
 function SettingField({
-    setting: { label, hint, options, multiline, format, value: saved },
-    name,
+    setting: { label, hint, options, multiline, format, default: initial },
     value,
     onChange,
     error,
 }: {
     setting: Setting;
-    name: string;
     value: SettingValue;
     onChange: (value: SettingValue) => void;
     error?: string;
 }) {
-    const zones = useId();
+    const id = useId();
 
     if (typeof value === 'boolean') {
         return (
-            <label className="flex w-full max-w-prose cursor-pointer items-start gap-2.5">
-                <input
-                    type="checkbox"
-                    name={name}
-                    value="true"
+            <div className="flex items-center justify-between gap-6">
+                <div className="flex flex-col gap-0.5">
+                    <label htmlFor={id} className="cursor-pointer font-medium">
+                        {label}
+                    </label>
+                    {hint && (
+                        <p id={`${id}-hint`} className={muted}>
+                            {hint}
+                        </p>
+                    )}
+                </div>
+                <Switch
+                    id={id}
+                    aria-describedby={hint ? `${id}-hint` : undefined}
                     checked={value}
                     onChange={(event) => onChange(event.target.checked)}
-                    className="mt-1"
                 />
-                <span>
-                    <span className="font-medium">{label}</span>
-                    {hint && <span className={`block ${muted}`}>{hint}</span>}
-                </span>
-            </label>
+            </div>
         );
     }
 
     if (Array.isArray(value)) {
         return (
-            <fieldset className="flex w-full flex-col gap-1.5 sm:w-56">
+            <fieldset className="flex flex-col gap-1.5">
                 <legend className="mb-1.5 font-medium">{label}</legend>
                 {options?.map((option) => (
                     <label key={option.value} className="flex cursor-pointer items-center gap-2.5">
                         <input
                             type="checkbox"
-                            name={`${name}[]`}
-                            value={option.value}
+                            className="size-4 accent-stone-900 dark:accent-stone-300"
                             checked={value.includes(option.value)}
                             onChange={(event) =>
                                 onChange(
@@ -189,19 +213,19 @@ function SettingField({
     }
 
     return (
-        <Field label={label} hint={hint} error={error} className={multiline ? 'w-full' : 'w-full sm:w-56'}>
+        <Field label={label} hint={hint} error={error}>
             {(props) => {
-                const shared = { ...props, name, value, className: `w-full ${inputStyle}` };
+                const shared = { ...props, value, className: `w-full ${inputStyle}` };
 
                 if (options) {
                     return (
-                        <select {...shared} onChange={(event) => onChange(event.target.value)}>
+                        <Select {...props} value={value} onChange={(event) => onChange(event.target.value)}>
                             {options.map((option) => (
                                 <option key={option.value} value={option.value}>
                                     {option.label}
                                 </option>
                             ))}
-                        </select>
+                        </Select>
                     );
                 }
                 if (multiline) {
@@ -214,18 +238,17 @@ function SettingField({
                             {...shared}
                             // A phone's number keypad can have no minus sign, so ask for text...
                             type={format ? inputTypes[format] : 'text'}
-                            list={format === 'timezone' ? zones : undefined}
+                            list={format === 'timezone' ? `${id}-zones` : undefined}
                             autoComplete="off"
-                            onChange={(event) =>
+                            onChange={({ target: { value: text } }) =>
+                                // Anything that isn't a plain number yet stays as it was typed...
                                 onChange(
-                                    typeof saved === 'number' && event.target.value === String(saved)
-                                        ? saved
-                                        : event.target.value,
+                                    typeof initial === 'number' && String(Number(text)) === text ? Number(text) : text,
                                 )
                             }
                         />
                         {format === 'timezone' && (
-                            <datalist id={zones}>
+                            <datalist id={`${id}-zones`}>
                                 {Intl.supportedValuesOf('timeZone').map((zone) => (
                                     <option key={zone} value={zone} />
                                 ))}
@@ -238,49 +261,131 @@ function SettingField({
     );
 }
 
-export interface WebhookAddress {
-    kind: 'data' | 'image';
-    url: string;
-}
-
 /** Where to send a plugin its data, with a command to try it. */
-export function WebhookHelp({ kind, url }: WebhookAddress) {
+export function WebhookHelp({ kind, url }: { kind: 'data' | 'image'; url: string | null }) {
     const [isCopied, setIsCopied] = useState(false);
-    const id = useId();
+    const what = kind === 'image' ? 'a picture' : 'data';
+
+    if (url === null) {
+        return (
+            <div className="flex flex-col gap-1.5">
+                <h3 className="font-medium">Webhook address</h3>
+                <p className={muted}>Save this screen to get an address that you can send {what} to.</p>
+            </div>
+        );
+    }
+
     const command =
         kind === 'image'
             ? `curl -H 'Content-Type: image/png' --data-binary @picture.png ${url}`
             : `curl -H 'Content-Type: application/json' -d '{"merge_variables": {"title": "Hello"}}' ${url}`;
 
     return (
-        <div className="flex w-full flex-col gap-1.5">
-            <label htmlFor={id} className="font-medium">
-                Webhook address
-            </label>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <input
-                    id={id}
-                    readOnly
-                    value={url}
-                    onFocus={(event) => event.target.select()}
-                    className={`w-full max-w-prose ${inputStyle}`}
-                />
-                <TextButton
-                    onClick={async () => {
-                        await navigator.clipboard.writeText(url);
-                        setIsCopied(true);
-                    }}
-                >
-                    {isCopied ? 'Copied' : 'Copy'}
-                </TextButton>
-            </div>
-            <p className={`max-w-prose ${muted}`}>
-                {kind === 'image' ? 'Send it a picture' : 'Send it data'}, and keep the address to yourself. For
-                example:
-            </p>
+        <div className="flex flex-col gap-3">
+            <Field label="Webhook address" hint={`Send it ${what}, and keep the address to yourself. For example:`}>
+                {(props) => (
+                    <div className="flex gap-2">
+                        <input
+                            {...props}
+                            readOnly
+                            value={url}
+                            onFocus={(event) => event.target.select()}
+                            className={`min-w-0 grow ${inputStyle}`}
+                        />
+                        <Button
+                            type="button"
+                            look="secondary"
+                            onClick={async () => {
+                                await navigator.clipboard.writeText(url);
+                                setIsCopied(true);
+                            }}
+                        >
+                            {isCopied ? 'Copied' : 'Copy'}
+                        </Button>
+                    </div>
+                )}
+            </Field>
             <pre className="rounded-lg bg-stone-100 p-3 text-xs wrap-anywhere whitespace-pre-wrap dark:bg-stone-950">
                 {command}
             </pre>
         </div>
+    );
+}
+
+/** What a plugin shows with its default settings. */
+export function PluginThumbnail({ name, isBlocked = false }: { name: string; isBlocked?: boolean }) {
+    // There's no picture while it has nothing to show...
+    const [hasFailed, setHasFailed] = useState(false);
+
+    return (
+        <span className="flex aspect-5/3 items-center justify-center overflow-hidden bg-white text-stone-400">
+            {isBlocked ? (
+                <span className="flex flex-col items-center gap-1.5 text-xs text-stone-500">
+                    <ShieldAlert className="size-5" />
+                    Asks for permission
+                </span>
+            ) : hasFailed ? (
+                <ImageOff className="size-6" />
+            ) : (
+                <img
+                    src={`/api/previews/${name}`}
+                    alt=""
+                    loading="lazy"
+                    onError={() => setHasFailed(true)}
+                    className="h-full w-full object-contain"
+                />
+            )}
+        </span>
+    );
+}
+
+export function PluginPicker({
+    plugins,
+    withPictures = true,
+    onChoose,
+}: {
+    plugins: CatalogueEntry[];
+    withPictures?: boolean;
+    onChoose: (plugin: CatalogueEntry) => void;
+}) {
+    const [query, setQuery] = useState('');
+    const wanted = query.trim().toLowerCase();
+    const found = plugins.filter(({ name }) => `${name} ${describePlugin(name)}`.toLowerCase().includes(wanted));
+
+    return (
+        <>
+            <div className="relative">
+                <Search className={`pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 ${muted}`} />
+                <input
+                    aria-label="Search plugins"
+                    placeholder="Search plugins"
+                    autoComplete="off"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    className={`w-full ${inputStyle} pl-9`}
+                />
+            </div>
+            {found.length === 0 && <p className={muted}>No plugin has that name.</p>}
+            <ul className={withPictures ? 'grid grid-cols-2 gap-3' : 'flex flex-col gap-2'}>
+                {found.map((plugin) => (
+                    <li key={plugin.name}>
+                        <button
+                            type="button"
+                            onClick={() => onChoose(plugin)}
+                            className="flex w-full cursor-pointer flex-col overflow-clip rounded-lg text-left ring-1 ring-stone-900/15 hover:ring-2 hover:ring-stone-900 dark:ring-white/20 dark:hover:ring-stone-100"
+                        >
+                            {withPictures && (
+                                <PluginThumbnail name={plugin.name} isBlocked={plugin.permission_request !== null} />
+                            )}
+                            <span
+                                className={`w-full px-3 py-2 font-medium wrap-anywhere ${withPictures ? 'border-t border-stone-900/10 dark:border-white/10' : ''}`}
+                            >
+                                {describePlugin(plugin.name)}
+                            </span>
+                        </button>
+                    </li>
+                ))}
+            </ul>
+        </>
     );
 }

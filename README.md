@@ -45,13 +45,13 @@ Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone
 
 ### Playlists
 
-Each device has a playlist, and moves on to the next screen every time it checks in. Open **Playlist** under a device to add, order, hide and duplicate its screens. A new device starts with the `DISPLAY_PLUGIN` plugin, `clock` unless you change it, and a screen you add shows at the next check-in, ahead of the rest.
+Each device has a playlist, and moves on to the next screen every time it checks in. Open **Screens** under a device to add, order, hide and duplicate them. A new device starts with the `DISPLAY_PLUGIN` plugin, `clock` unless you change it, and a screen you add shows at the next check-in, ahead of the rest.
 
-A screen holds one [plugin](#plugins), or is split into halves and quarters with a plugin in each. Each place has its own settings, so a playlist can show the weather in two cities.
+A screen holds one [plugin](#plugins), or is split into halves and quarters with a plugin in each. To build one, select **New screen**, pick a layout and choose what goes in each part. Select a part to change its settings, and the preview shows what the device would. Nothing changes until you save. Each part has its own settings, so one screen can show the weather in two cities.
 
-**Refresh now** fetches a screen's data again without waiting. The device shows it the next time it checks in.
+Select **Fetch new data** in a screen's menu to get its data again without waiting. The device shows it the next time it checks in.
 
-Under **Schedule** you can choose:
+Under **Schedule**, in the same menu, you can choose:
 
 - How long a screen stays, from five minutes to a day, instead of the device's refresh rate.
 - The days, times and dates it can show. Dates can repeat every year.
@@ -71,9 +71,9 @@ A click of the button shows the next screen. Under **Button**, choose what a dou
 
 **Show the next page** brings up the items a list had no room for, which a number such as "1/6" beside a title points out, and starts again after the last. On a split screen, every part turns together, and shorter ones stay on their last page. The next refresh goes back to the first.
 
-Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped, which leaves photos alone. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
+Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped, which leaves photos alone. One screen can look different: choose how when you edit it. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
 
-To show a line above each screen with when it was last updated, the Wi-Fi signal and the battery, turn on **Show a status bar**. Choose the [widgets](#status-bar-widgets) on each side below it, and select **Settings** beside one to change what it shows. One screen can differ, under **Display** in the playlist. **Last updated** is when the oldest data on the screen was fetched, and plugins leave out their own times while it's there. A screen with a status bar doesn't wait for new data, because the bar changes sooner.
+To show a line above each screen with when it was last updated, the Wi-Fi signal and the battery, open **Status bar** under the device and turn it on. Choose the [widgets](#status-bar-widgets) on each side, and select one to change what it shows. You can turn the bar on or off for one screen when you edit it. **Last updated** is when the oldest data on the screen was fetched, and plugins leave out their own times while it's there. A screen with a status bar doesn't wait for new data, because the bar changes sooner.
 
 Grays make text smoother, but a TRMNL OG flashes for every screen that has them. Turn on **Black and white after a button press** to skip that flash while you're waiting, and get the grays back at the next scheduled refresh. The firmware only does this when the device refreshes at least every 30 minutes.
 
@@ -96,7 +96,7 @@ Until you set `MAIL_MAILER`, emails go to the server's log. Choose which ones yo
 
 Changes to settings apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
-To show the same thing on a tablet or a spare monitor, select **Mirror** above the device's last screen. For other software, such as a browser extension, request `/api/display/current` with the device's API key in an `Access-Token` header. No page shows that key, because there's no login yet. This doesn't move the playlist on.
+To show the same thing on a tablet or a spare monitor, select **Mirror** in the device's menu. For other software, such as a browser extension, request `/api/display/current` with the device's API key in an `Access-Token` header. No page shows that key, because there's no login yet. This doesn't move the playlist on.
 
 There's no login yet, so anyone who can open the server can change these, and allow, install and remove plugins.
 
@@ -128,11 +128,11 @@ Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed fro
 - `wikipedia` shows Wikipedia's featured article each day.
 - `year-progress` shows how much of the year has passed, and the year can start in any month.
 
-To change a plugin's place, user or other options, or how often it fetches new data, select **Settings** on its screen in a playlist.
+To change a plugin's place, user or other options, or how often it fetches new data, edit its screen and select the plugin.
 
 ### Installing plugins
 
-To add a plugin someone else made, select **Install a plugin** on the **Plugins** page and enter its GitHub repository, such as `someone/trains`. If the repository has several plugins, choose one, or enter its folder too, as in `someone/plugins/trains`. You see the latest release's permissions and code before anything is saved. Read both, because installing allows what the plugin asks for.
+To add a plugin someone else made, select **Install** on the **Plugins** page and enter its GitHub repository, such as `someone/trains`. If the repository has several plugins, choose one, or enter its folder too, as in `someone/plugins/trains`. You see the latest release's permissions and code before anything is saved. Read both, because installing allows what the plugin asks for.
 
 Ferropaper stores the code in its database with the release, commit and hash, so a plugin keeps working and stays the same whatever happens on GitHub. It checks the hash each time the plugin runs. Plugins never update themselves: select **Check for updates** to see what changed since your version, then choose whether to update. Playlists keep their settings.
 
@@ -290,7 +290,7 @@ export default definePlugin({
 });
 ```
 
-Each place in a playlist has its own address, shown under **Settings**. Anyone who knows it can change that screen. It accepts what TRMNL's [private plugins](https://docs.trmnl.com/go/private-plugins/webhooks) do:
+Each place in a playlist has its own address, shown when you edit the screen and select the plugin. Anyone who knows it can change that screen. It accepts what TRMNL's [private plugins](https://docs.trmnl.com/go/private-plugins/webhooks) do:
 
 ```shell
 curl -H 'Content-Type: application/json' -d '{"merge_variables": {"title": "Hello"}}' https://ferropaper.example.com/api/webhooks/...
@@ -315,7 +315,7 @@ permissions: {
 
 To contact an address that someone enters in a setting, name the setting in `addresses`, as in `addresses: ['feed']`. The setting needs `format: 'url'`.
 
-When you first add a plugin from `plugins/` to a playlist, the page lists what it asks for. The plugin runs once you select **Allow**, and has to wait again if it later asks for more. Approvals cover the request, not the code, so check a plugin before you replace its file. To take one back, select **Remove** under **Allowed plugins**.
+When you first choose a plugin from `plugins/` for a screen, the builder lists what it asks for. The plugin runs once you select **Allow**, and has to wait again if it later asks for more. Approvals cover the request, not the code, so check a plugin before you replace its file. To take one back, select **Stop allowing** on the **Plugins** page.
 
 Set each secret's value in an environment variable that starts with `PLUGIN_`, here `PLUGIN_OFFICE_TOKEN`. With Docker, also add that variable to `compose.yaml`. If a host uses an unusual port, include it, as in `192.168.1.10:8123`.
 
@@ -341,7 +341,7 @@ This is JSX without React. It has these components, and you can write your own:
 
 Other sizes are in pixels, and a `width` or `height` can also be a percentage such as `"50%"`. `align` is `start`, `center`, `end` or `stretch`, `justify` is `start`, `center`, `end` or `between`, and colors are `black` or `white`. The pixel font is sharpest at multiples of 8.
 
-To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter, and `page=2` for the second page. Reload after you save the file; there's no need to rebuild. If a plugin in a playlist fails, the playlist shows where. When it can't get its data, Ferropaper tries again after a minute, then waits twice as long each time, up to an hour. **Refresh now** tries straight away.
+To see what a plugin draws, open `/api/previews/` followed by its name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter, and `page=2` for the second page. Reload after you save the file; there's no need to rebuild. If a plugin in a playlist fails, the playlist shows where. When it can't get its data, Ferropaper tries again after a minute, then waits twice as long each time, up to an hour. **Fetch new data** tries straight away.
 
 ### Publishing a plugin
 

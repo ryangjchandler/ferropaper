@@ -78,3 +78,7 @@
 .editor .tok-propertyName {
     @apply text-amber-800 dark:text-amber-300;
 }
+
+html:has(dialog[open]) {
+    overflow: hidden;
+}

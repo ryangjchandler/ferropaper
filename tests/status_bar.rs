@@ -34,9 +34,9 @@ impl Tester {
             .await;
         app.post(device.url("playlist-items"))
             .from("/")
-            .form([("layout", "full"), ("plugins[]", "black")])
+            .form([("layout", "full"), ("slots[0][plugin]", "black")])
             .await
-            .assert_redirect_back_without_errors();
+            .assert_redirect_to(device.url("playlist"));
 
         device
     }
@@ -119,7 +119,14 @@ async fn a_status_bar_sits_above_the_screens_that_want_one(app: Application) {
 
     let item = device.items().await[0]["id"].clone();
     device
-        .put(&format!("playlist-items/{item}/look"), &[("shows_status_bar", "false")])
+        .put(
+            &format!("playlist-items/{item}"),
+            &[
+                ("layout", "full"),
+                ("slots[0][plugin]", "black"),
+                ("look[shows_status_bar]", "false"),
+            ],
+        )
         .await
         .assert_redirect_back_without_errors();
     assert!(is(&device.screen().await[0], 0));
@@ -164,38 +171,38 @@ async fn anyone_can_write_a_widget(app: Application) {
     .await;
 
     // One that has no screen can't go in a playlist...
-    let playlist = app.get(device.url("playlist")).await;
-    let plugins = playlist.assert_inertia().prop("plugins").unwrap().clone();
-    assert!(plugins.as_array().unwrap().contains(&json!("both")));
-    assert!(!plugins.as_array().unwrap().contains(&json!("wide")));
+    let builder = app.get(device.url("playlist-items/create")).await;
+    let catalogue = builder.assert_inertia().prop("catalogue").unwrap().clone();
+    let is_screen = |name: &str| {
+        let mut plugins = catalogue.as_array().unwrap().iter();
+        plugins.find(|plugin| plugin["name"] == name).unwrap()["is_screen"].clone()
+    };
+    assert_eq!((is_screen("both"), is_screen("wide")), (json!(true), json!(false)));
     app.post(device.url("playlist-items"))
         .from("/")
-        .form([("layout", "full"), ("plugins[]", "wide")])
+        .form([("layout", "full"), ("slots[0][plugin]", "wide")])
         .await
-        .assert_redirect_back_with_errors(&["plugins"]);
+        .assert_redirect_back_with_errors(&["slots"]);
     // ...nor can a screen go in the status bar.
     device
         .put("status-bar", &[("left[0][plugin]", "black")])
         .await
         .assert_redirect_back_with_errors(&["left"]);
 
+    let bar = [
+        ("left[0][plugin]", "broken"),
+        ("left[1][plugin]", "wide"),
+        ("right[0][plugin]", "wide"),
+        ("right[1][plugin]", "both"),
+    ];
     device
-        .put(
-            "status-bar",
-            &[
-                ("left[0][plugin]", "broken"),
-                ("left[1][plugin]", "wide"),
-                ("right[0][plugin]", "wide"),
-                ("right[1][plugin]", "both"),
-            ],
-        )
+        .put("status-bar", &bar)
         .await
         .assert_redirect_back_without_errors();
-    let page = app.get(device.url("settings")).await;
-    let page = page.assert_inertia().load_deferred_props().await;
+    let preview = app.post(device.url("status-bar/previews")).form(bar).await;
     // Those that work still show...
     assert_eq!(
-        page.prop("bar_preview").unwrap()["problems"],
+        preview.assert_ok().json()["problems"],
         json!([
             { "plugin": "broken", "message": "broken.tsx:1:45: nope is not defined", "is_skip": false },
             { "plugin": "wide", "message": "There's no room for it in the status bar", "is_skip": true },
@@ -208,14 +215,11 @@ async fn anyone_can_write_a_widget(app: Application) {
     assert_eq!(editor.prop("run").unwrap()["messages"][0]["text"], "undefined 80 -58");
 
     app.delete("/custom-plugins/wide").from("/").await;
-    let page = app.get(device.url("settings")).await;
-    assert_eq!(
-        page.assert_inertia().prop("status_bar").unwrap(),
-        &json!({
-            "left": [{ "plugin": "broken", "settings": [] }],
-            "right": [{ "plugin": "both", "settings": [] }],
-        })
-    );
+    app.get(device.url("status-bar"))
+        .await
+        .assert_inertia()
+        .equals("left", json!([{ "plugin": "broken", "settings": {} }]))
+        .equals("right", json!([{ "plugin": "both", "settings": {} }]));
 }
 
 #[laravel::test]
@@ -237,9 +241,9 @@ async fn the_status_bar_says_how_old_the_data_is(app: Application) {
         .await;
     app.post(device.url("playlist-items"))
         .from("/")
-        .form([("layout", "full"), ("plugins[]", "news")])
+        .form([("layout", "full"), ("slots[0][plugin]", "news")])
         .await
-        .assert_redirect_back_without_errors();
+        .assert_redirect_to(device.url("playlist"));
 
     // The plugin says it, until the status bar does...
     assert!(is(&device.screen().await[100], 0));
@@ -268,33 +272,32 @@ async fn each_widget_has_its_own_settings(app: Application) {
         widget: (_, { settings: { name, loud } }) => { throw new Error(`${name} ${loud}`); },
     });";
     write("greeting", greeting).await;
-    let page = async || app.get(device.url("settings")).await;
     let values = async || {
-        let bar = page().await.assert_inertia().prop("status_bar").unwrap().clone();
-        let names = bar["left"].as_array().unwrap().iter();
+        let page = app.get(device.url("status-bar")).await;
+        let left = page.assert_inertia().prop("left").unwrap().clone();
 
-        names
-            .map(|widget| widget["settings"][0]["value"].clone())
+        left.as_array()
+            .unwrap()
+            .iter()
+            .map(|widget| widget["settings"]["name"].clone())
             .collect::<Vec<Value>>()
     };
 
     // The same widget can be there twice, and one that was just added has its defaults...
+    let bar = [
+        ("left[0][plugin]", "greeting"),
+        ("left[0][settings][name]", "Ada"),
+        ("left[1][plugin]", "greeting"),
+        ("left[1][settings][name]", "Grace"),
+        ("left[1][settings][loud]", "true"),
+        ("left[2][plugin]", "greeting"),
+    ];
     device
-        .put(
-            "status-bar",
-            &[
-                ("left[0][plugin]", "greeting"),
-                ("left[0][settings][name]", "Ada"),
-                ("left[1][plugin]", "greeting"),
-                ("left[1][settings][name]", "Grace"),
-                ("left[1][settings][loud]", "true"),
-                ("left[2][plugin]", "greeting"),
-            ],
-        )
+        .put("status-bar", &bar)
         .await
         .assert_redirect_back_without_errors();
-    let shown = page().await.assert_inertia().load_deferred_props().await;
-    let problems = shown.prop("bar_preview").unwrap()["problems"].clone();
+    let preview = app.post(device.url("status-bar/previews")).form(bar).await;
+    let problems = preview.assert_ok().json()["problems"].clone();
     let messages: Vec<&str> = problems
         .as_array()
         .unwrap()

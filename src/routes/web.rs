@@ -3,9 +3,9 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     custom_plugins, device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies,
-    playlist_item_looks, playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items,
-    playlist_restorations, playlist_switches, playlists, plugin_approvals, plugins, previews, quiet_hours,
-    refresh_rate, saved_playlists, smart_skip, status_bars, timelines,
+    playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items, playlist_restorations,
+    playlist_switches, playlists, plugin_approvals, plugins, previews, quiet_hours, refresh_rate, saved_playlists,
+    smart_skip, status_bars, timelines,
 };
 
 pub fn routes(route: &mut Router) {
@@ -16,7 +16,18 @@ pub fn routes(route: &mut Router) {
     route.delete("/devices/{device:friendly_id}", device_settings::destroy);
     route.put("/devices/{device:friendly_id}/name", device_settings::update_name);
     route.put("/devices/{device:friendly_id}/size", device_settings::update_size);
+    route.get("/devices/{device:friendly_id}/status-bar", status_bars::show);
     route.put("/devices/{device:friendly_id}/status-bar", status_bars::update);
+    // Drawing something runs its plugins, which can make requests...
+    route
+        .post("/devices/{device:friendly_id}/screen-previews", previews::screen)
+        .middleware(Throttle::per_minute(120).bucket("previews"));
+    route
+        .post(
+            "/devices/{device:friendly_id}/status-bar/previews",
+            previews::status_bar,
+        )
+        .middleware(Throttle::per_minute(120).bucket("previews"));
     route.put("/devices/{device:friendly_id}/refresh-rate", refresh_rate::update);
     route.put("/devices/{device:friendly_id}/quiet-hours", quiet_hours::update);
     route.delete("/devices/{device:friendly_id}/quiet-hours", quiet_hours::destroy);
@@ -31,13 +42,14 @@ pub fn routes(route: &mut Router) {
         .prefix("/devices/{device:friendly_id}/playlist-items")
         .scope_bindings()
         .group(|route| {
+            route.get("/create", playlist_items::create);
             route.post("/", playlist_items::store);
+            route.get("/{playlist_item}/edit", playlist_items::edit);
             route.put("/{playlist_item}", playlist_items::update);
             route.delete("/{playlist_item}", playlist_items::destroy);
             route.put("/{playlist_item}/position", playlist_items::reposition);
             route.post("/{playlist_item}/refreshes", playlist_item_refreshes::store);
             route.put("/{playlist_item}/schedule", playlist_item_schedules::update);
-            route.put("/{playlist_item}/look", playlist_item_looks::update);
             route.put("/{playlist_item}/visibility", playlist_item_visibility::update);
             route.post("/{playlist_item}/copies", playlist_item_copies::store);
             route.get("/{playlist_item}/preview", previews::item);

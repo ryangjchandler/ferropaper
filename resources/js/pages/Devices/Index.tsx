@@ -1,5 +1,8 @@
 import { Link, usePoll } from '@inertiajs/react';
-import { DeviceNavigation, formatDuration, muted, Page } from '@/ui';
+import { History, Maximize2, MonitorPlay, ScrollText } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { DeviceFrame } from '@/screens';
+import { buttonStyle, card, formatDuration, Menu, menuItem, muted, Page, PageHeader, panel } from '@/ui';
 
 interface Screen {
     width: number;
@@ -73,99 +76,145 @@ export default function Index({ devices, server_url }: { devices: Device[]; serv
 
     return (
         <Page title="Devices">
-            {devices.length === 0 && <NoDevices serverUrl={server_url} />}
-            {devices.map((device) => (
-                <DevicePreview key={device.friendly_id} device={device} />
-            ))}
+            <PageHeader title="Devices" />
+            {devices.length === 0 ? (
+                <NoDevices serverUrl={server_url} />
+            ) : (
+                <ul className="grid gap-6 lg:grid-cols-[repeat(auto-fit,minmax(28rem,1fr))]">
+                    {devices.map((device) => (
+                        <DeviceCard key={device.friendly_id} device={device} />
+                    ))}
+                </ul>
+            )}
         </Page>
     );
 }
 
-function DevicePreview({ device }: { device: Device }) {
+/** Puts the details beside the screen when there's only one device, and below it otherwise. */
+function DeviceCard({ device }: { device: Device }) {
     const url = `/devices/${device.friendly_id}`;
+    const { width, height, last_screen_url: screenUrl } = device;
+    const model = device.model && (modelNames[device.model] ?? device.model);
 
     return (
-        <section aria-labelledby={device.friendly_id} className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <div className="flex flex-col gap-x-4 sm:flex-row sm:items-baseline">
-                    <h2 id={device.friendly_id} className="text-lg font-medium">
-                        {device.name}
-                    </h2>
-                    <Hardware device={device} />
-                </div>
-                <div className="flex items-center gap-5 text-sm">
-                    <Battery device={device} />
-                    {device.wifi_signal !== null && <WifiSignal signal={device.wifi_signal} />}
-                </div>
-            </div>
+        // Lets the menu reach past its card...
+        <li className={`@container ${card} overflow-visible!`}>
+            <article aria-labelledby={device.friendly_id} className="flex h-full flex-col @4xl:flex-row">
+                <Link
+                    href={`${url}/playlist`}
+                    aria-label={`Screens on ${device.name}`}
+                    className="flex min-w-0 items-center rounded-t-xl bg-stone-200/60 p-4 sm:p-8 @4xl:grow @4xl:rounded-tr-none @4xl:rounded-bl-xl dark:bg-stone-950/60"
+                >
+                    <LastScreen url={screenUrl} screen={device.screen} rotation={device.rotation} />
+                </Link>
+                <div className="flex grow flex-col gap-5 p-5 @4xl:w-72 @4xl:shrink-0 @4xl:grow-0">
+                    <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-col gap-1">
+                            <h2 id={device.friendly_id} className="font-serif text-2xl wrap-anywhere">
+                                {device.name}
+                            </h2>
+                            <Presence device={device} />
+                        </div>
+                        <Menu label={`More for ${device.name}`}>
+                            {device.seconds_since_seen !== null && (
+                                <Link href={`${url}/timeline`} {...menuItem}>
+                                    <History />
+                                    Timeline
+                                </Link>
+                            )}
+                            <Link href={`${url}/logs`} {...menuItem}>
+                                <ScrollText />
+                                Logs
+                            </Link>
+                            {screenUrl && (
+                                <>
+                                    <a href={`${url}/mirror`} target="_blank" rel="noreferrer" {...menuItem}>
+                                        <MonitorPlay />
+                                        Mirror
+                                    </a>
+                                    <a href={screenUrl} target="_blank" rel="noreferrer" {...menuItem}>
+                                        <Maximize2 />
+                                        Open full size
+                                    </a>
+                                </>
+                            )}
+                        </Menu>
+                    </div>
 
-            <LastScreen
-                name={device.last_screen_name}
-                url={device.last_screen_url}
-                mirrorUrl={`${url}/mirror`}
-                screen={device.screen}
-                rotation={device.rotation}
-            />
+                    <dl className="flex flex-col gap-2.5">
+                        <Detail label="Showing">{device.last_screen_name}</Detail>
+                        <Detail label="Next check-in">{device.asleep_until ?? device.next_check_in}</Detail>
+                        <Detail label="Battery">
+                            {device.battery_percent !== null && <Battery device={device} />}
+                        </Detail>
+                        <Detail label="Wi-Fi">
+                            {device.wifi_signal !== null && <WifiSignal signal={device.wifi_signal} />}
+                        </Detail>
+                        <Detail label="Model">{model}</Detail>
+                        <Detail label="Resolution">{width && height && `${width} × ${height}`}</Detail>
+                        <Detail label="Firmware">{device.firmware_version}</Detail>
+                    </dl>
 
-            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2.5 text-sm">
-                <p>
-                    {describeStatus(device)}{' '}
-                    {device.seconds_since_seen !== null && (
-                        <Link href={`${url}/timeline`} className="underline underline-offset-4">
-                            Why?
+                    <div className="mt-auto flex gap-2">
+                        <Link href={`${url}/playlist`} className={`grow ${buttonStyle()}`}>
+                            Screens
                         </Link>
-                    )}
-                </p>
-                <DeviceNavigation url={url} />
-            </div>
-        </section>
+                        <Link href={`${url}/settings`} className={`grow ${buttonStyle('secondary')}`}>
+                            Settings
+                        </Link>
+                    </div>
+                </div>
+            </article>
+        </li>
     );
 }
 
-function Hardware({ device }: { device: Device }) {
-    const details = [
-        { key: 'model', value: device.model && (modelNames[device.model] ?? device.model) },
-        { key: 'resolution', value: device.width && device.height && `${device.width} × ${device.height}` },
-        { key: 'firmware', value: device.firmware_version && `Firmware ${device.firmware_version}` },
-    ].filter(({ value }) => value);
-
-    if (details.length === 0) return null;
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+    if (!children) return null;
 
     return (
-        <ul className="flex text-sm text-stone-600 dark:text-stone-400">
-            {details.map(({ key, value }) => (
-                <li
-                    key={key}
-                    className={`not-first:before:mx-2 not-first:before:content-['·'] ${key === 'firmware' ? 'max-sm:hidden' : ''}`}
-                >
-                    {value}
-                </li>
-            ))}
-        </ul>
+        <div className="flex justify-between gap-4">
+            <dt className={`shrink-0 ${muted}`}>{label}</dt>
+            <dd className="min-w-0 text-right wrap-anywhere">{children}</dd>
+        </div>
+    );
+}
+
+/** Whether the device is there. */
+function Presence({ device }: { device: Device }) {
+    const [color, status] =
+        device.seconds_since_seen === null
+            ? ['bg-stone-400', 'Hasn’t asked for a screen yet']
+            : device.is_overdue
+              ? ['bg-red-600', `May be offline, seen ${formatDuration(device.seconds_since_seen)} ago`]
+              : device.asleep_until !== null
+                ? ['bg-sky-600', `Asleep until ${device.asleep_until}`]
+                : ['bg-emerald-600', `Seen ${formatDuration(device.seconds_since_seen)} ago`];
+
+    return (
+        <p className={`flex items-center gap-2 ${muted}`}>
+            <span className={`size-2 shrink-0 rounded-full ${color}`} />
+            {status}
+        </p>
     );
 }
 
 function Battery({ device }: { device: Device }) {
-    if (device.battery_percent === null) return null;
-
-    const percent = device.battery_percent;
+    const percent = device.battery_percent ?? 0;
     const isLow = percent <= 15 && !device.is_charging;
     const voltage = device.battery_voltage === null ? '' : ` (${device.battery_voltage.toFixed(2)} V)`;
 
     return (
         <div
             title={`About ${percent}%${voltage}`}
-            className={`flex items-center gap-2 ${isLow ? 'text-red-700 dark:text-red-400' : ''}`}
+            className={`flex items-center justify-end gap-2 ${isLow ? 'text-red-700 dark:text-red-400' : ''}`}
         >
             <svg viewBox="0 0 28 14" aria-hidden="true" className="h-3.5 w-7">
                 <rect x="0.75" y="0.75" width="23.5" height="12.5" rx="3.25" fill="none" stroke="currentColor" />
                 <path d="M26 4.5v5a2.5 2.5 0 0 0 0-5z" fill="currentColor" />
                 <rect x="2.5" y="2.5" width={Math.max(1, percent * 0.2)} height="9" rx="1.5" fill="currentColor" />
             </svg>
-            <span>
-                <span className="sr-only">Battery </span>
-                {percent}%{device.is_charging && ', charging'}
-            </span>
+            {percent}%{device.is_charging && ', charging'}
         </div>
     );
 }
@@ -175,7 +224,7 @@ function WifiSignal({ signal }: { signal: number }) {
         signal >= -60 ? [3, 'Strong'] : signal >= -70 ? [2, 'Good'] : signal >= -80 ? [1, 'Fair'] : [0, 'Weak'];
 
     return (
-        <div title={`${signal} dBm`} className="flex items-center gap-2">
+        <div title={`${signal} dBm`} className="flex items-center justify-end gap-2">
             <svg viewBox="0 -1 20 17" aria-hidden="true" className="h-4.25 w-5">
                 <circle cx="10" cy="13.5" r="1.75" fill="currentColor" />
                 <g fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
@@ -186,99 +235,42 @@ function WifiSignal({ signal }: { signal: number }) {
                     )}
                 </g>
             </svg>
-            <span>
-                <span className="sr-only">Wi-Fi </span>
-                {strength}
-            </span>
+            {strength}
         </div>
     );
 }
 
-function LastScreen({
-    name,
-    url,
-    mirrorUrl,
-    screen,
-    rotation,
-}: {
-    name: string | null;
-    url: string | null;
-    mirrorUrl: string;
-    screen: Screen;
-    rotation: number;
-}) {
+function LastScreen({ url, screen, rotation }: { url: string | null; screen: Screen; rotation: number }) {
     const isSideways = rotation % 180 !== 0;
 
     return (
-        <figure className="flex flex-col gap-2">
-            <figcaption className="flex items-baseline justify-between gap-4 text-sm">
-                <span className={muted}>Last sent{name && `: ${name}`}</span>
-                {url && (
-                    <span className="flex gap-5">
-                        <a href={mirrorUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-                            Mirror
-                        </a>
-                        <a href={url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-                            Open full size
-                        </a>
-                    </span>
+        <DeviceFrame {...screen}>
+            <div className="@container-size flex h-full w-full items-center justify-center">
+                {url ? (
+                    <img
+                        src={url}
+                        alt="The last screen this device was sent"
+                        // Turned back the way someone looking at the device sees it...
+                        style={{ rotate: `${-rotation}deg` }}
+                        className={`max-w-none shrink-0 ${isSideways ? 'h-[100cqw] w-[100cqh]' : 'h-[100cqh] w-[100cqw]'}`}
+                    />
+                ) : (
+                    <p className="px-4 text-center text-stone-600">Nothing sent yet</p>
                 )}
-            </figcaption>
-            <div
-                className={`rounded-xl bg-white p-3 pb-6 shadow-sm ring-1 ring-stone-900/10 sm:rounded-2xl sm:p-5 sm:pb-10 ${isSideways ? 'w-full max-w-lg self-center' : ''}`}
-            >
-                <div
-                    className="@container-size flex items-center justify-center overflow-hidden ring-1 ring-stone-900/20"
-                    style={{ aspectRatio: `${screen.width} / ${screen.height}` }}
-                >
-                    {url ? (
-                        <img
-                            src={url}
-                            alt="The last screen this device was sent"
-                            // Turned back the way someone looking at the device sees it...
-                            style={{ rotate: `${-rotation}deg` }}
-                            className={`max-w-none shrink-0 ${isSideways ? 'h-[100cqw] w-[100cqh]' : 'h-[100cqh] w-[100cqw]'}`}
-                        />
-                    ) : (
-                        <p className="px-4 text-center text-sm text-stone-600">Nothing sent yet</p>
-                    )}
-                </div>
             </div>
-        </figure>
+        </DeviceFrame>
     );
 }
 
 function NoDevices({ serverUrl }: { serverUrl: string }) {
     return (
-        <section className="flex flex-col gap-2">
-            <h2 className="text-lg font-medium">No devices yet</h2>
-            <p className="max-w-prose text-stone-600 dark:text-stone-400">
+        <section className={`flex flex-col gap-2 ${panel}`}>
+            <h2 className="text-base font-medium">Connect your first device</h2>
+            <p className={`max-w-prose ${muted}`}>
                 In your TRMNL&apos;s Wi-Fi setup page, open Advanced Settings, then Server, and enter{' '}
                 <span className="font-medium text-stone-900 dark:text-stone-100">{serverUrl.replace(/\/$/, '')}</span>.
                 Its screen appears here once it connects.
             </p>
         </section>
     );
-}
-
-function describeStatus(device: Device): string {
-    if (device.seconds_since_seen === null) {
-        return 'Registered, but it hasn’t asked for a screen yet.';
-    }
-
-    const seen = formatDuration(device.seconds_since_seen);
-
-    if (device.asleep_until !== null) {
-        return `Asleep until ${device.asleep_until}. Checked in ${seen} ago.`;
-    }
-
-    if (device.is_overdue) {
-        return `Last checked in ${seen} ago, so it may be offline.`;
-    }
-
-    if (device.next_check_in !== null) {
-        return `Checked in ${seen} ago. Next due at ${device.next_check_in}.`;
-    }
-
-    return `Checked in ${seen} ago.`;
 }
