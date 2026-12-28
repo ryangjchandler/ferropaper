@@ -65,11 +65,14 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
                 "always_refreshes_fully": device.always_refreshes_fully,
                 "temperature_profile": device.temperature_profile,
                 "updates_firmware": device.updates_firmware,
+                "emails_low_battery": device.emails_low_battery,
+                "emails_when_offline": device.emails_when_offline,
             }),
             bit_depths => device.bit_depths(),
             firmware,
             items,
             timezone => display.timezone.clone(),
+            can_email => display.alert_email.is_some(),
         },
     ))
 }
@@ -94,6 +97,8 @@ pub struct UpdateSettings {
     always_refreshes_fully: Option<bool>,
     temperature_profile: Option<TemperatureProfile>,
     updates_firmware: Option<bool>,
+    emails_low_battery: Option<bool>,
+    emails_when_offline: Option<bool>,
 }
 
 pub async fn update(mut device: Device, Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redirect> {
@@ -125,6 +130,8 @@ pub async fn update(mut device: Device, Valid(form): Valid<UpdateSettings>) -> l
         always_refreshes_fully: form.always_refreshes_fully.unwrap_or(device.always_refreshes_fully),
         temperature_profile: form.temperature_profile.unwrap_or(device.temperature_profile),
         updates_firmware: form.updates_firmware.unwrap_or(device.updates_firmware),
+        emails_low_battery: form.emails_low_battery.unwrap_or(device.emails_low_battery),
+        emails_when_offline: form.emails_when_offline.unwrap_or(device.emails_when_offline),
     })
     .await?;
 

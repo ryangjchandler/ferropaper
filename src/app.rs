@@ -1,9 +1,10 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::time::ToSpan;
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
-use crate::routes;
+use crate::{mail, routes};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -20,6 +21,12 @@ pub fn configure() -> ApplicationBuilder {
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
                 .health("/up");
+        })
+        .with_ticks(|ticks, _| {
+            ticks
+                .every(5.minutes(), mail::report_offline)
+                .name("report-offline")
+                .when(|host| host.is_server());
         })
         .with_middleware(|middleware, config| {
             // A dev portal ends HTTPS on this machine. Laravel Cloud trusts its own proxies...

@@ -6,6 +6,7 @@ pub mod events;
 mod firmware;
 pub mod http;
 pub mod listeners;
+pub mod mail;
 pub mod models;
 mod playlist;
 pub mod plugins;

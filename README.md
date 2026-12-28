@@ -65,7 +65,7 @@ Devices refresh every five minutes. To change that, choose another time in the d
 
 To save battery overnight, turn on quiet hours. The device refreshes once more after they start, then sleeps until they end, with that screen or a sleep screen showing. Times are in `DISPLAY_TIMEZONE`.
 
-A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network or turn on guest mode. Guest mode shows one screen you choose, and nothing else, until its time is up.
+A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network, turn on guest mode or [email you](#emails) the screen. Guest mode shows one screen you choose, and nothing else, until its time is up.
 
 Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG.
 
@@ -73,7 +73,20 @@ To install new [TRMNL firmware](https://github.com/usetrmnl/trmnl-firmware) as i
 
 A nearly empty battery replaces the playlist with a low battery screen, unless you turn that off.
 
-Changes apply the next time the device checks in. Press the button on the device to make it check in straight away.
+#### Emails
+
+Ferropaper can email you when a device's battery drops below 15%, when it's a day late to check in, or when you ask for its screen with the button. Set `ALERT_EMAIL` to your address and add a [Resend](https://resend.com) account to send from:
+
+```ini
+ALERT_EMAIL=you@example.com
+MAIL_MAILER=resend
+MAIL_FROM_ADDRESS=ferropaper@example.com
+RESEND_API_KEY=...
+```
+
+Until you set `MAIL_MAILER`, emails go to the server's log. Choose which ones you want in each device's **Settings**. Battery emails start switched on.
+
+Changes to settings apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
 To mirror a device in something else, such as a browser extension, request `/api/display/current` with the device's API key in an `Access-Token` header. This doesn't move the playlist on.
 
@@ -158,7 +171,7 @@ Each setting is text, a number, a switch or a list, whichever its `default` is. 
     feed: { label: 'Feed', default: '', optional: true, format: 'url', when: { source: 'other' } },
 ```
 
- If an update removes an option someone chose, that screen goes back to the default. Settings aren't private, so use a [secret](#hosts-and-secrets) for a password or token.
+If an update removes an option someone chose, that screen goes back to the default. Settings aren't private, so use a [secret](#hosts-and-secrets) for a password or token.
 
 ### Sizes and skipping
 

@@ -87,6 +87,18 @@ pub struct Device {
     pub updates_firmware: bool,
     /// When it was last offered new firmware.
     pub firmware_offered_at: Option<Timestamp>,
+    /// Whether to send an email when its battery runs low.
+    #[default]
+    pub emails_low_battery: bool,
+    /// Whether to send an email when it stops checking in.
+    #[default]
+    pub emails_when_offline: bool,
+    /// How many emails its battery has caused since it was last charged.
+    #[default]
+    pub low_battery_emails: i32,
+    pub low_battery_emailed_at: Option<Timestamp>,
+    /// When it was reported missing, until it checks in again.
+    pub offline_emailed_at: Option<Timestamp>,
     /// When it should check in next, going by what it was told last time.
     pub due_at: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -314,6 +326,7 @@ impl Device {
                 .map(|signal| signal as i32),
             firmware_version: request.header("fw-version").map(str::to_owned),
             last_seen_at: laravel::now(),
+            offline_emailed_at: None,
         })
         .await
     }

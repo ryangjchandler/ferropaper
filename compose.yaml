@@ -13,6 +13,11 @@ services:
             APP_URL: ${APP_URL:-http://localhost:8000}
             DISPLAY_TIMEZONE: ${DISPLAY_TIMEZONE:-UTC}
             DISPLAY_PLUGIN: ${DISPLAY_PLUGIN:-clock}
+            # To send emails about your devices, set MAIL_MAILER to resend.
+            ALERT_EMAIL: ${ALERT_EMAIL:-}
+            MAIL_MAILER: ${MAIL_MAILER:-log}
+            MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-hello@example.com}
+            RESEND_API_KEY: ${RESEND_API_KEY:-}
             # A plugin's secrets each need a line here.
             PLUGIN_GITHUB_TOKEN: ${PLUGIN_GITHUB_TOKEN:-}
             DB_CONNECTION: mysql

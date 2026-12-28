@@ -1,0 +1,9 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>{{ device }} needs charging</h1>
+    <p>Its battery is at {{ percent }}%. Plug it in soon to keep it running.</p>
+
+    {{ mail.button("Open settings", url) }}
+{% endblock %}

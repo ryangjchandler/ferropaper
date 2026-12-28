@@ -1,0 +1,10 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>{{ device }} has stopped checking in</h1>
+    <p>It was last seen on {{ last_seen }}. Its battery may be empty, or it may have lost its Wi-Fi.</p>
+    <p>Press its button to make it try again. If nothing happens, charge it first.</p>
+
+    {{ mail.button("Open its timeline", url) }}
+{% endblock %}

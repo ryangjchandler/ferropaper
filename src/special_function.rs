@@ -16,6 +16,7 @@ pub enum SpecialFunction {
     Rewind,
     GuestMode,
     ToggleHold,
+    SendToMe,
 }
 
 impl SpecialFunction {
@@ -38,6 +39,7 @@ impl SpecialFunction {
             Self::Sleep => Some("sleep"),
             Self::AddWifi => Some("add_wifi"),
             Self::RestartPlaylist => Some("restart_playlist"),
+            Self::SendToMe => Some("send_to_me"),
             // The firmware can only go back to a screen itself if it still has a copy, but takes a new one this way...
             Self::Rewind | Self::GuestMode | Self::ToggleHold => Some("guest_mode"),
         }
@@ -45,6 +47,9 @@ impl SpecialFunction {
 
     /// Whether the firmware ignores the refresh rate it's sent back, and keeps the one it had.
     pub fn keeps_refresh_rate(self) -> bool {
-        matches!(self, Self::Identify | Self::AddWifi | Self::RestartPlaylist)
+        matches!(
+            self,
+            Self::Identify | Self::AddWifi | Self::RestartPlaylist | Self::SendToMe
+        )
     }
 }

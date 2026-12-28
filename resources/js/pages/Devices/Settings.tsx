@@ -32,6 +32,8 @@ interface Props {
         always_refreshes_fully: boolean;
         temperature_profile: string;
         updates_firmware: boolean;
+        emails_low_battery: boolean;
+        emails_when_offline: boolean;
     };
     /** The bits for each pixel to choose from. */
     bit_depths: number[];
@@ -39,6 +41,8 @@ interface Props {
     firmware: Firmware | null;
     items: { id: number; title: string }[];
     timezone: string;
+    /** Whether the server knows where to send emails. */
+    can_email: boolean;
 }
 
 interface Firmware {
@@ -79,6 +83,7 @@ const buttonActions = [
     { label: 'Sleep for 8 hours', value: 'sleep' },
     { label: 'Show the device’s ID', value: 'identify' },
     { label: 'Add a Wi-Fi network', value: 'add_wifi' },
+    { label: 'Email me this screen', value: 'send_to_me' },
 ];
 
 const guestTimes = [
@@ -92,7 +97,7 @@ const guestTimes = [
 
 const options = { preserveScroll: true, preserveState: true };
 
-export default function Settings({ device, settings, bit_depths, firmware, items, timezone }: Props) {
+export default function Settings({ device, settings, bit_depths, firmware, items, timezone, can_email }: Props) {
     const url = `/devices/${device.id}`;
     const settingsUrl = `${url}/settings`;
 
@@ -222,7 +227,9 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                     url={settingsUrl}
                     field="special_function"
                     value={settings.special_function}
-                    options={buttonActions}
+                    options={buttonActions.filter(
+                        ({ value }) => can_email || value !== 'send_to_me' || value === settings.special_function,
+                    )}
                 />
                 {settings.special_function === 'guest_mode' && (
                     <>
@@ -267,6 +274,32 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                     field="shows_low_battery_screen"
                     value={settings.shows_low_battery_screen}
                 />
+            </Section>
+
+            <Section title="Emails">
+                {can_email ? (
+                    <>
+                        <SettingSwitch
+                            label="When the battery is low"
+                            hint="Below 15%, then again after 1, 2 and 4 days and so on until it’s charged."
+                            url={settingsUrl}
+                            field="emails_low_battery"
+                            value={settings.emails_low_battery}
+                        />
+                        <SettingSwitch
+                            label="When it stops checking in"
+                            hint="Once it’s a day late."
+                            url={settingsUrl}
+                            field="emails_when_offline"
+                            value={settings.emails_when_offline}
+                        />
+                    </>
+                ) : (
+                    <p className={`max-w-prose ${muted}`}>
+                        Ferropaper can email you when the battery is low or the device stops checking in. To turn this
+                        on, set <code>ALERT_EMAIL</code> on the server.
+                    </p>
+                )}
             </Section>
 
             {firmware && (

@@ -1,0 +1,8 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>{{ device }}</h1>
+    {% if not mail_text %}<p><img src="cid:screen" alt="What {{ device }} was showing" style="max-width: 100%;"></p>{% endif %}
+    <p>Someone asked for this with the button on {{ device }}.</p>
+{% endblock %}

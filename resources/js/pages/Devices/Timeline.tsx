@@ -87,6 +87,7 @@ const buttonActions: Record<string, string> = {
     rewind: 'Asked for the previous screen',
     guest_mode: 'Asked to turn guest mode on or off',
     toggle_hold: 'Asked to keep or stop keeping one screen',
+    send_to_me: 'Asked to email the screen',
 };
 
 function describe({ trigger, special_function, refresh_rate, battery_percent }: CheckIn): string {

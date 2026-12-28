@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::config::display::Display;
 use crate::http::handlers::screens;
+use crate::mail;
 use crate::models::{CheckIn, Device, LogEntry, LogSource};
 use crate::playlist::{self, PassedOver};
 use crate::schedule::Schedule;
@@ -58,6 +59,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
     let woke_on_time = request.header("update-source").is_none_or(|source| source == "timer");
 
     device.check_in(&request).await?;
+    mail::report_low_battery(&display, &mut device, now).await?;
     match function {
         SpecialFunction::GuestMode => {
             // Using it again ends it early...
@@ -87,6 +89,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
     let screen = match function {
         SpecialFunction::Sleep => Screen::new("Asleep", None),
         SpecialFunction::AddWifi => Screen::new("Wi-Fi setup", None),
+        SpecialFunction::SendToMe => Screen::new("The same screen", None),
         SpecialFunction::Identify => identify(&device).await?,
         _ if device.shows_low_battery_screen && device.has_low_battery() => {
             Screen::notice(canvas, "Low battery", "Charge this device soon to keep it running.").await?
@@ -169,6 +172,13 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         )
         .delete()
         .await?;
+
+    if function == SpecialFunction::SendToMe {
+        mail::send_screen(&display, &device)?;
+
+        // The firmware goes back to what it was showing, and expects nothing else...
+        return Ok(Json(json!({ "status": 0, "action": function.action() })));
+    }
 
     let filename = device.last_screen.as_deref().unwrap_or_default();
 
