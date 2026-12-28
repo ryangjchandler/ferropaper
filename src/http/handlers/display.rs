@@ -129,6 +129,25 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         .unwrap_or(refresh_rate);
     let due_at = now.checked_add(i64::from(sleeps_for).seconds())?;
 
+    let firmware = if function == SpecialFunction::None {
+        device.firmware_to_offer(now).await?
+    } else {
+        None
+    };
+    if let Some(firmware) = &firmware {
+        update!(device {
+            firmware_offered_at: now
+        })
+        .await?;
+        LogEntry::record(
+            device.id,
+            LogSource::Device,
+            format!("Offered firmware {}", firmware.version),
+            json!({ "installed": device.firmware_version }),
+        )
+        .await?;
+    }
+
     let image = screen.image.or_else(|| device.last_image.clone());
     device.send(image, asleep_until, due_at).await?;
     create!(CheckIn {
@@ -160,8 +179,10 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         "filename": filename,
         "refresh_rate": refresh_rate,
         "reset_firmware": false,
-        "update_firmware": false,
-        "firmware_url": null,
+        "update_firmware": firmware.is_some(),
+        "firmware_url": firmware.map(|firmware| firmware.url),
+        "maximum_compatibility": device.always_refreshes_fully,
+        "temperature_profile": device.temperature_profile,
         // The device forgets which function it was assigned unless every answer repeats it...
         "special_function": device.special_function,
     })))

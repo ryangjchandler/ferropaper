@@ -6,7 +6,8 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::config::display::Display;
-use crate::models::Device;
+use crate::firmware::Firmware;
+use crate::models::{Device, TemperatureProfile, TextScale};
 use crate::special_function::SpecialFunction;
 
 pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<Page> {
@@ -17,6 +18,28 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
         .iter()
         .map(|item| json!({ "id": item.id, "title": item.title() }))
         .collect();
+
+    let model = device.model.as_deref().unwrap_or_default();
+    let firmware = if Firmware::exists_for(model) {
+        let latest = if device.updates_firmware {
+            Firmware::latest(model).await?
+        } else {
+            None
+        };
+        let is_behind = latest
+            .as_ref()
+            .zip(device.firmware_version.as_ref())
+            .is_some_and(|(latest, installed)| latest.is_newer_than(installed));
+
+        Some(json!({
+            "installed": device.firmware_version,
+            "latest": latest.map(|latest| latest.version),
+            "is_behind": is_behind,
+            "was_offered": device.firmware_offered_at.is_some(),
+        }))
+    } else {
+        None
+    };
 
     Ok(inertia::render(
         "Devices/Settings",
@@ -35,7 +58,16 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
                 "special_function": device.special_function,
                 "guest_item_id": device.guest_item_id,
                 "guest_minutes": device.guest_minutes,
+                "rotation": device.rotation,
+                "bit_depth": device.canvas().bit_depth,
+                "text_scale": device.text_scale,
+                "is_dark": device.is_dark,
+                "always_refreshes_fully": device.always_refreshes_fully,
+                "temperature_profile": device.temperature_profile,
+                "updates_firmware": device.updates_firmware,
             }),
+            bit_depths => device.bit_depths(),
+            firmware,
             items,
             timezone => display.timezone.clone(),
         },
@@ -54,6 +86,14 @@ pub struct UpdateSettings {
     guest_item_id: Option<u64>,
     #[validate(between(5, 1_440))]
     guest_minutes: Option<i32>,
+    #[validate(one_of(["0", "90", "180", "270"]))]
+    rotation: Option<i32>,
+    bit_depth: Option<i32>,
+    text_scale: Option<TextScale>,
+    is_dark: Option<bool>,
+    always_refreshes_fully: Option<bool>,
+    temperature_profile: Option<TemperatureProfile>,
+    updates_firmware: Option<bool>,
 }
 
 pub async fn update(mut device: Device, Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redirect> {
@@ -61,6 +101,13 @@ pub async fn update(mut device: Device, Valid(form): Valid<UpdateSettings>) -> l
         && !device.playlist().await?.iter().any(|item| item.id == id)
     {
         invalid!(guest_item_id => "Choose a screen from this device's playlist.");
+    }
+
+    if form
+        .bit_depth
+        .is_some_and(|depth| !device.bit_depths().contains(&depth))
+    {
+        invalid!(bit_depth => "This device can't show that many grays.");
     }
 
     update!(device {
@@ -71,6 +118,13 @@ pub async fn update(mut device: Device, Valid(form): Valid<UpdateSettings>) -> l
         special_function: form.special_function.unwrap_or(device.special_function),
         guest_item_id: form.guest_item_id.or(device.guest_item_id),
         guest_minutes: form.guest_minutes.unwrap_or(device.guest_minutes),
+        rotation: form.rotation.unwrap_or(device.rotation),
+        bit_depth: form.bit_depth.or(device.bit_depth),
+        text_scale: form.text_scale.unwrap_or(device.text_scale),
+        is_dark: form.is_dark.unwrap_or(device.is_dark),
+        always_refreshes_fully: form.always_refreshes_fully.unwrap_or(device.always_refreshes_fully),
+        temperature_profile: form.temperature_profile.unwrap_or(device.temperature_profile),
+        updates_firmware: form.updates_firmware.unwrap_or(device.updates_firmware),
     })
     .await?;
 

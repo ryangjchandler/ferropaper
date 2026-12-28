@@ -3,6 +3,7 @@ mod battery;
 pub mod config;
 mod console;
 pub mod events;
+mod firmware;
 pub mod http;
 pub mod listeners;
 pub mod models;

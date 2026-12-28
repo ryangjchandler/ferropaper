@@ -65,6 +65,10 @@ To save battery overnight, turn on quiet hours. The device refreshes once more a
 
 A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network or turn on guest mode. Guest mode shows one screen you choose, and nothing else, until its time is up.
 
+Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG.
+
+To install new [TRMNL firmware](https://github.com/usetrmnl/trmnl-firmware) as it comes out, turn on **Update automatically**. This is off until you choose it, and only works for TRMNL's own devices.
+
 A nearly empty battery replaces the playlist with a low battery screen, unless you turn that off.
 
 Changes apply the next time the device checks in. Press the button on the device to make it check in straight away.

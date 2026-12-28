@@ -7,7 +7,7 @@ mod plugin_approval;
 mod user;
 
 pub use check_in::CheckIn;
-pub use device::{Device, DeviceLabel};
+pub use device::{Device, DeviceLabel, TemperatureProfile, TextScale};
 pub use installed_plugin::InstalledPlugin;
 pub use log_entry::{LogEntry, LogSource};
 pub use playlist_item::{Layout, PlaylistItem, Slot};

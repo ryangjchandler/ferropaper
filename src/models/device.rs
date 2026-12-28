@@ -2,14 +2,18 @@ use laravel::http::Request;
 use laravel::model::{HasMany, create, model, update};
 use laravel::prelude::*;
 use laravel::time::{Timestamp, civil::Time};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::battery;
 use crate::config::display::Display;
+use crate::firmware::Firmware;
 use crate::models::{Layout, PlaylistItem, Slot};
 use crate::schedule::Hours;
 use crate::screen::Canvas;
 use crate::special_function::SpecialFunction;
+
+/// The sides a panel can have, in pixels. Devices report their own, so this keeps a wrong one from using up memory.
+const PANEL: std::ops::RangeInclusive<u32> = 100..=3000;
 
 #[model]
 pub struct Device {
@@ -63,6 +67,26 @@ pub struct Device {
     pub shows_sleep_screen: bool,
     #[default]
     pub shows_low_battery_screen: bool,
+    /// How far its screens are turned clockwise, in degrees: 0, 90, 180 or 270.
+    #[default]
+    pub rotation: i32,
+    /// The grays to use, as bits for each pixel, or `None` for what suits the model.
+    pub bit_depth: Option<i32>,
+    #[default]
+    pub text_scale: TextScale,
+    #[default]
+    pub is_dark: bool,
+    /// Whether to flash the whole panel for every image, which some panels need.
+    #[default]
+    pub always_refreshes_fully: bool,
+    /// How the firmware drives the panel. Another profile can help a washed-out one.
+    #[default]
+    pub temperature_profile: TemperatureProfile,
+    /// Whether it's offered new firmware from TRMNL.
+    #[default]
+    pub updates_firmware: bool,
+    /// When it was last offered new firmware.
+    pub firmware_offered_at: Option<Timestamp>,
     /// When it should check in next, going by what it was told last time.
     pub due_at: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -70,6 +94,25 @@ pub struct Device {
 
     #[has_many]
     pub playlist_items: HasMany<PlaylistItem>,
+}
+
+/// How large plugins draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum TextScale {
+    Small,
+    Regular,
+    Large,
+    ExtraLarge,
+}
+
+/// The firmware's names for how it drives a panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum TemperatureProfile {
+    Default,
+    A,
+    B,
 }
 
 /// How pages refer to a device.
@@ -135,8 +178,60 @@ impl Device {
         .await
     }
 
+    /// The image its panel needs, which falls back to the size of a TRMNL OG.
     pub fn canvas(&self) -> Canvas {
-        Canvas::default()
+        let side = |side: Option<i32>| {
+            side.and_then(|side| u32::try_from(side).ok())
+                .filter(|side| PANEL.contains(side))
+        };
+        let (width, height) = side(self.width).zip(side(self.height)).unwrap_or((800, 480));
+        // TRMNL draws 1040 pixels across an X, and other large panels are about as dense...
+        let density = (width.max(height) as f32 / 1040.0).max(1.0);
+        let size = match self.text_scale {
+            TextScale::Small => 0.85,
+            TextScale::Regular => 1.0,
+            TextScale::Large => 1.15,
+            TextScale::ExtraLarge => 1.3,
+        };
+
+        Canvas {
+            width,
+            height,
+            scale: density * size,
+            rotation: self.rotation as u16,
+            bit_depth: self
+                .bit_depth
+                .unwrap_or(if self.model.as_deref() == Some("x") { 4 } else { 1 }) as u8,
+            is_inverted: self.is_dark,
+        }
+    }
+
+    /// The bits for each pixel that its panel can show. The firmware can't draw sixteen grays on an OG.
+    pub fn bit_depths(&self) -> &'static [i32] {
+        match self.model.as_deref() {
+            Some("x" | "m5_papers3" | "lilygo_t5pro" | "reterminal_e1003") => &[1, 2, 4],
+            _ => &[1, 2],
+        }
+    }
+
+    /// Newer firmware to offer it now, if there is any.
+    ///
+    /// The firmware installs whatever it's offered without comparing versions, so an update that doesn't take would
+    /// repeat for ever if this didn't wait a day in between.
+    pub async fn firmware_to_offer(&self, now: Timestamp) -> laravel::Result<Option<Firmware>> {
+        let waits = self
+            .firmware_offered_at
+            .is_some_and(|offered_at| now.as_second() - offered_at.as_second() < 24 * 60 * 60);
+        let (Some(model), Some(installed)) = (&self.model, &self.firmware_version) else {
+            return Ok(None);
+        };
+        if !self.updates_firmware || waits || self.has_low_battery() {
+            return Ok(None);
+        }
+
+        Ok(Firmware::latest(model)
+            .await?
+            .filter(|latest| latest.is_newer_than(installed)))
     }
 
     /// Find the registered device that sent a request, checking its API key.

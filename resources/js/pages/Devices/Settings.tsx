@@ -25,10 +25,50 @@ interface Props {
         special_function: string;
         guest_item_id: number | null;
         guest_minutes: number;
+        rotation: number;
+        bit_depth: number;
+        text_scale: string;
+        is_dark: boolean;
+        always_refreshes_fully: boolean;
+        temperature_profile: string;
+        updates_firmware: boolean;
     };
+    /** The bits for each pixel to choose from. */
+    bit_depths: number[];
+    /** Missing for devices that TRMNL doesn't publish firmware for. */
+    firmware: Firmware | null;
     items: { id: number; title: string }[];
     timezone: string;
 }
+
+interface Firmware {
+    installed: string | null;
+    latest: string | null;
+    is_behind: boolean;
+    was_offered: boolean;
+}
+
+const rotations = [
+    { label: 'Landscape', value: 0 },
+    { label: 'Portrait, turned left', value: 90 },
+    { label: 'Landscape, upside down', value: 180 },
+    { label: 'Portrait, turned right', value: 270 },
+];
+
+const shades: Record<number, string> = { 1: 'Black and white', 2: '4 grays', 4: '16 grays' };
+
+const textScales = [
+    { label: 'Small', value: 'small' },
+    { label: 'Regular', value: 'regular' },
+    { label: 'Large', value: 'large' },
+    { label: 'Extra large', value: 'extra_large' },
+];
+
+const temperatureProfiles = [
+    { label: 'Default', value: 'default' },
+    { label: 'A', value: 'a' },
+    { label: 'B', value: 'b' },
+];
 
 const buttonActions = [
     { label: 'Show the next screen', value: 'none' },
@@ -52,7 +92,7 @@ const guestTimes = [
 
 const options = { preserveScroll: true, preserveState: true };
 
-export default function Settings({ device, settings, items, timezone }: Props) {
+export default function Settings({ device, settings, bit_depths, firmware, items, timezone }: Props) {
     const url = `/devices/${device.id}`;
     const settingsUrl = `${url}/settings`;
 
@@ -80,6 +120,66 @@ export default function Settings({ device, settings, items, timezone }: Props) {
                         </>
                     )}
                 </Form>
+            </Section>
+
+            <Section title="Display">
+                <div className="flex flex-wrap gap-x-6 gap-y-3">
+                    <SettingMenu
+                        label="Hangs in"
+                        url={settingsUrl}
+                        field="rotation"
+                        value={settings.rotation}
+                        options={rotations}
+                    />
+                    <SettingMenu
+                        label="Shades"
+                        url={settingsUrl}
+                        field="bit_depth"
+                        value={settings.bit_depth}
+                        options={bit_depths.map((value) => ({ label: shades[value], value }))}
+                    />
+                    <SettingMenu
+                        label="Size"
+                        url={settingsUrl}
+                        field="text_scale"
+                        value={settings.text_scale}
+                        options={textScales}
+                    />
+                </div>
+                {settings.bit_depth > 1 && (
+                    <p className={`max-w-prose ${muted}`}>
+                        Grays look smoother, but some panels flash each time they show them.
+                    </p>
+                )}
+                <SettingSwitch
+                    label="Dark mode"
+                    hint="Swap black and white."
+                    url={settingsUrl}
+                    field="is_dark"
+                    value={settings.is_dark}
+                />
+                <details>
+                    <summary className="cursor-pointer font-medium">If the panel looks wrong</summary>
+                    <div className="flex flex-col gap-4 pt-4">
+                        <SettingSwitch
+                            label="Always refresh fully"
+                            hint="The panel flashes for every screen, which clears leftovers of the last one. Some panels show nothing without it."
+                            url={settingsUrl}
+                            field="always_refreshes_fully"
+                            value={settings.always_refreshes_fully}
+                        />
+                        <SettingMenu
+                            label="Temperature profile"
+                            url={settingsUrl}
+                            field="temperature_profile"
+                            value={settings.temperature_profile}
+                            options={temperatureProfiles}
+                        />
+                        <p className={`max-w-prose ${muted}`}>
+                            If blacks look washed out, try another profile. It takes two refreshes to show.
+                        </p>
+                    </div>
+                </details>
             </Section>
 
             <Section title="Refresh rate">
@@ -169,6 +269,19 @@ export default function Settings({ device, settings, items, timezone }: Props) {
                 />
             </Section>
 
+            {firmware && (
+                <Section title="Firmware">
+                    <SettingSwitch
+                        label="Update automatically"
+                        hint="The device installs new firmware from TRMNL when it checks in, unless its battery is nearly empty."
+                        url={settingsUrl}
+                        field="updates_firmware"
+                        value={settings.updates_firmware}
+                    />
+                    <p className={`max-w-prose ${muted}`}>{describeFirmware(firmware, settings.updates_firmware)}</p>
+                </Section>
+            )}
+
             <Section title="Remove this device">
                 <p className={`max-w-prose ${muted}`}>
                     This deletes its settings, playlist and history. To connect it again afterwards, hold its button for
@@ -185,6 +298,18 @@ export default function Settings({ device, settings, items, timezone }: Props) {
             </Section>
         </DevicePage>
     );
+}
+
+function describeFirmware({ installed, latest, is_behind, was_offered }: Firmware, updates: boolean): string {
+    const version = installed ? `It has version ${installed}.` : 'It hasn’t said which version it has.';
+
+    if (!updates) return version;
+    if (latest === null) return `${version} TRMNL’s list of versions can’t be reached right now.`;
+    if (!is_behind) return `${version} That’s the latest.`;
+    if (was_offered)
+        return `${version} It was offered ${latest} but hasn’t installed it, so it’s offered again each day.`;
+
+    return `${version} It’s offered ${latest} the next time it checks in.`;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

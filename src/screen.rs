@@ -3,6 +3,9 @@ use std::sync::LazyLock;
 use resvg::tiny_skia::{Color, Pixmap, PixmapPaint, PremultipliedColorU8, Rect, Transform};
 use resvg::usvg::{FontdbResolver, Node, Options, Resolvers, Tree, fontdb};
 
+/// The size of image that the firmware refuses on a TRMNL OG.
+const OG_MAX_BYTES: usize = 90_000;
+
 /// The image a device's panel needs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Canvas {
@@ -38,6 +41,18 @@ impl Canvas {
             (self.width, self.height)
         } else {
             (self.height, self.width)
+        }
+    }
+
+    /// The same picture for someone looking at it in a browser, whichever way up the panel hangs.
+    pub fn upright(self) -> Self {
+        let (width, height) = self.viewed();
+
+        Self {
+            width,
+            height,
+            rotation: 0,
+            ..self
         }
     }
 
@@ -180,6 +195,17 @@ fn encode(canvas: &Canvas, pixmap: &Pixmap) -> laravel::Result<Vec<u8>> {
     encoder.set_color(png::ColorType::Grayscale);
     encoder.set_depth(png::BitDepth::from_u8(canvas.bit_depth).expect("PNG has this bit depth"));
     encoder.write_header()?.write_image_data(&bytes)?;
+
+    // An OG only has memory for so much, and black and white always fits...
+    if image.len() >= OG_MAX_BYTES && canvas.width * canvas.height <= 800 * 480 && canvas.bit_depth > 1 {
+        return encode(
+            &Canvas {
+                bit_depth: 1,
+                ..*canvas
+            },
+            pixmap,
+        );
+    }
 
     Ok(image)
 }

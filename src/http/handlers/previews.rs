@@ -19,7 +19,7 @@ pub async fn show(Params(plugin): Params<String>, Query(query): Query<Preview>) 
 
 /// Draw what a playlist item would show now.
 pub async fn item(device: Device, item: PlaylistItem) -> laravel::Result<Response> {
-    let drawn = item.draw(device.canvas()).await?;
+    let drawn = item.draw(device.canvas().upright()).await?;
 
     png(drawn.image.or_abort(404)?)
 }

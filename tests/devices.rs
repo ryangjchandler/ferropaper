@@ -593,3 +593,122 @@ async fn a_check_in_records_the_device_readings(app: Application) {
             .equals("devices.0.firmware_version", "1.8.22");
     }
 }
+
+/// Check in as an OG with old firmware.
+async fn check_in_as_og(app: &Application, setup: &Value) -> Value {
+    app.get("/api/display")
+        .header("ID", MAC)
+        .header("Access-Token", setup["api_key"].as_str().unwrap())
+        .header("Model", "og")
+        .header("Width", "800")
+        .header("Height", "480")
+        .header("FW-Version", "1.8.9")
+        .header("Battery-Voltage", "4.0")
+        .await
+        .assert_ok()
+        .json()
+}
+
+async fn choose(app: &Application, setup: &Value, field: &str, value: &str) -> TestResponse {
+    app.put(format!("/devices/{}/settings", setup["friendly_id"].as_str().unwrap()))
+        .from("/")
+        .form([(field, value)])
+        .await
+}
+
+#[laravel::test]
+async fn screens_suit_the_panel_and_how_it_hangs(app: Application) {
+    app.travel_to("2026-07-01T12:00:00Z".parse::<Timestamp>().unwrap());
+    let setup = set_up(&app, MAC).await;
+    let size = async || -> Value {
+        app.get("/")
+            .await
+            .assert_inertia()
+            .prop("devices.0.screen")
+            .unwrap()
+            .clone()
+    };
+    let sent = async |display: Value| {
+        let image = app.get(display["image_url"].as_str().unwrap()).await.bytes().to_vec();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(image)).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        let info = reader.info();
+
+        (info.width, info.height, info.bit_depth as u8, pixels)
+    };
+
+    // An X has 1.8 pixels for each of a plugin's, in 16 grays...
+    let (width, height, bit_depth, _) = sent(check_in(&app, &setup).await).await;
+    assert_eq!((width, height, bit_depth), (1872, 1404, 4));
+    assert_eq!(size().await, json!({ "width": 1040, "height": 780 }));
+
+    let (width, height, bit_depth, upright) = sent(check_in_as_og(&app, &setup).await).await;
+    assert_eq!((width, height, bit_depth), (800, 480, 1));
+
+    // Turning a screen half way reverses its bits, and dark mode flips them...
+    choose(&app, &setup, "rotation", "180")
+        .await
+        .assert_redirect_back_without_errors();
+    let (.., turned) = sent(check_in_as_og(&app, &setup).await).await;
+    let reversed: Vec<u8> = upright.iter().rev().map(|byte| byte.reverse_bits()).collect();
+    assert!(turned == reversed);
+    choose(&app, &setup, "is_dark", "true").await;
+    let (.., dark) = sent(check_in_as_og(&app, &setup).await).await;
+    assert!(dark.iter().zip(&turned).all(|(dark, light)| *dark == !light));
+
+    // The panel stays 800 pixels across however it hangs, because the firmware doesn't turn images...
+    choose(&app, &setup, "rotation", "90").await;
+    choose(&app, &setup, "bit_depth", "2")
+        .await
+        .assert_redirect_back_without_errors();
+    let (width, height, bit_depth, _) = sent(check_in_as_og(&app, &setup).await).await;
+    assert_eq!((width, height, bit_depth), (800, 480, 2));
+    assert_eq!(size().await, json!({ "width": 480, "height": 800 }));
+
+    choose(&app, &setup, "bit_depth", "4")
+        .await
+        .assert_redirect_back_with_errors(&["bit_depth"]);
+    choose(&app, &setup, "rotation", "45")
+        .await
+        .assert_redirect_back_with_errors(&["rotation"]);
+}
+
+#[laravel::test]
+async fn new_firmware_is_offered_once_a_day_until_it_is_installed(app: Application) {
+    app.travel_to("2026-07-01T12:00:00Z".parse::<Timestamp>().unwrap());
+    let setup = set_up(&app, MAC).await;
+    let http = client::fake().with(
+        "trmnl.com/api/firmware",
+        json!({ "data": [
+            { "model": "v2", "latest": "1.8.22", "url": "https://example.com/x.bin", "versions": [] },
+            { "model": "og_plus", "latest": "1.8.22", "url": "https://example.com/og.bin", "versions": [] },
+        ] }),
+    );
+
+    let ignored = check_in_as_og(&app, &setup).await;
+    assert_eq!(ignored["update_firmware"], false);
+    http.assert_sent_count(0);
+
+    choose(&app, &setup, "updates_firmware", "true").await;
+    let offered = check_in_as_og(&app, &setup).await;
+    assert_eq!(offered["update_firmware"], true);
+    assert_eq!(offered["firmware_url"], "https://example.com/og.bin");
+
+    app.travel(23.hours());
+    assert_eq!(check_in_as_og(&app, &setup).await["update_firmware"], false);
+    app.travel(2.hours());
+    assert_eq!(check_in_as_og(&app, &setup).await["update_firmware"], true);
+
+    // A device that has it would otherwise install it again and again...
+    app.travel(25.hours());
+    let installed = app
+        .get("/api/display")
+        .header("ID", MAC)
+        .header("Access-Token", setup["api_key"].as_str().unwrap())
+        .header("Model", "og")
+        .header("FW-Version", "1.8.22")
+        .await
+        .json();
+    assert_eq!(installed["update_firmware"], false);
+}

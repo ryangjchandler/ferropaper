@@ -18,6 +18,8 @@ interface Device {
     next_check_in: string | null;
     /** The size of its last screen. */
     screen: Screen;
+    /** How far it's turned clockwise to fit the panel, in degrees. */
+    rotation: number;
     last_screen_url: string | null;
     last_screen_name: string | null;
     battery_voltage: number | null;
@@ -97,7 +99,12 @@ function DevicePreview({ device }: { device: Device }) {
                 </div>
             </div>
 
-            <LastScreen name={device.last_screen_name} url={device.last_screen_url} screen={device.screen} />
+            <LastScreen
+                name={device.last_screen_name}
+                url={device.last_screen_url}
+                screen={device.screen}
+                rotation={device.rotation}
+            />
 
             <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2.5 text-sm">
                 <p>
@@ -186,7 +193,19 @@ function WifiSignal({ signal }: { signal: number }) {
     );
 }
 
-function LastScreen({ name, url, screen }: { name: string | null; url: string | null; screen: Screen }) {
+function LastScreen({
+    name,
+    url,
+    screen,
+    rotation,
+}: {
+    name: string | null;
+    url: string | null;
+    screen: Screen;
+    rotation: number;
+}) {
+    const isSideways = rotation % 180 !== 0;
+
     return (
         <figure className="flex flex-col gap-2">
             <figcaption className="flex items-baseline justify-between gap-4 text-sm">
@@ -197,18 +216,20 @@ function LastScreen({ name, url, screen }: { name: string | null; url: string | 
                     </a>
                 )}
             </figcaption>
-            <div className="rounded-xl bg-white p-3 pb-6 shadow-sm ring-1 ring-stone-900/10 sm:rounded-2xl sm:p-5 sm:pb-10">
+            <div
+                className={`rounded-xl bg-white p-3 pb-6 shadow-sm ring-1 ring-stone-900/10 sm:rounded-2xl sm:p-5 sm:pb-10 ${isSideways ? 'w-full max-w-lg self-center' : ''}`}
+            >
                 <div
-                    className="flex items-center justify-center ring-1 ring-stone-900/20"
+                    className="@container-size flex items-center justify-center overflow-hidden ring-1 ring-stone-900/20"
                     style={{ aspectRatio: `${screen.width} / ${screen.height}` }}
                 >
                     {url ? (
                         <img
                             src={url}
-                            width={screen.width}
-                            height={screen.height}
                             alt="The last screen this device was sent"
-                            className="h-auto w-full"
+                            // Turned back the way someone looking at the device sees it...
+                            style={{ rotate: `${-rotation}deg` }}
+                            className={`max-w-none shrink-0 ${isSideways ? 'h-[100cqw] w-[100cqh]' : 'h-[100cqh] w-[100cqw]'}`}
                         />
                     ) : (
                         <p className="px-4 text-center text-sm text-stone-600">Nothing sent yet</p>

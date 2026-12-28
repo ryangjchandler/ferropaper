@@ -24,6 +24,7 @@ struct DeviceSummary {
     next_check_in: Option<String>,
     /// The size of the screens it's sent.
     screen: ScreenSize,
+    rotation: i32,
     last_screen_url: Option<String>,
     last_screen_name: Option<String>,
     battery_voltage: Option<f64>,
@@ -64,6 +65,7 @@ impl DeviceSummary {
         Ok(Self {
             name: device.label().name,
             screen: ScreenSize { width, height },
+            rotation: device.rotation,
             last_screen_name,
             last_screen_url: device
                 .last_image
