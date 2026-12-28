@@ -1,11 +1,11 @@
-use laravel::db::Json;
+use laravel::db::{self, Json};
 use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::models::{Device, SavedPlaylist, Webhook};
+use crate::models::{Device, SavedPlaylist, TextScale, Webhook};
 use crate::schedule::Schedule;
 
 /// A screen in a device's playlist.
@@ -26,6 +26,8 @@ pub struct PlaylistItem {
     /// When it can be shown, or `None` for any time.
     pub schedule: Option<Schedule>,
     /// Whether nothing else shows during its schedule.
+    /// How it's drawn, or `None` for the same as everything else on the device.
+    pub look: Option<Look>,
     #[default]
     pub is_important: bool,
     #[default]
@@ -36,6 +38,14 @@ pub struct PlaylistItem {
     pub shown_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+/// What one item does differently from the device's display settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, db::Json)]
+pub struct Look {
+    pub bit_depth: Option<i32>,
+    pub text_scale: Option<TextScale>,
+    pub is_dark: Option<bool>,
 }
 
 /// A plugin in one place, with what was chosen for its settings there.

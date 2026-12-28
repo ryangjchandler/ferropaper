@@ -69,7 +69,7 @@ To save battery overnight, turn on quiet hours. The device refreshes once more a
 
 A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network, turn on guest mode or [email you](#emails) the screen. Guest mode shows one screen you choose, and nothing else, until its time is up.
 
-Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG.
+Under **Display**, choose how the device hangs, whether it shows grays, how large everything is and whether black and white are swapped. One screen can look different: select **Display** on it in the playlist. Ferropaper draws at the size each device reports, so a TRMNL X gets a sharper screen than an OG. If a device reports no size or the wrong one, enter it under **If the panel looks wrong**.
 
 To install new [TRMNL firmware](https://github.com/usetrmnl/trmnl-firmware) as it comes out, turn on **Update automatically**. This is off until you choose it, and only works for TRMNL's own devices.
 

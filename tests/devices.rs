@@ -712,3 +712,48 @@ async fn new_firmware_is_offered_once_a_day_until_it_is_installed(app: Applicati
         .json();
     assert_eq!(installed["update_firmware"], false);
 }
+
+#[laravel::test]
+async fn one_screen_can_look_different_from_the_rest(app: Application) {
+    let setup = set_up(&app, MAC).await;
+    check_in_as_og(&app, &setup).await;
+    let id = setup["friendly_id"].as_str().unwrap();
+    let item = playlist_items(&app, &setup).await[0]["id"].clone();
+    let look = async |form: &[(&'static str, &'static str)]| {
+        app.put(format!("/devices/{id}/playlist-items/{item}/look"))
+            .from("/")
+            .form(form.to_vec())
+            .await
+    };
+    let header = async || {
+        let display = check_in_as_og(&app, &setup).await;
+        let image = app.get(display["image_url"].as_str().unwrap()).await.bytes().to_vec();
+        let reader = png::Decoder::new(std::io::Cursor::new(image)).read_info().unwrap();
+        let info = reader.info();
+
+        (info.width, info.height, info.bit_depth as u8)
+    };
+
+    look(&[("bit_depth", "2")]).await.assert_redirect_back_without_errors();
+    assert_eq!(header().await, (800, 480, 2));
+    look(&[("bit_depth", "")]).await;
+    assert_eq!(header().await, (800, 480, 1));
+    look(&[("bit_depth", "4")])
+        .await
+        .assert_redirect_back_with_errors(&["bit_depth"]);
+
+    // Someone can correct a panel's size, but needs both sides...
+    let resize = async |width: &'static str, height: &'static str| {
+        app.put(format!("/devices/{id}/size"))
+            .from("/")
+            .form([("custom_width", width), ("custom_height", height)])
+            .await
+    };
+    resize("1024", "")
+        .await
+        .assert_redirect_back_with_errors(&["custom_height"]);
+    resize("1024", "758").await.assert_redirect_back_without_errors();
+    assert_eq!(header().await, (1024, 758, 1));
+    resize("", "").await.assert_redirect_back_without_errors();
+    assert_eq!(header().await, (800, 480, 1));
+}

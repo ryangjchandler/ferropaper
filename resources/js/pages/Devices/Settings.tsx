@@ -10,7 +10,9 @@ import {
     refreshRates,
     SettingMenu,
     SettingSwitch,
+    shades,
     TextButton,
+    textScales,
 } from '@/ui';
 
 interface Props {
@@ -26,6 +28,9 @@ interface Props {
         guest_item_id: number | null;
         guest_minutes: number;
         rotation: number;
+        custom_size: [number, number] | null;
+        /** What the device says, if it does. */
+        reported_size: [number, number] | null;
         bit_depth: number;
         text_scale: string;
         is_dark: boolean;
@@ -57,15 +62,6 @@ const rotations = [
     { label: 'Portrait, turned left', value: 90 },
     { label: 'Landscape, upside down', value: 180 },
     { label: 'Portrait, turned right', value: 270 },
-];
-
-const shades: Record<number, string> = { 1: 'Black and white', 2: '4 grays', 4: '16 grays' };
-
-const textScales = [
-    { label: 'Small', value: 'small' },
-    { label: 'Regular', value: 'regular' },
-    { label: 'Large', value: 'large' },
-    { label: 'Extra large', value: 'extra_large' },
 ];
 
 const temperatureProfiles = [
@@ -183,6 +179,11 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                         <p className={`max-w-prose ${muted}`}>
                             If blacks look washed out, try another profile. It takes two refreshes to show.
                         </p>
+                        <PanelSize
+                            url={`${url}/size`}
+                            custom={settings.custom_size}
+                            reported={settings.reported_size}
+                        />
                     </div>
                 </details>
             </Section>
@@ -330,6 +331,55 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                 </TextButton>
             </Section>
         </DevicePage>
+    );
+}
+
+function PanelSize({
+    url,
+    custom,
+    reported,
+}: {
+    url: string;
+    custom: [number, number] | null;
+    reported: [number, number] | null;
+}) {
+    return (
+        <Form action={url} method="put" options={options} className="flex flex-col gap-4">
+            {({ errors, processing, recentlySuccessful }) => (
+                <>
+                    <div className="flex flex-wrap gap-4">
+                        {(['Width', 'Height'] as const).map((label, index) => (
+                            <Field
+                                key={label}
+                                label={label}
+                                error={errors[`custom_${label.toLowerCase()}`]}
+                                className="w-28"
+                            >
+                                {(props) => (
+                                    <input
+                                        {...props}
+                                        name={`custom_${label.toLowerCase()}`}
+                                        inputMode="numeric"
+                                        defaultValue={custom?.[index] ?? ''}
+                                        placeholder={String((reported ?? [800, 480])[index])}
+                                        autoComplete="off"
+                                        className={`w-full ${inputStyle}`}
+                                    />
+                                )}
+                            </Field>
+                        ))}
+                    </div>
+                    <p className={`max-w-prose ${muted}`}>
+                        In pixels, before it’s turned. Leave these empty to use{' '}
+                        {reported
+                            ? 'the size the device reports'
+                            : 'the size of a TRMNL OG, as this device reports none'}
+                        .
+                    </p>
+                    <Save processing={processing} isSaved={recentlySuccessful} />
+                </>
+            )}
+        </Form>
     );
 }
 

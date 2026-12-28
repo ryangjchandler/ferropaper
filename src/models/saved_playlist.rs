@@ -3,7 +3,7 @@ use laravel::model::{create, model, update};
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Device, Layout, PlaylistItem, Slot, Webhook};
+use crate::models::{Device, Layout, Look, PlaylistItem, Slot, Webhook};
 use crate::plugins;
 use crate::schedule::Schedule;
 
@@ -25,6 +25,8 @@ pub struct SavedItem {
     pub slots: Vec<Slot>,
     pub duration: Option<i32>,
     pub schedule: Option<Schedule>,
+    #[serde(default)]
+    pub look: Option<Look>,
     pub is_important: bool,
     pub is_hidden: bool,
     /// Whether guest mode shows it.
@@ -46,6 +48,7 @@ impl SavedItem {
             slots: item.slots.0,
             duration: item.duration,
             schedule: item.schedule,
+            look: item.look,
             is_important: item.is_important,
             is_hidden: item.is_hidden,
         }
@@ -96,6 +99,7 @@ impl SavedPlaylist {
                     slots: item.slots,
                     duration: item.duration,
                     schedule: item.schedule,
+                    look: item.look,
                     is_important: item.is_important,
                     is_hidden: item.is_hidden,
                     ..

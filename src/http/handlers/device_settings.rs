@@ -59,6 +59,8 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
                 "guest_item_id": device.guest_item_id,
                 "guest_minutes": device.guest_minutes,
                 "rotation": device.rotation,
+                "custom_size": device.custom_width.zip(device.custom_height),
+                "reported_size": device.width.zip(device.height),
                 "bit_depth": device.canvas().bit_depth,
                 "text_scale": device.text_scale,
                 "is_dark": device.is_dark,
@@ -154,6 +156,26 @@ pub struct UpdateName {
 }
 
 pub async fn update_name(mut device: Device, Valid(form): Valid<UpdateName>) -> laravel::Result<Redirect> {
+    update!(device { ..form }).await?;
+
+    Ok(Redirect::back())
+}
+
+/// The size of its panel, or nothing to go by what it reports.
+#[laravel::input(fills = Device)]
+#[validate(anyone)]
+pub struct UpdateSize {
+    #[validate(between(100, 3_000), label = "width")]
+    custom_width: Option<i32>,
+    #[validate(between(100, 3_000), label = "height")]
+    custom_height: Option<i32>,
+}
+
+pub async fn update_size(mut device: Device, Valid(form): Valid<UpdateSize>) -> laravel::Result<Redirect> {
+    if form.custom_width.is_some() != form.custom_height.is_some() {
+        invalid!(custom_height => "Enter both a width and a height, or neither.");
+    }
+
     update!(device { ..form }).await?;
 
     Ok(Redirect::back())

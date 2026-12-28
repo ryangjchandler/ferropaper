@@ -15,7 +15,7 @@ pub use custom_plugin::CustomPlugin;
 pub use device::{Device, DeviceLabel, TemperatureProfile, TextScale};
 pub use installed_plugin::InstalledPlugin;
 pub use log_entry::{LogEntry, LogSource};
-pub use playlist_item::{Layout, PlaylistItem, Slot};
+pub use playlist_item::{Layout, Look, PlaylistItem, Slot};
 pub use playlist_switch::PlaylistSwitch;
 pub use plugin_approval::PluginApproval;
 pub use saved_playlist::{SavedItem, SavedPlaylist};

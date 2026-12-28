@@ -257,6 +257,16 @@ export function SettingSwitch({
     );
 }
 
+/** The grays a panel shows, by the bits for each pixel. */
+export const shades: Record<number, string> = { 1: 'Black and white', 2: '4 grays', 4: '16 grays' };
+
+export const textScales = [
+    { label: 'Small', value: 'small' },
+    { label: 'Regular', value: 'regular' },
+    { label: 'Large', value: 'large' },
+    { label: 'Extra large', value: 'extra_large' },
+];
+
 export const refreshRates = [
     { label: '1 minute', value: 60 },
     { label: '5 minutes', value: 300 },

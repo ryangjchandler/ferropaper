@@ -236,7 +236,7 @@ async fn identify(device: &Device) -> laravel::Result<Screen> {
 async fn guest_screen(device: &Device) -> laravel::Result<Screen> {
     let items = device.playlist().await?;
     if let Some(item) = items.iter().find(|item| Some(item.id) == device.guest_item_id)
-        && let Some(image) = item.draw(device.canvas()).await?.image
+        && let Some(image) = item.draw(device.canvas_for(item)).await?.image
     {
         return Ok(Screen {
             item_id: Some(item.id),
@@ -285,7 +285,7 @@ async fn playlist_screen(
         }
 
         let item = &mut items[index];
-        let drawn = item.draw(canvas).await?;
+        let drawn = item.draw(device.canvas_for(item)).await?;
         for problem in drawn.problems.iter().filter(|problem| !problem.is_skip) {
             tracing::error!(plugin = problem.plugin, message = problem.message, "a plugin failed");
             LogEntry::record(

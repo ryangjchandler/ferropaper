@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::battery;
 use crate::config::display::Display;
 use crate::firmware::Firmware;
-use crate::models::{Layout, PlaylistItem, PlaylistSwitch, Slot};
+use crate::models::{Layout, Look, PlaylistItem, PlaylistSwitch, Slot};
 use crate::schedule::Hours;
 use crate::screen::Canvas;
 use crate::special_function::SpecialFunction;
@@ -26,6 +26,9 @@ pub struct Device {
     pub model: Option<String>,
     pub width: Option<i32>,
     pub height: Option<i32>,
+    /// The size of its panel, for devices that report none or the wrong one.
+    pub custom_width: Option<i32>,
+    pub custom_height: Option<i32>,
     /// The filename of the last screen this device was sent.
     pub last_screen: Option<String>,
     #[serde(skip)]
@@ -194,16 +197,29 @@ impl Device {
         .await
     }
 
-    /// The image its panel needs, which falls back to the size of a TRMNL OG.
+    /// The image its panel needs for a playlist item, which can look different from the rest.
+    pub fn canvas_for(&self, item: &PlaylistItem) -> Canvas {
+        self.canvas_with(item.look.unwrap_or_default())
+    }
+
+    /// The image its panel needs.
     pub fn canvas(&self) -> Canvas {
+        self.canvas_with(Look::default())
+    }
+
+    fn canvas_with(&self, look: Look) -> Canvas {
         let side = |side: Option<i32>| {
             side.and_then(|side| u32::try_from(side).ok())
                 .filter(|side| PANEL.contains(side))
         };
-        let (width, height) = side(self.width).zip(side(self.height)).unwrap_or((800, 480));
+        // Anything that doesn't say gets the size of a TRMNL OG...
+        let (width, height) = side(self.custom_width)
+            .zip(side(self.custom_height))
+            .or_else(|| side(self.width).zip(side(self.height)))
+            .unwrap_or((800, 480));
         // TRMNL draws 1040 pixels across an X, and other large panels are about as dense...
         let density = (width.max(height) as f32 / 1040.0).max(1.0);
-        let size = match self.text_scale {
+        let size = match look.text_scale.unwrap_or(self.text_scale) {
             TextScale::Small => 0.85,
             TextScale::Regular => 1.0,
             TextScale::Large => 1.15,
@@ -215,10 +231,11 @@ impl Device {
             height,
             scale: density * size,
             rotation: self.rotation as u16,
-            bit_depth: self
+            bit_depth: look
                 .bit_depth
+                .or(self.bit_depth)
                 .unwrap_or(if self.model.as_deref() == Some("x") { 4 } else { 1 }) as u8,
-            is_inverted: self.is_dark,
+            is_inverted: look.is_dark.unwrap_or(self.is_dark),
         }
     }
 

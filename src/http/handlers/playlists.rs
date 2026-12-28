@@ -9,7 +9,7 @@ use laravel::url;
 use serde::Serialize;
 
 use crate::config::display::Display;
-use crate::models::{Device, DeviceLabel, Layout, PlaylistItem, PlaylistSwitch, SavedPlaylist};
+use crate::models::{Device, DeviceLabel, Layout, Look, PlaylistItem, PlaylistSwitch, SavedPlaylist};
 use crate::playlist::{self, Absence, Problem};
 use crate::plugins::{self, PermissionRequest, SettingSummary, WebhookKind};
 use crate::schedule::Schedule;
@@ -32,6 +32,7 @@ struct ItemSummary {
     slots: Vec<SlotSummary>,
     duration: Option<i32>,
     schedule: Option<Schedule>,
+    look: Look,
     is_important: bool,
     is_hidden: bool,
     absence: Option<Absence>,
@@ -136,7 +137,7 @@ pub async fn show(
                 refresh: slot.refresh,
             });
         }
-        let problems = item.problems(device.canvas()).await?;
+        let problems = item.problems(device.canvas_for(item)).await?;
         let is_stale = item.has_been_unchanged(device.stale_after_days, time);
         can_show.push(problems.len() + blocked < slots.len() && !is_stale);
 
@@ -147,6 +148,7 @@ pub async fn show(
             slots,
             duration: item.duration,
             schedule: item.schedule.clone(),
+            look: item.look.unwrap_or_default(),
             is_important: item.is_important,
             is_hidden: item.is_hidden,
             absence: absences[index],
@@ -220,6 +222,7 @@ pub async fn show(
             stale_after_days => device.stale_after_days,
             other_devices => others,
             items => summaries,
+            bit_depths => device.bit_depths(),
             permission_requests => requests,
             upcoming,
             next_switch,

@@ -23,7 +23,9 @@ import {
     refreshRates,
     SettingMenu,
     SettingSwitch,
+    shades,
     TextButton,
+    textScales,
 } from '@/ui';
 
 interface Schedule {
@@ -45,6 +47,7 @@ interface Item {
     }[];
     duration: number | null;
     schedule: Schedule | null;
+    look: { bit_depth: number | null; text_scale: string | null; is_dark: boolean | null };
     is_important: boolean;
     is_hidden: boolean;
     absence: 'hidden' | 'out_of_schedule' | 'important_active' | null;
@@ -62,6 +65,8 @@ interface Props {
     stale_after_days: number | null;
     other_devices: { id: string; name: string }[];
     items: Item[];
+    /** The bits for each pixel that the device can show. */
+    bit_depths: number[];
     permission_requests: Record<string, PermissionRequest>;
     upcoming: { time: string; item_id: number | null }[];
     next_switch: { time: string; playlist: string } | null;
@@ -203,6 +208,7 @@ export default function Show(props: Props) {
                                 count={items.length}
                                 url={`${url}/playlist-items/${item.id}`}
                                 timezone={timezone}
+                                bitDepths={props.bit_depths}
                                 others={items.filter((other) => other.id !== item.id && other.schedule)}
                             />
                         ))}
@@ -300,6 +306,7 @@ function PlaylistItem({
     count,
     url,
     timezone,
+    bitDepths,
     others,
 }: {
     item: Item;
@@ -307,13 +314,14 @@ function PlaylistItem({
     count: number;
     url: string;
     timezone: string;
+    bitDepths: number[];
     others: Item[];
 }) {
-    const [editing, setEditing] = useState<'settings' | 'schedule' | null>(null);
+    const [editing, setEditing] = useState<'settings' | 'schedule' | 'look' | null>(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const title = titleOf(item);
     const options = { preserveScroll: true, preserveState: true };
-    const toggle = (form: 'settings' | 'schedule') => setEditing(editing === form ? null : form);
+    const toggle = (form: 'settings' | 'schedule' | 'look') => setEditing(editing === form ? null : form);
 
     return (
         <li className={`flex flex-col gap-4 ${panel}`}>
@@ -342,6 +350,9 @@ function PlaylistItem({
                         </TextButton>
                         <TextButton aria-expanded={editing === 'schedule'} onClick={() => toggle('schedule')}>
                             Schedule
+                        </TextButton>
+                        <TextButton aria-expanded={editing === 'look'} onClick={() => toggle('look')}>
+                            Display
                         </TextButton>
                         <TextButton
                             onClick={() => router.put(`${url}/visibility`, { is_hidden: !item.is_hidden }, options)}
@@ -410,6 +421,9 @@ function PlaylistItem({
             </div>
 
             {editing === 'settings' && <SettingsForm item={item} url={url} onClose={() => setEditing(null)} />}
+            {editing === 'look' && (
+                <LookForm item={item} url={url} bitDepths={bitDepths} onClose={() => setEditing(null)} />
+            )}
             {editing === 'schedule' && (
                 <ScheduleForm
                     item={item}
@@ -672,6 +686,70 @@ function SettingsForm({ item, url, onClose }: { item: Item; url: string; onClose
                             )}
                         </fieldset>
                     ))}
+                    <FormButtons label="Save" processing={processing} onClose={onClose} />
+                </>
+            )}
+        </Form>
+    );
+}
+
+function LookForm({
+    item: { look, ...item },
+    url,
+    bitDepths,
+    onClose,
+}: {
+    item: Item;
+    url: string;
+    bitDepths: number[];
+    onClose: () => void;
+}) {
+    const fields = [
+        {
+            label: 'Shades',
+            name: 'bit_depth',
+            value: look.bit_depth,
+            options: bitDepths.map((value) => ({ label: shades[value], value })),
+        },
+        { label: 'Size', name: 'text_scale', value: look.text_scale, options: textScales },
+        {
+            label: 'Dark mode',
+            name: 'is_dark',
+            value: look.is_dark === null ? null : String(look.is_dark),
+            options: [
+                { label: 'On', value: 'true' },
+                { label: 'Off', value: 'false' },
+            ],
+        },
+    ];
+
+    return (
+        <Form
+            action={`${url}/look`}
+            method="put"
+            options={{ preserveScroll: true }}
+            onSuccess={onClose}
+            aria-label={`Display for ${titleOf({ look, ...item })}`}
+            className="flex flex-col gap-5 border-t border-stone-900/10 pt-5 dark:border-white/10"
+        >
+            {({ errors, processing }) => (
+                <>
+                    <div className="flex flex-wrap gap-4">
+                        {fields.map(({ label, name, value, options }) => (
+                            <Field key={name} label={label} error={errors[name]} className="w-full sm:w-56">
+                                {(props) => (
+                                    <select {...props} name={name} defaultValue={value ?? ''} className={inputStyle}>
+                                        <option value="">Same as the device</option>
+                                        {options.map((option) => (
+                                            <option key={option.value} value={option.value}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+                            </Field>
+                        ))}
+                    </div>
                     <FormButtons label="Save" processing={processing} onClose={onClose} />
                 </>
             )}
