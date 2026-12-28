@@ -102,6 +102,7 @@ function DevicePreview({ device }: { device: Device }) {
             <LastScreen
                 name={device.last_screen_name}
                 url={device.last_screen_url}
+                mirrorUrl={`${url}/mirror`}
                 screen={device.screen}
                 rotation={device.rotation}
             />
@@ -196,11 +197,13 @@ function WifiSignal({ signal }: { signal: number }) {
 function LastScreen({
     name,
     url,
+    mirrorUrl,
     screen,
     rotation,
 }: {
     name: string | null;
     url: string | null;
+    mirrorUrl: string;
     screen: Screen;
     rotation: number;
 }) {
@@ -211,9 +214,14 @@ function LastScreen({
             <figcaption className="flex items-baseline justify-between gap-4 text-sm">
                 <span className={muted}>Last sent{name && `: ${name}`}</span>
                 {url && (
-                    <a href={url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-                        Open full size
-                    </a>
+                    <span className="flex gap-5">
+                        <a href={mirrorUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                            Mirror
+                        </a>
+                        <a href={url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                            Open full size
+                        </a>
+                    </span>
                 )}
             </figcaption>
             <div

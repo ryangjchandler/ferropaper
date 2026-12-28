@@ -4,7 +4,7 @@ use laravel::task;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::models::{PlaylistItem, Webhook};
+use crate::models::{Slot, Webhook};
 use crate::plugins::{self, WebhookKind};
 
 /// The most data to keep for each webhook, in bytes of JSON.
@@ -76,10 +76,9 @@ pub async fn show(Params(key): Params<String>) -> laravel::Result<Json<Value>> {
 
 /// What the slot with this key accepts, if there is one.
 async fn kind(key: &str) -> laravel::Result<Option<WebhookKind>> {
-    let items = PlaylistItem::query().get().await?;
-    let slot = items
-        .iter()
-        .flat_map(|item| item.slots.iter())
+    let slot = Slot::all()
+        .await?
+        .into_iter()
         .find(|slot| slot.key.as_deref() == Some(key));
 
     match slot {

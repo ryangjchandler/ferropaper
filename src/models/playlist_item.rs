@@ -5,7 +5,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::models::{Device, Webhook};
+use crate::models::{Device, SavedPlaylist, Webhook};
 use crate::schedule::Schedule;
 
 /// A screen in a device's playlist.
@@ -45,6 +45,9 @@ pub struct Slot {
     /// Tells this place apart from every other, and is the secret part of its webhook's address.
     #[serde(default)]
     pub key: Option<String>,
+    /// How many seconds to keep its data, or `None` for as long as the plugin says.
+    #[serde(default)]
+    pub refresh: Option<i32>,
     /// The chosen text or number under each setting's name.
     #[serde(default)]
     pub choices: Value,
@@ -69,8 +72,26 @@ impl Slot {
         Self {
             plugin,
             key: Some(Self::new_key()),
+            refresh: None,
             choices: Value::Null,
         }
+    }
+
+    /// Every slot in a playlist, and in the saved ones.
+    pub async fn all() -> laravel::Result<Vec<Self>> {
+        let items = PlaylistItem::query().get().await?;
+        let saved = SavedPlaylist::query().get().await?;
+
+        Ok(items
+            .into_iter()
+            .flat_map(|item| item.slots.0)
+            .chain(
+                saved
+                    .into_iter()
+                    .flat_map(|playlist| playlist.items.0)
+                    .flat_map(|item| item.slots),
+            )
+            .collect())
     }
 
     pub fn new_key() -> String {

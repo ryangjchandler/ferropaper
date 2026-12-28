@@ -4,7 +4,9 @@ mod device;
 mod installed_plugin;
 mod log_entry;
 mod playlist_item;
+mod playlist_switch;
 mod plugin_approval;
+mod saved_playlist;
 mod user;
 mod webhook;
 
@@ -14,6 +16,8 @@ pub use device::{Device, DeviceLabel, TemperatureProfile, TextScale};
 pub use installed_plugin::InstalledPlugin;
 pub use log_entry::{LogEntry, LogSource};
 pub use playlist_item::{Layout, PlaylistItem, Slot};
+pub use playlist_switch::PlaylistSwitch;
 pub use plugin_approval::PluginApproval;
+pub use saved_playlist::{SavedItem, SavedPlaylist};
 pub use user::{User, UserFactory};
 pub use webhook::Webhook;

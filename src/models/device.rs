@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::battery;
 use crate::config::display::Display;
 use crate::firmware::Firmware;
-use crate::models::{Layout, PlaylistItem, Slot};
+use crate::models::{Layout, PlaylistItem, PlaylistSwitch, Slot};
 use crate::schedule::Hours;
 use crate::screen::Canvas;
 use crate::special_function::SpecialFunction;
@@ -41,6 +41,8 @@ pub struct Device {
     /// How many seconds it sleeps between check-ins, outside quiet hours.
     #[default]
     pub refresh_rate: i32,
+    /// The saved playlist it's showing, if any. Changes to its playlist go there when it shows another.
+    pub saved_playlist_id: Option<u64>,
     /// How many days a screen can stay the same before the playlist passes it over, or `None` to never do that.
     pub stale_after_days: Option<i32>,
     pub quiet_from: Option<Time>,
@@ -106,6 +108,8 @@ pub struct Device {
 
     #[has_many]
     pub playlist_items: HasMany<PlaylistItem>,
+    #[has_many]
+    pub playlist_switches: HasMany<PlaylistSwitch>,
 }
 
 /// How large plugins draw.

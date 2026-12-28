@@ -19,6 +19,7 @@ import {
     inputStyle,
     muted,
     panel,
+    pluralize,
     refreshRates,
     SettingMenu,
     SettingSwitch,
@@ -35,7 +36,13 @@ interface Item {
     id: number;
     name: string | null;
     layout: string;
-    slots: { plugin: string; settings: Setting[]; webhook: WebhookAddress | null }[];
+    slots: {
+        plugin: string;
+        settings: Setting[];
+        webhook: WebhookAddress | null;
+        fetches: boolean;
+        refresh: number | null;
+    }[];
     duration: number | null;
     schedule: Schedule | null;
     is_important: boolean;
@@ -57,10 +64,20 @@ interface Props {
     items: Item[];
     permission_requests: Record<string, PermissionRequest>;
     upcoming: { time: string; item_id: number | null }[];
+    next_switch: { time: string; playlist: string } | null;
+    saved_playlists: SavedPlaylist[];
+    switches: { id: number; playlist: string; time: string; days: number[] }[];
     gap: string | null;
     at: string | null;
     plugins: string[];
     timezone: string;
+}
+
+interface SavedPlaylist {
+    id: number;
+    name: string;
+    count: number;
+    is_showing: boolean;
 }
 
 /** Each layout's parts, as left, top, width and height in halves of the screen. */
@@ -124,10 +141,12 @@ const layouts: Record<string, { label: string; parts: [number, number, number, n
 };
 
 const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const dayStyle =
+    'cursor-pointer rounded-md px-3 py-1.5 ring-1 ring-stone-900/20 has-checked:bg-stone-900 has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 dark:ring-white/20 dark:has-checked:bg-stone-100 dark:has-checked:text-stone-900';
 const durations = refreshRates.filter(({ value }) => value >= 300);
 
 export default function Show(props: Props) {
-    const { device, items, permission_requests, upcoming, gap, at, timezone } = props;
+    const { device, items, permission_requests, upcoming, next_switch, gap, at, timezone } = props;
     const url = `/devices/${device.id}`;
     const [isAdding, setIsAdding] = useState(false);
 
@@ -147,6 +166,11 @@ export default function Show(props: Props) {
                     <TimeTravel at={at} timezone={timezone} />
                 </div>
                 <ComingUp upcoming={upcoming} items={items} />
+                {next_switch && (
+                    <p className={muted}>
+                        {next_switch.playlist} takes over on {next_switch.time}.
+                    </p>
+                )}
                 {gap && (
                     <p className={muted}>
                         Nothing is scheduled from {gap}, so the device will say you&apos;re caught up. To fill the gap,
@@ -211,6 +235,11 @@ export default function Show(props: Props) {
                     )}
                 </div>
             </section>
+
+            <SavedPlaylists url={url} saved={props.saved_playlists} hasItems={items.length > 0} />
+            {(props.saved_playlists.length > 0 || props.switches.length > 0) && (
+                <Switches url={url} saved={props.saved_playlists} switches={props.switches} timezone={timezone} />
+            )}
         </DevicePage>
     );
 }
@@ -447,11 +476,14 @@ function describeTiming({ duration, schedule, is_important, seconds_since_shown 
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Shows at any time';
 }
 
-function describeSchedule({ days: chosen, hours, dates }: Schedule): string {
+function describeDays(chosen: number[]): string {
     const sorted = [...chosen].sort((a, b) => a - b);
-    const key = sorted.join('');
     const named: Record<string, string> = { '1234567': 'every day', '12345': 'weekdays', '67': 'weekends' };
-    const when = named[key] ?? sorted.map((day) => days[day - 1]).join(', ');
+
+    return named[sorted.join('')] ?? sorted.map((day) => days[day - 1]).join(', ');
+}
+
+function describeSchedule({ days: chosen, hours, dates }: Schedule): string {
     const times = hours
         .filter(({ from, until }) => from !== until)
         .map(({ from, until }) => `${from.slice(0, 5)} to ${until.slice(0, 5)}`)
@@ -464,7 +496,7 @@ function describeSchedule({ days: chosen, hours, dates }: Schedule): string {
         });
     const range = dates && `${format(dates.first)} to ${format(dates.last)}${dates.every_year ? ' every year' : ''}`;
 
-    return [when, times, range].filter(Boolean).join(', ');
+    return [describeDays(chosen), times, range].filter(Boolean).join(', ');
 }
 
 function AddScreen({ url, plugins, onClose }: { url: string; plugins: string[]; onClose: () => void }) {
@@ -597,7 +629,7 @@ function SettingsForm({ item, url, onClose }: { item: Item; url: string; onClose
                             />
                         )}
                     </Field>
-                    {item.slots.map(({ plugin, settings, webhook }, index) => (
+                    {item.slots.map(({ plugin, settings, webhook, fetches, refresh }, index) => (
                         <fieldset key={index} className="flex min-w-0 flex-wrap gap-4">
                             {item.slots.length > 1 && (
                                 <legend className="mb-3 font-medium">
@@ -611,8 +643,31 @@ function SettingsForm({ item, url, onClose }: { item: Item; url: string; onClose
                                 prefix={`slots[${index}][settings]`}
                                 errorFor={(name) => errors[`slots.${index}.settings.${name}`]}
                             />
+                            {fetches && (
+                                <Field
+                                    label="Fetch new data"
+                                    error={errors[`slots.${index}.refresh`]}
+                                    className="w-full sm:w-56"
+                                >
+                                    {(props) => (
+                                        <select
+                                            {...props}
+                                            name={`slots[${index}][refresh]`}
+                                            defaultValue={refresh ?? ''}
+                                            className={inputStyle}
+                                        >
+                                            <option value="">When the plugin says</option>
+                                            {durations.map(({ label, value }) => (
+                                                <option key={value} value={value}>
+                                                    After {label}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                </Field>
+                            )}
                             {webhook && <WebhookHelp {...webhook} />}
-                            {settings.length === 0 && !webhook && item.slots.length > 1 && (
+                            {settings.length === 0 && !webhook && !fetches && item.slots.length > 1 && (
                                 <p className={muted}>This plugin has no settings.</p>
                             )}
                         </fieldset>
@@ -753,10 +808,7 @@ function ScheduleForm({
                                 const isChosen = schedule.days.includes(day);
 
                                 return (
-                                    <label
-                                        key={day}
-                                        className="cursor-pointer rounded-md px-3 py-1.5 ring-1 ring-stone-900/20 has-checked:bg-stone-900 has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 dark:ring-white/20 dark:has-checked:bg-stone-100 dark:has-checked:text-stone-900"
-                                    >
+                                    <label key={day} className={dayStyle}>
                                         <input
                                             type="checkbox"
                                             checked={isChosen}
@@ -932,5 +984,250 @@ function CopyPlaylist({ url, others }: { url: string; others: Props['other_devic
                 </>
             )}
         </Form>
+    );
+}
+
+function SavedPlaylists({ url, saved, hasItems }: { url: string; saved: SavedPlaylist[]; hasItems: boolean }) {
+    const [restoring, setRestoring] = useState<number | null>(null);
+    const showing = saved.find(({ is_showing }) => is_showing);
+    const options = { preserveScroll: true, preserveState: true };
+
+    return (
+        <section aria-labelledby="saved" className="flex flex-col gap-4 text-sm">
+            <div className="flex flex-col gap-1">
+                <h2 id="saved" className="text-lg font-medium">
+                    Saved playlists
+                </h2>
+                <p className={`max-w-prose ${muted}`}>
+                    {showing
+                        ? `This device is showing ${showing.name}. What you change above is saved to it when the device shows another one.`
+                        : 'Save these screens to bring them back later, or to change between playlists at set times.'}
+                </p>
+            </div>
+            {saved.length > 0 && (
+                <ul className="flex flex-col divide-y divide-stone-900/10 dark:divide-white/10">
+                    {saved.map(({ id, name, count, is_showing }) => (
+                        <li key={id} className="flex flex-col gap-4 py-3">
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+                                <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                                    <span className="font-medium wrap-anywhere">{name}</span>
+                                    <span className={muted}>{pluralize(count, 'screen')}</span>
+                                    {is_showing && <Badge tone="good">Showing</Badge>}
+                                </div>
+                                <div className="flex gap-5">
+                                    {is_showing ? (
+                                        <TextButton
+                                            onClick={() => router.post(`${url}/saved-playlists`, { name }, options)}
+                                        >
+                                            Save changes now
+                                        </TextButton>
+                                    ) : (
+                                        <TextButton
+                                            aria-expanded={restoring === id}
+                                            onClick={() => setRestoring(restoring === id ? null : id)}
+                                        >
+                                            Show<span className="sr-only"> {name}</span>
+                                        </TextButton>
+                                    )}
+                                    <TextButton
+                                        onClick={() => {
+                                            if (
+                                                confirm(
+                                                    `Delete ${name}? Screens that are in a playlist now stay there.`,
+                                                )
+                                            ) {
+                                                router.delete(`/saved-playlists/${id}`, options);
+                                            }
+                                        }}
+                                    >
+                                        Delete<span className="sr-only"> {name}</span>
+                                    </TextButton>
+                                </div>
+                            </div>
+                            {restoring === id && (
+                                <Form
+                                    action={`${url}/playlist/restorations`}
+                                    method="post"
+                                    options={options}
+                                    onSuccess={() => setRestoring(null)}
+                                    aria-label={`Show ${name}`}
+                                    className={`flex flex-col gap-4 ${panel}`}
+                                >
+                                    {({ errors, processing }) => (
+                                        <>
+                                            <input type="hidden" name="saved_playlist_id" value={id} />
+                                            {showing || !hasItems ? (
+                                                <p>
+                                                    {name} replaces the screens above
+                                                    {showing && `, which are saved to ${showing.name} first`}.
+                                                </p>
+                                            ) : (
+                                                <Field
+                                                    label="Save the screens above as"
+                                                    hint={`${name} replaces them. Leave this empty to throw them away.`}
+                                                    error={errors.save_as}
+                                                    className="sm:w-80"
+                                                >
+                                                    {(props) => (
+                                                        <input
+                                                            {...props}
+                                                            name="save_as"
+                                                            defaultValue="Previous screens"
+                                                            autoComplete="off"
+                                                            className={inputStyle}
+                                                        />
+                                                    )}
+                                                </Field>
+                                            )}
+                                            <FormButtons
+                                                label={`Show ${name}`}
+                                                processing={processing}
+                                                onClose={() => setRestoring(null)}
+                                            />
+                                        </>
+                                    )}
+                                </Form>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {hasItems && (
+                <Form action={`${url}/saved-playlists`} method="post" options={options} resetOnSuccess>
+                    {({ errors, processing }) => (
+                        <Field
+                            label="Save these screens as"
+                            hint="A name that’s already used replaces what was saved."
+                            error={errors.name}
+                        >
+                            {(props) => (
+                                <div className="flex flex-wrap gap-3">
+                                    <input
+                                        {...props}
+                                        name="name"
+                                        required
+                                        placeholder="Weekend"
+                                        autoComplete="off"
+                                        className={`min-w-0 sm:w-72 ${inputStyle}`}
+                                    />
+                                    <Button disabled={processing}>Save</Button>
+                                </div>
+                            )}
+                        </Field>
+                    )}
+                </Form>
+            )}
+        </section>
+    );
+}
+
+function Switches({
+    url,
+    saved,
+    switches,
+    timezone,
+}: {
+    url: string;
+    saved: SavedPlaylist[];
+    switches: Props['switches'];
+    timezone: string;
+}) {
+    const [isAdding, setIsAdding] = useState(false);
+    const options = { preserveScroll: true, preserveState: true };
+
+    return (
+        <section aria-labelledby="switches" className="flex flex-col gap-4 text-sm">
+            <div className="flex items-baseline justify-between gap-4">
+                <h2 id="switches" className="text-lg font-medium">
+                    Change at set times
+                </h2>
+                <TextButton aria-expanded={isAdding} onClick={() => setIsAdding(!isAdding)}>
+                    Add a time
+                </TextButton>
+            </div>
+            <p className={`max-w-prose ${muted}`}>
+                The device shows a saved playlist from each time until the next one, starting when it checks in.
+            </p>
+            {isAdding && (
+                <Form
+                    action={`${url}/playlist-switches`}
+                    method="post"
+                    options={options}
+                    onSuccess={() => setIsAdding(false)}
+                    aria-label="Add a time"
+                    className={`flex flex-col gap-5 ${panel}`}
+                >
+                    {({ errors, processing }) => (
+                        <>
+                            <div className="flex flex-wrap gap-4">
+                                <Field label="Show" error={errors.saved_playlist_id} className="w-full sm:w-56">
+                                    {(props) => (
+                                        <select {...props} name="saved_playlist_id" className={inputStyle}>
+                                            {saved.map(({ id, name }) => (
+                                                <option key={id} value={id}>
+                                                    {name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                </Field>
+                                <Field label="From" hint={`In ${timezone}.`} error={errors.time}>
+                                    {(props) => (
+                                        <input
+                                            {...props}
+                                            name="time"
+                                            type="time"
+                                            required
+                                            defaultValue="18:00"
+                                            className={`self-start ${inputStyle}`}
+                                        />
+                                    )}
+                                </Field>
+                            </div>
+                            <fieldset className="flex flex-col gap-2">
+                                <legend className="mb-2 font-medium">Days</legend>
+                                <div className="flex flex-wrap gap-2">
+                                    {days.map((label, index) => (
+                                        <label key={label} className={dayStyle}>
+                                            <input
+                                                type="checkbox"
+                                                name="days[]"
+                                                value={index + 1}
+                                                defaultChecked
+                                                className="sr-only"
+                                            />
+                                            {label}
+                                        </label>
+                                    ))}
+                                </div>
+                                {errors.days && <ErrorText>{errors.days}</ErrorText>}
+                            </fieldset>
+                            <FormButtons label="Add" processing={processing} onClose={() => setIsAdding(false)} />
+                        </>
+                    )}
+                </Form>
+            )}
+            {switches.length > 0 && (
+                <ul className="flex flex-col divide-y divide-stone-900/10 dark:divide-white/10">
+                    {switches.map(({ id, playlist, time, days: chosen }) => (
+                        <li key={id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 py-3">
+                            <span className="min-w-0 wrap-anywhere">
+                                <span className="font-medium">{playlist}</span>{' '}
+                                <span className={muted}>
+                                    from {time}, {describeDays(chosen)}
+                                </span>
+                            </span>
+                            <TextButton onClick={() => router.delete(`${url}/playlist-switches/${id}`, options)}>
+                                Remove
+                                <span className="sr-only">
+                                    {' '}
+                                    {playlist} from {time}
+                                </span>
+                            </TextButton>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
     );
 }

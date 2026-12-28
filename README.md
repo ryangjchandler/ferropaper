@@ -59,6 +59,8 @@ Under **Schedule** you can choose:
 
 The playlist passes over a screen that's hidden, outside its schedule, has nothing to show or has a problem, and the page says which. It can also skip screens that haven't changed for one to seven days. If nothing is left, the device says you're caught up. To stay on one screen until someone presses the device's button, turn on **Keep showing the same screen**. **Coming up** lists the next few hours, and **See it at** shows the playlist at another time.
 
+Save a playlist under a name to bring it back later, on any device. **Change at set times** shows a saved playlist from a time you choose, such as evenings or weekends, until the next one takes over.
+
 ### Device settings
 
 Devices refresh every five minutes. To change that, choose another time in the device's **Settings**. Refreshing less often makes the battery last longer. When only one screen can show, the device waits for its plugin's next data instead, for up to two hours. Turn that off with **Wait for new data**.
@@ -88,7 +90,7 @@ Until you set `MAIL_MAILER`, emails go to the server's log. Choose which ones yo
 
 Changes to settings apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
-To mirror a device in something else, such as a browser extension, request `/api/display/current` with the device's API key in an `Access-Token` header. This doesn't move the playlist on.
+To show the same thing on a tablet or a spare monitor, select **Mirror** above the device's last screen. For other software, such as a browser extension, request `/api/display/current` with the device's API key in an `Access-Token` header. No page shows that key, because there's no login yet. This doesn't move the playlist on.
 
 There's no login yet, so anyone who can open the server can change these, and allow, install and remove plugins.
 
@@ -105,7 +107,7 @@ Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed fro
 - `test-card` shows how much detail a screen can hold.
 - `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com).
 
-To change a plugin's place, user or other options, select **Settings** on its screen in a playlist.
+To change a plugin's place, user or other options, or how often it fetches new data, select **Settings** on its screen in a playlist.
 
 ### Installing plugins
 

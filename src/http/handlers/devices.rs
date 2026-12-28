@@ -107,6 +107,21 @@ pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
     ))
 }
 
+/// Show what a device shows and nothing else, to fill a tablet or a spare monitor.
+pub async fn mirror(device: Device) -> laravel::Result<Page> {
+    Ok(inertia::render(
+        "Devices/Mirror",
+        props! {
+            name => device.label().name,
+            rotation => device.rotation,
+            screen_url => device
+                .last_image
+                .and(device.last_screen)
+                .map(|filename| format!("/api/screens/{filename}")),
+        },
+    ))
+}
+
 fn seconds_since(time: Timestamp) -> i64 {
     laravel::now().timestamp().as_second() - time.as_second()
 }

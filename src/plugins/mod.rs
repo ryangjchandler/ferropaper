@@ -221,6 +221,7 @@ async fn prepare(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Run, S
     let Slot {
         plugin: name,
         choices,
+        refresh,
         key,
     } = slot;
     let (filename, source) = match read(name).await? {
@@ -252,8 +253,16 @@ async fn prepare(slot: &Slot, size: (u32, u32)) -> laravel::Result<Result<Run, S
         Access::new(requested, &settings),
         settings,
         webhook.unwrap_or_default(),
+        *refresh,
         size,
     )))
+}
+
+/// Whether the named plugin fetches data, which is worth choosing a time for.
+pub async fn fetches(name: &str) -> laravel::Result<bool> {
+    Ok(read(name)
+        .await?
+        .is_ok_and(|(filename, source)| compiler::exports(&filename, &source, "data")))
 }
 
 /// What the named plugin accepts through a webhook, if anything.
@@ -332,7 +341,7 @@ pub async fn draw(
     settings: Map<String, Value>,
     size: (u32, u32),
 ) -> laravel::Result<Result<(Drawing, Option<Timestamp>), String>> {
-    Run::new(filename, source, access, settings, Value::Null, size)
+    Run::new(filename, source, access, settings, Value::Null, None, size)
         .draw()
         .await
 }
@@ -347,6 +356,8 @@ struct Run {
     screen: String,
     /// Whether what it was sent asks for it to be skipped, as TRMNL's private plugins can.
     is_skipped: bool,
+    /// How many seconds to keep its data, instead of what it says.
+    refresh: Option<i32>,
     /// Where its data is kept until it's due to be fetched again.
     data_key: String,
     /// Where its last data is kept for longer, to compare new data with.
@@ -362,6 +373,7 @@ impl Run {
         access: Access,
         settings: Map<String, Value>,
         webhook: Value,
+        refresh: Option<i32>,
         (width, height): (u32, u32),
     ) -> Self {
         let timezone = laravel::config().section::<Display>().timezone.clone();
@@ -376,7 +388,7 @@ impl Run {
         let previous_key = format!("plugin-previous:{:016x}", hasher.finish());
 
         // ...and it gets to look at what it's sent straight away.
-        webhook.to_string().hash(&mut hasher);
+        (webhook.to_string(), refresh).hash(&mut hasher);
         let data_key = format!("plugin-data:{:016x}", hasher.finish());
         let is_skipped = webhook["TRMNL_SKIP_DISPLAY"] == true;
         screen["webhook"] = webhook;
@@ -388,6 +400,7 @@ impl Run {
             timezone,
             screen: screen.to_string(),
             is_skipped,
+            refresh,
             failures_key: format!("{data_key}:failures"),
             data_key,
             previous_key,
@@ -430,6 +443,7 @@ impl Run {
             data_key,
             previous_key,
             failures_key,
+            refresh,
             ..
         } = self;
         let size: Size = serde_json::from_str(&screen)?;
@@ -474,9 +488,9 @@ impl Run {
                     let fetched = call("__data", &previous.to_string()).and_then(|json| {
                         serde_json::from_str::<Fetched>(&json).map_err(|error| format!("{filename}: {error}"))
                     });
-                    let lifetime = fetched
-                        .as_ref()
-                        .map_or(retry_seconds(failures), |fetched| fetched.refresh.ceil() as i64);
+                    let lifetime = fetched.as_ref().map_or(retry_seconds(failures), |fetched| {
+                        refresh.map_or(fetched.refresh.ceil() as i64, i64::from)
+                    });
                     let has_data = fetched.as_ref().is_ok_and(|fetched| fetched.has_data);
 
                     (

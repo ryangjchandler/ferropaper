@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::config::display::Display;
 use crate::http::handlers::screens;
 use crate::mail;
-use crate::models::{CheckIn, Device, LogEntry, LogSource};
+use crate::models::{CheckIn, Device, LogEntry, LogSource, PlaylistSwitch};
 use crate::playlist::{self, PassedOver};
 use crate::schedule::Schedule;
 use crate::screen::Canvas;
@@ -59,6 +59,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
     let woke_on_time = request.header("update-source").is_none_or(|source| source == "timer");
 
     device.check_in(&request).await?;
+    PlaylistSwitch::run_due(&mut device, now, timezone).await?;
     mail::report_low_battery(&display, &mut device, now).await?;
     match function {
         SpecialFunction::GuestMode => {

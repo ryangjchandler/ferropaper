@@ -9,7 +9,7 @@ use laravel::url;
 use serde::Serialize;
 
 use crate::config::display::Display;
-use crate::models::{Device, DeviceLabel, Layout, PlaylistItem};
+use crate::models::{Device, DeviceLabel, Layout, PlaylistItem, PlaylistSwitch, SavedPlaylist};
 use crate::playlist::{self, Absence, Problem};
 use crate::plugins::{self, PermissionRequest, SettingSummary, WebhookKind};
 use crate::schedule::Schedule;
@@ -48,12 +48,40 @@ struct SlotSummary {
     plugin: String,
     webhook: Option<WebhookSummary>,
     settings: Vec<SettingSummary>,
+    /// Whether it fetches data, and how many seconds it was told to keep that.
+    fetches: bool,
+    refresh: Option<i32>,
 }
 
 #[derive(Serialize)]
 struct WebhookSummary {
     kind: WebhookKind,
     url: String,
+}
+
+#[derive(Serialize)]
+struct SavedSummary {
+    id: u64,
+    name: String,
+    count: usize,
+    /// Whether the device is showing it.
+    is_showing: bool,
+}
+
+#[derive(Serialize)]
+struct SwitchSummary {
+    id: u64,
+    playlist: String,
+    /// Such as `18:00`.
+    time: String,
+    days: Vec<i8>,
+}
+
+#[derive(Serialize)]
+struct NextSwitch {
+    /// The local day and time.
+    time: String,
+    playlist: String,
 }
 
 #[derive(Serialize)]
@@ -104,6 +132,8 @@ pub async fn show(
                     .await?
                     .unwrap_or_default()
                     .summarize(&slot.choices),
+                fetches: plugins::fetches(&slot.plugin).await?,
+                refresh: slot.refresh,
             });
         }
         let problems = item.problems(device.canvas()).await?;
@@ -131,7 +161,46 @@ pub async fn show(
     let start = query
         .at
         .map_or_else(|| device.due_at.map_or(now, |due_at| due_at.max(now)), |_| time);
-    let upcoming = upcoming(&device, &items, &can_show, start, timezone)?;
+    let mut switches = Vec::new();
+    let mut next_switch: Option<(Timestamp, String)> = None;
+    for switch in PlaylistSwitch::of(&device).await? {
+        let playlist = switch.saved_playlist.name.clone();
+        next_switch = switch
+            .next_after(time, timezone)?
+            .map(|time| (time, playlist.clone()))
+            .into_iter()
+            .chain(next_switch)
+            .min();
+        switches.push(SwitchSummary {
+            id: switch.id,
+            playlist,
+            time: switch.time.strftime("%H:%M").to_string(),
+            days: switch.days.0,
+        });
+    }
+    let saved: Vec<SavedSummary> = SavedPlaylist::query()
+        .order_by(SavedPlaylist::name.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|playlist| SavedSummary {
+            id: playlist.id,
+            count: playlist.items.len(),
+            is_showing: device.saved_playlist_id == Some(playlist.id),
+            name: playlist.name,
+        })
+        .collect();
+    // What comes after that is up to another playlist...
+    let end = start.checked_add(HOURS_AHEAD.hours())?;
+    let end = next_switch.as_ref().map_or(end, |(time, _)| end.min(*time));
+    let upcoming = upcoming(&device, &items, &can_show, (start, end), timezone)?;
+    let next_switch = match next_switch {
+        Some((time, playlist)) => Some(NextSwitch {
+            time: time.in_tz(timezone)?.strftime("%A at %H:%M").to_string(),
+            playlist,
+        }),
+        None => None,
+    };
     let gap = first_gap(&items, time, timezone)?;
     let others: Vec<DeviceLabel> = Device::query()
         .filter(Device::id.ne(device.id))
@@ -153,6 +222,9 @@ pub async fn show(
             items => summaries,
             permission_requests => requests,
             upcoming,
+            next_switch,
+            saved_playlists => saved,
+            switches,
             gap,
             at => query.at.map(|at| at.strftime("%Y-%m-%dT%H:%M").to_string()),
             plugins => plugins::names().await?,
@@ -166,11 +238,10 @@ fn upcoming(
     device: &Device,
     items: &[PlaylistItem],
     can_show: &[bool],
-    start: Timestamp,
+    (start, end): (Timestamp, Timestamp),
     timezone: &str,
 ) -> laravel::Result<Vec<Upcoming>> {
     let quiet_hours = device.quiet_hours().map(Schedule::daily);
-    let end = start.checked_add(HOURS_AHEAD.hours())?;
     let mut last_shown = playlist::last_shown(items);
     let mut is_new: Vec<bool> = items.iter().map(|item| item.shown_at.is_none()).collect();
     let mut time = start;

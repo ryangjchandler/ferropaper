@@ -45,6 +45,9 @@ pub struct UpdatePlaylistItem {
 
 #[laravel::input]
 pub struct SlotSettings {
+    /// How many seconds to keep its data, from 5 minutes to a day.
+    #[validate(between(300, 86_400))]
+    refresh: Option<i32>,
     #[serde(default)]
     settings: HashMap<String, Value>,
 }
@@ -60,6 +63,7 @@ pub async fn update(
 
     for (index, (slot, input)) in slots.iter_mut().zip(&form.slots).enumerate() {
         slot.key.get_or_insert_with(Slot::new_key);
+        slot.refresh = input.refresh;
         // A plugin that can't be read keeps what was chosen before...
         let Some(settings) = plugins::settings(&slot.plugin).await? else {
             continue;

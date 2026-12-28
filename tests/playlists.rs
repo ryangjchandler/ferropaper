@@ -818,3 +818,177 @@ async fn data_can_be_fetched_again_before_it_is_due(app: Application) {
         .assert_redirect_back_without_errors();
     assert!(preview().await != first);
 }
+
+impl Tester {
+    async fn post(&self, path: &str, form: &[(&str, &str)]) -> TestResponse {
+        self.app.post(self.url(path)).from("/").form(form.to_vec()).await
+    }
+
+    async fn saved(&self, name: &str) -> String {
+        let page = self.page("").await;
+        let saved = page.assert_inertia().prop("saved_playlists").unwrap().clone();
+
+        saved
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|playlist| playlist["name"] == name)
+            .unwrap_or_else(|| panic!("{name} should be saved"))["id"]
+            .to_string()
+    }
+
+    async fn titles(&self) -> Vec<String> {
+        self.items()
+            .await
+            .iter()
+            .map(|item| item["slots"][0]["plugin"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[laravel::test]
+async fn saved_playlists_can_be_brought_back(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    install("someone/inbox", SHOWS_WEBHOOK).await;
+    let device = Tester::new(&app, MAC).await;
+    let inbox = device.add("someone/inbox").await;
+    device
+        .put(&format!("playlist-items/{inbox}/schedule"), &[("duration", "3600")])
+        .await;
+    device.choose("guest_item_id", &inbox.to_string()).await;
+    let url = device.items().await[1]["slots"][0]["webhook"]["url"].clone();
+    let path = url.as_str().unwrap().split_once("/api/").unwrap().1.to_owned();
+    let push = json!({ "merge_variables": { "a": 1 } });
+    app.post(format!("/api/{path}")).json(push).await.assert_ok();
+    device.post("saved-playlists", &[("name", "Day")]).await;
+
+    // Another set of screens, which starts as a copy...
+    device.post("saved-playlists", &[("name", "Night")]).await;
+    for item in device.items().await {
+        app.delete(device.url(&format!("playlist-items/{}", item["id"])))
+            .from("/")
+            .await;
+    }
+    device.add("test-card").await;
+
+    // Showing the first saves what changed in the second, and everything about the screens comes back.
+    let restore = async |name: &str| {
+        let id = device.saved(name).await;
+        device
+            .post("playlist/restorations", &[("saved_playlist_id", &id)])
+            .await
+            .assert_redirect_back_without_errors();
+    };
+    restore("Day").await;
+    assert_eq!(device.titles().await, ["clock", "someone/inbox"]);
+    let items = device.items().await;
+    assert_eq!(items[1]["duration"], 3600);
+    assert_eq!(items[1]["slots"][0]["webhook"]["url"], url);
+    app.get(device.url("settings"))
+        .await
+        .assert_inertia()
+        .equals("settings.guest_item_id", items[1]["id"].clone());
+    restore("Night").await;
+    assert_eq!(device.titles().await, ["test-card"]);
+
+    // A webhook keeps working while its screen is put away, until nothing needs it...
+    let stored = app.get(format!("/api/{path}")).await.assert_ok().json();
+    assert_eq!(stored["merge_variables"]["a"], 1);
+    app.delete(format!("/saved-playlists/{}", device.saved("Day").await))
+        .from("/")
+        .await;
+    app.get(format!("/api/{path}")).await.assert_not_found();
+    assert_eq!(device.titles().await, ["test-card"]);
+}
+
+#[laravel::test(app = in_london)]
+async fn a_device_changes_playlist_at_set_times(app: Application) {
+    // A Wednesday, when London is an hour ahead.
+    at(&app, "2026-07-01T17:30:00Z");
+    let device = Tester::new(&app, MAC).await;
+    device.add("test-card").await;
+    device.post("saved-playlists", &[("name", "Night")]).await;
+    let night = device.saved("Night").await;
+    let first = device.items().await[1]["id"].to_string();
+    app.delete(device.url(&format!("playlist-items/{first}")))
+        .from("/")
+        .await;
+    device.post("saved-playlists", &[("name", "Day")]).await;
+    let day = device.saved("Day").await;
+    app.delete(format!("/saved-playlists/{day}")).from("/").await;
+
+    for (time, days) in [("18:00", &["3", "4"][..]), ("19:00", &["5"][..])] {
+        let mut form = vec![("saved_playlist_id", night.as_str()), ("time", time)];
+        form.extend(days.iter().map(|day| ("days[]", *day)));
+        device
+            .post("playlist-switches", &form)
+            .await
+            .assert_redirect_back_without_errors();
+    }
+    device
+        .post("playlist-switches", &[("saved_playlist_id", &night), ("time", "18:00")])
+        .await
+        .assert_redirect_back_with_errors(&["days"]);
+
+    // Today's first time has already passed in London, so it waits for tomorrow's...
+    device.check_in().await;
+    assert_eq!(device.titles().await, ["clock"]);
+    device
+        .page("")
+        .await
+        .assert_inertia()
+        .equals("next_switch.time", "Thursday at 18:00")
+        .equals("next_switch.playlist", "Night");
+    at(&app, "2026-07-02T16:59:59Z");
+    device.check_in().await;
+    assert_eq!(device.titles().await, ["clock"]);
+    at(&app, "2026-07-02T17:00:00Z");
+    device.check_in().await;
+    assert_eq!(device.titles().await, ["clock", "test-card"]);
+
+    // ...and keeps the screens that were there, which nobody had saved. Showing them again lasts until the next time.
+    let before = format!("{} before Night", device.setup["friendly_id"].as_str().unwrap());
+    let before = device.saved(&before).await;
+    device
+        .post("playlist/restorations", &[("saved_playlist_id", &before)])
+        .await;
+    at(&app, "2026-07-03T17:59:00Z");
+    device.check_in().await;
+    assert_eq!(device.titles().await, ["clock"]);
+    at(&app, "2026-07-05T12:00:00Z");
+    device.check_in().await;
+    assert_eq!(device.titles().await, ["clock", "test-card"]);
+}
+
+#[laravel::test]
+async fn each_place_can_choose_how_often_it_fetches(app: Application) {
+    at(&app, "2026-07-01T12:00:00Z");
+    install(
+        "someone/counter",
+        "export const refresh = 3600;
+        export async function data({ previous }: any) { return (previous ?? 0) + 1; }
+        export const render = (count: number) => <Text size={99}>{count}</Text>;",
+    )
+    .await;
+    let device = Tester::new(&app, MAC).await;
+    let item = device.add("someone/counter").await;
+    let preview = async || {
+        app.get(device.url(&format!("playlist-items/{item}/preview")))
+            .await
+            .bytes()
+            .to_vec()
+    };
+    let items = device.items().await;
+    assert_eq!(items[0]["slots"][0]["fetches"], false);
+    assert_eq!(items[1]["slots"][0]["fetches"], true);
+
+    device
+        .put(&format!("playlist-items/{item}"), &[("slots[0][refresh]", "600")])
+        .await
+        .assert_redirect_back_without_errors();
+    let first = preview().await;
+    app.travel(9.minutes());
+    assert!(preview().await == first);
+    app.travel(2.minutes());
+    assert!(preview().await != first);
+}

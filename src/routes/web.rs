@@ -3,14 +3,16 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     custom_plugins, device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies,
-    playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items, playlists,
-    plugin_approvals, plugins, previews, quiet_hours, refresh_rate, smart_skip, timelines,
+    playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items, playlist_restorations,
+    playlist_switches, playlists, plugin_approvals, plugins, previews, quiet_hours, refresh_rate, saved_playlists,
+    smart_skip, timelines,
 };
 
 pub fn routes(route: &mut Router) {
     route.get("/", devices::index);
     route.get("/devices/{device:friendly_id}/settings", device_settings::show);
     route.put("/devices/{device:friendly_id}/settings", device_settings::update);
+    route.get("/devices/{device:friendly_id}/mirror", devices::mirror);
     route.delete("/devices/{device:friendly_id}", device_settings::destroy);
     route.put("/devices/{device:friendly_id}/name", device_settings::update_name);
     route.put("/devices/{device:friendly_id}/refresh-rate", refresh_rate::update);
@@ -36,6 +38,20 @@ pub fn routes(route: &mut Router) {
             route.put("/{playlist_item}/visibility", playlist_item_visibility::update);
             route.post("/{playlist_item}/copies", playlist_item_copies::store);
             route.get("/{playlist_item}/preview", previews::item);
+        });
+
+    route.post("/devices/{device:friendly_id}/saved-playlists", saved_playlists::store);
+    route.delete("/saved-playlists/{saved_playlist}", saved_playlists::destroy);
+    route.post(
+        "/devices/{device:friendly_id}/playlist/restorations",
+        playlist_restorations::store,
+    );
+    route
+        .prefix("/devices/{device:friendly_id}/playlist-switches")
+        .scope_bindings()
+        .group(|route| {
+            route.post("/", playlist_switches::store);
+            route.delete("/{playlist_switch}", playlist_switches::destroy);
         });
 
     route.get("/plugins", plugins::index);

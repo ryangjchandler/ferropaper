@@ -2,7 +2,7 @@ use laravel::model::model;
 use laravel::time::Timestamp;
 use serde_json::Value;
 
-use crate::models::PlaylistItem;
+use crate::models::Slot;
 
 /// What other software last sent to one place in a playlist.
 #[model]
@@ -25,13 +25,7 @@ impl Webhook {
 
     /// Delete what was sent to slots that are gone.
     pub async fn prune() -> laravel::Result<()> {
-        let keys: Vec<String> = PlaylistItem::query()
-            .get()
-            .await?
-            .into_iter()
-            .flat_map(|item| item.slots.0)
-            .filter_map(|slot| slot.key)
-            .collect();
+        let keys: Vec<String> = Slot::all().await?.into_iter().filter_map(|slot| slot.key).collect();
         Self::query().filter(Self::key.is_not_in(keys)).delete().await?;
 
         Ok(())

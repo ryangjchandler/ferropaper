@@ -104,6 +104,30 @@ pub fn exported_value(filename: &str, source: &str, name: &str) -> Result<Option
         .transpose()
 }
 
+/// Whether a plugin's source code declares an export with this name.
+pub fn exports(filename: &str, source: &str, name: &str) -> bool {
+    let allocator = Allocator::default();
+    let Ok(source_type) = SourceType::from_path(filename) else {
+        return false;
+    };
+    let parsed = Parser::new(&allocator, source, source_type).parse();
+
+    parsed.program.body.iter().any(|statement| {
+        let Statement::ExportDeclaration(export) = statement else {
+            return false;
+        };
+
+        match &export.declaration {
+            Declaration::FunctionDeclaration(function) => function.name().is_some_and(|id| id.as_str() == name),
+            Declaration::VariableDeclaration(variables) => variables
+                .declarations
+                .iter()
+                .any(|variable| variable.id.get_identifier_name().is_some_and(|id| id.as_str() == name)),
+            _ => false,
+        }
+    })
+}
+
 /// Turn text, numbers, lists and objects into JSON, or return where something else is.
 fn literal(value: &Expression) -> Result<Value, u32> {
     match value.get_inner_expression() {
