@@ -4,6 +4,12 @@ What you need to do when you update Ferropaper, newest version first. If you ski
 
 With Docker, `git pull` and `docker compose up -d --build` update the app and its database. Elsewhere, run `ferropaper migrate --force` before the new version starts.
 
+## From 0.0.3 to the next version
+
+### Stop using Redis and SQS
+
+This only matters if you changed `CACHE_STORE`, `SESSION_DRIVER` or `QUEUE_CONNECTION` to `redis` or `sqs`. Set them back to `database`, or remove them. If sessions were in Redis, you need to sign in again.
+
 ## From 0.0.2 to 0.0.3
 
 ### Sign in
