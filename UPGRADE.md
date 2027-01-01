@@ -4,7 +4,7 @@ What you need to do when you update Ferropaper, newest version first. If you ski
 
 With Docker, `git pull`, `docker compose pull` and `docker compose up -d` update the app and its database. If you build the image yourself, run `git pull` and `docker compose up -d --build` instead. Elsewhere, run `ferropaper migrate --force` before the new version starts.
 
-## From 0.0.3 to the next version
+## From 0.0.3 to 0.0.4
 
 ### Keep your data in MySQL
 

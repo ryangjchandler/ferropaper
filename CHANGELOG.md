@@ -2,7 +2,7 @@
 
 What changed in each version of Ferropaper, newest first. For what you need to do when you update, see [UPGRADE.md](UPGRADE.md). The npm package `@ferropaper/testing` has versions of its own.
 
-## Unreleased
+## [0.0.4](https://github.com/ryangjchandler/ferropaper/releases/tag/v0.0.4) - 2027-01-01
 
 ### Added
 
