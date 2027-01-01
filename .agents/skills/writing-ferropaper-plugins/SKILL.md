@@ -15,7 +15,7 @@ Read these before you write anything:
 
 - `plugins/ferropaper.d.ts` has every option, component and global function. Anything that isn't there or in plain JavaScript doesn't exist.
 - The "Plugins" section of `README.md` explains settings, permissions, webhooks, pages, widgets and publishing.
-- The included plugin closest to the one you're writing: `plugins/hacker-news.tsx` for a list, `plugins/stocks.tsx` for numbers and charts, `plugins/tube-status.tsx` for what's up or down and a setting with several choices, `plugins/quote.tsx` for a few words, `plugins/rss.tsx` for an address someone enters, `plugins/image.tsx` for pictures, `plugins/battery.tsx` for a widget.
+- The example closest to the plugin you're writing. In `plugins/`: `weather.tsx` for a forecast and icons, `custom-text.tsx` for a few words, `battery.tsx` for a widget. Ferropaper 0.0.1 came with more, at `https://raw.githubusercontent.com/ryangjchandler/ferropaper/v0.0.1/plugins/<name>.tsx`: `hacker-news` for a list, `stocks` for numbers and charts, `tube-status` for what's up or down and a setting with several choices, `rss` for XML and an address someone enters, `image` for pictures.
 
 ## Steps
 
@@ -35,7 +35,7 @@ The preview command's options are in `--help`. The ones you need most are `--set
 - Put repeated items in a `<List>`. It shows as many as fit, and the device's button turns its pages, so pass everything worth reading instead of slicing it to fit one size, with what matters most first. A wide list can use two columns, so each item has to read well at half the width.
 - In a `<Row>`, wrap the long part in `<Column grow={1}>`. Otherwise the short part beside it is shortened too.
 - Put words in a `<Text>`. A `<Row>` or `<Column>` can't hold a string, so write `{name !== '' && <Text>…</Text>}` and not `{name && …}`, which can leave an empty one.
-- Branch on `width` and `height` only to show something different in a small space, as `plugins/stocks.tsx` does. Don't use them to choose text sizes.
+- Branch on `width` and `height` only to show something different in a small space, as the `stocks` example does. Don't use them to choose text sizes.
 - There is only black and white. Show emphasis with size, a border, or white text on a black background, and never with color or opacity.
 - Draw icons with `<svg>`. The fonts have no emoji or Chinese, Japanese and Korean characters, and the preview warns about each one that's missing.
 
@@ -53,7 +53,7 @@ The preview command's options are in `--help`. The ones you need most are `--set
 
 ## The engine
 
-- `Intl`, `URL`, `URLSearchParams`, `DOMParser`, `crypto` and timers don't exist. `toLocaleString` ignores its locale. Build addresses with `encodeURIComponent`, and format numbers and read XML yourself, as `plugins/stocks.tsx` and `plugins/rss.tsx` do.
+- `Intl`, `URL`, `URLSearchParams`, `DOMParser`, `crypto` and timers don't exist. `toLocaleString` ignores its locale. Build addresses with `encodeURIComponent`, and format numbers and read XML yourself, as the `stocks` and `rss` examples do.
 - Format every date with `date(value, '%-d %b, %H:%M')`, which uses the screen's time zone. It takes `'now'`, `2026-12-26`, or a timestamp with an offset or `Z`, and not a `Date`, so pass `new Date(ms).toISOString()`. The getters on a `Date` are in the server's time zone.
 - The plugin's own code can run for one second. All of its requests together can take ten.
 

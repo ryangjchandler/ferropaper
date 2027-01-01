@@ -145,34 +145,16 @@ There's no login yet, so anyone who can open the server can change these, and al
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with 24, and three for the [status bar](#status-bar-widgets):
+Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with four, and three for the [status bar](#status-bar-widgets):
 
-- `agenda` shows events from iCalendar feeds, such as Google Calendar's secret address, for a day, week or month.
-- `calendar` shows the month and the next UK bank holiday.
 - `clock` shows the time, with the date if you like.
-- `countdown` shows the days until a date, or since one.
-- `crypto` shows prices and a week's chart for coins, from [CoinGecko](https://www.coingecko.com).
 - `custom-text` shows your own words, and can move through several texts.
-- `github` shows a year of [GitHub](https://github.com) contributions. Set `PLUGIN_GITHUB_TOKEN` to a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with public, read-only access.
-- `github-commits` shows a public repository's latest commits.
-- `hacker-news` shows the front page of [Hacker News](https://news.ycombinator.com), or its new, Ask or Show posts.
-- `image` shows pictures from the addresses you enter.
-- `on-this-day` shows events from history, from [Wikipedia](https://www.wikipedia.org).
-- `poem` shows a short poem, from [PoetryDB](https://poetrydb.org).
-- `pushed-image` shows the last image sent to its [webhook](#webhooks).
-- `quote` shows a quote, from [ZenQuotes](https://zenquotes.io).
-- `rss` shows headlines from an RSS or Atom feed, or its latest story with a picture.
-- `status-pages` shows whether services are up, from their [Statuspage](https://www.atlassian.com/software/statuspage) addresses.
-- `stocks` shows prices and a month's chart for shares, indexes and currencies, from Yahoo Finance. Yahoo doesn't document this, so it may stop working.
-- `sun-and-moon` shows sunrise, sunset and the phase of the moon.
 - `test-card` shows how much detail a screen can hold.
-- `todo-list` shows a list you keep in its settings.
-- `tube-status` shows which London Underground lines have problems, from [TfL](https://tfl.gov.uk).
 - `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com).
-- `wikipedia` shows Wikipedia's featured article each day.
-- `year-progress` shows how much of the year has passed, and the year can start in any month.
 
-To change a plugin's place, user or other options, or how often it fetches new data, edit its screen and select the plugin.
+Version 0.0.1 came with 20 more, such as `agenda`, `rss` and `stocks`. To use one, download its file from [that release](https://github.com/ryangjchandler/ferropaper/tree/v0.0.1/plugins), then upload it under **Write a plugin**.
+
+To change a plugin's place or other options, or how often it fetches new data, edit its screen and select the plugin.
 
 ### Installing plugins
 

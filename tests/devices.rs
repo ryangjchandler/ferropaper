@@ -1,4 +1,4 @@
-use app::models::{Device, PluginApproval};
+use app::models::{CustomPlugin, Device, PluginApproval};
 use app::plugins::Permissions;
 use laravel::http::client;
 use laravel::model::create;
@@ -324,7 +324,7 @@ async fn a_plugin_waits_to_be_allowed(app: Application) {
     // Only what the plugin asks for now can be allowed...
     for (plugin, request) in [
         ("weather", r#"{"hosts":["evil.example"],"secrets":{}}"#),
-        ("github", WEATHER_REQUEST),
+        ("clock", WEATHER_REQUEST),
         ("nothing", WEATHER_REQUEST),
     ] {
         allow(&app, plugin, request)
@@ -356,15 +356,24 @@ async fn a_plugin_waits_to_be_allowed(app: Application) {
 #[laravel::test]
 async fn a_plugin_that_asks_for_more_waits_again(app: Application) {
     let setup = set_up(&app, MAC).await;
-    set_plugin(&app, &setup, "github").await;
+    create!(CustomPlugin {
+        name: "office",
+        code: "export default definePlugin({
+            permissions: { hosts: ['api.example.com'], secrets: { OFFICE_TOKEN: 'api.example.com' } },
+            render: () => <Text>Office</Text>,
+        });"
+    })
+    .await
+    .unwrap();
+    set_plugin(&app, &setup, "office").await;
 
     // As if an older version had only asked for the host...
     let permissions = Permissions {
-        hosts: ["api.github.com".to_owned()].into(),
+        hosts: ["api.example.com".to_owned()].into(),
         ..Permissions::default()
     };
     create!(PluginApproval {
-        plugin: "github",
+        plugin: "office",
         permissions
     })
     .await
@@ -373,9 +382,9 @@ async fn a_plugin_that_asks_for_more_waits_again(app: Application) {
     playlist(&app, &setup)
         .await
         .assert_inertia()
-        .equals("permission_requests.github.hosts.0.is_new", false)
-        .equals("permission_requests.github.secrets.0.name", "GITHUB_TOKEN")
-        .equals("permission_requests.github.secrets.0.is_new", true);
+        .equals("permission_requests.office.hosts.0.is_new", false)
+        .equals("permission_requests.office.secrets.0.name", "OFFICE_TOKEN")
+        .equals("permission_requests.office.secrets.0.is_new", true);
 }
 
 /// Replace a device's playlist with one plugin.
