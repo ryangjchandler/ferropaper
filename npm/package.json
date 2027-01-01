@@ -1,0 +1,44 @@
+{
+    "name": "ferropaper",
+    "version": "0.1.0",
+    "description": "Test and preview Ferropaper plugins for TRMNL screens",
+    "keywords": [
+        "e-ink",
+        "ferropaper",
+        "testing",
+        "trmnl"
+    ],
+    "homepage": "https://github.com/ryangjchandler/ferropaper/tree/main/npm#readme",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/ryangjchandler/ferropaper.git",
+        "directory": "npm"
+    },
+    "bin": {
+        "ferropaper": "cli.js"
+    },
+    "files": [
+        "*.js",
+        "*.d.ts",
+        "engine.wasm",
+        "fonts",
+        "tsconfig.json"
+    ],
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./index.d.ts",
+            "default": "./index.js"
+        },
+        "./tsconfig.json": "./tsconfig.json"
+    },
+    "scripts": {
+        "build": "node scripts/build.js",
+        "test": "node --test \"test/*.test.js\"",
+        "prepack": "node scripts/build.js"
+    },
+    "engines": {
+        "node": ">=22"
+    }
+}

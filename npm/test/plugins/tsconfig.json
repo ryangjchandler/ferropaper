@@ -1,0 +1,4 @@
+{
+    "extends": "../../../plugins/tsconfig.json",
+    "include": ["*.tsx", "../../../plugins/ferropaper.d.ts"]
+}

@@ -1,0 +1,7 @@
+# From `npm run build`.
+/engine.wasm
+/ferropaper.d.ts
+/fonts
+/LICENSE.md
+/tsconfig.json
+*.tgz

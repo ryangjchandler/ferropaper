@@ -1,0 +1,17 @@
+[package]
+name = "ferropaper-wasm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[[bin]]
+name = "ferropaper-wasm"
+test = false
+
+[dependencies]
+engine = { package = "ferropaper-engine", path = "../../engine" }
+# There are no time zones to read from where this runs.
+jiff = { version = "1", features = ["tzdb-bundle-always"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

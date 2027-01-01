@@ -378,6 +378,8 @@ cargo run --quiet -- plugin:preview plugins/weather.tsx
 
 It saves an image for each size a TRMNL screen can give a plugin, and prints errors and anything written with `console.log`. Use `--set` to try a setting, as in `--set list=new`, and `--help` for the rest. It allows everything the file asks for, so only run it on a plugin you wrote or have read. In a fresh clone, it needs no database or `.env`.
 
+To test a plugin with saved responses, use the [npm package](npm). It runs the same engine, without Rust or a server.
+
 On a running server, open `/api/previews/` followed by the plugin's name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter, and `page=2` for the second page. Reload after you save the file; there's no need to rebuild.
 
 If a plugin in a playlist fails, the playlist shows where. When it can't get its data, Ferropaper tries again after a minute, then waits twice as long each time, up to an hour. **Fetch new data** tries straight away.
