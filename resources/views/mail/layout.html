@@ -1,0 +1,13 @@
+{#- What every email shares. The logo travels with the email, because a private server's images can't be loaded. -#}
+{% extends "laravel::mail.message" %}
+
+{% block header %}
+    <tr>
+        <td style="padding: 0 0 40px;">
+            <a href="{{ app_url }}" style="color: #09090b; font-size: 18px; font-weight: 600; text-decoration: none;">
+                {%- if not mail_text %}<img src="cid:logo" alt="" width="24" height="24" style="margin-right: 8px; border: 0; vertical-align: middle;">{% endif -%}
+                <span style="vertical-align: middle;">{{ app_name }}</span>
+            </a>
+        </td>
+    </tr>
+{% endblock %}

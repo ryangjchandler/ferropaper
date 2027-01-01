@@ -92,7 +92,10 @@ async fn a_missing_device_is_emailed_once_until_it_comes_back(app: Application) 
     app.tick("report-offline").await?;
     mail.assert_sent_times::<DeviceOffline>(1);
     mail.assert_sent_where::<DeviceOffline>(|sent| {
-        sent.has_to(OWNER) && sent.html().is_some_and(|html| html.contains("1 July at 12:00"))
+        sent.has_to(OWNER)
+            && sent
+                .html()
+                .is_some_and(|html| html.contains("1 July at 12:00") && html.contains("cid:logo"))
     });
 
     check_in(&app, &setup, &[]).await;

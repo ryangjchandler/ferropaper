@@ -6,7 +6,7 @@ use laravel::mail::{self, Attachment, Mailable, Message};
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
-use laravel::view::{data, view};
+use laravel::view::{View, data, view};
 
 use crate::config::display::Display;
 use crate::http::handlers::{device_settings, timelines};
@@ -18,16 +18,12 @@ const CHARGED: i32 = 50;
 /// How late a device can be before it's reported missing.
 const OFFLINE_AFTER_HOURS: i64 = 24;
 
-#[derive(Mailable)]
-#[mail(subject = "{device} needs charging")]
 pub struct LowBattery {
     pub device: String,
     pub percent: i32,
     pub url: String,
 }
 
-#[derive(Mailable)]
-#[mail(subject = "{device} has stopped checking in")]
 pub struct DeviceOffline {
     pub device: String,
     pub last_seen: String,
@@ -41,15 +37,41 @@ pub struct CurrentScreen {
     pub screen: Vec<u8>,
 }
 
+impl Mailable for LowBattery {
+    fn build(&self) -> laravel::Result<Message> {
+        let Self { device, percent, url } = self;
+
+        Ok(message(view("mail.low-battery", data! { device, percent, url }))
+            .subject(format!("{device} needs charging")))
+    }
+}
+
+impl Mailable for DeviceOffline {
+    fn build(&self) -> laravel::Result<Message> {
+        let Self { device, last_seen, url } = self;
+
+        Ok(message(view("mail.device-offline", data! { device, last_seen, url }))
+            .subject(format!("{device} has stopped checking in")))
+    }
+}
+
 impl Mailable for CurrentScreen {
     fn build(&self) -> laravel::Result<Message> {
-        let screen = Attachment::from_bytes(self.screen.clone(), "screen.png");
+        let Self { device, screen } = self;
 
-        Ok(Message::new()
-            .subject(format!("From {}", self.device))
-            .view(view("mail.current-screen", data! { device => self.device }))
-            .embed("screen", screen))
+        Ok(message(view("mail.current-screen", data! { device }))
+            .subject(format!("From {device}"))
+            .embed("screen", Attachment::from_bytes(screen.clone(), "screen.png")))
     }
+}
+
+/// An email with the logo that `mail.layout` shows.
+fn message(view: View) -> Message {
+    let logo = include_bytes!("../resources/images/mail-logo.png");
+
+    Message::new()
+        .view(view)
+        .embed("logo", Attachment::from_bytes(logo.to_vec(), "logo.png"))
 }
 
 /// Ask for a device to be charged, waiting twice as long each time: one day, then two, then four.
