@@ -5,6 +5,15 @@ use std::sync::LazyLock;
 use resvg::tiny_skia::{Color, Pixmap, PixmapPaint, PremultipliedColorU8, Rect, Transform};
 use resvg::usvg::{FontdbResolver, Group, ImageHrefResolver, ImageKind, Node, Options, Resolvers, Tree, fontdb};
 
+/// What can go wrong when something is drawn.
+#[derive(Debug, thiserror::Error)]
+pub enum RenderError {
+    #[error(transparent)]
+    Svg(#[from] resvg::usvg::Error),
+    #[error(transparent)]
+    Png(#[from] png::EncodingError),
+}
+
 /// The size of image that the firmware refuses on a TRMNL OG.
 const OG_MAX_BYTES: usize = 90_000;
 
@@ -82,9 +91,9 @@ pub struct Part {
 static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
     FontdbResolver::new(|| {
         let mut fonts = fontdb::Database::new();
-        fonts.load_font_data(include_bytes!("../resources/fonts/InstrumentSerif-Regular.ttf").to_vec());
-        fonts.load_font_data(include_bytes!("../resources/fonts/Inter-Medium.ttf").to_vec());
-        fonts.load_font_data(include_bytes!("../resources/fonts/Tiny5.ttf").to_vec());
+        fonts.load_font_data(include_bytes!("../fonts/InstrumentSerif-Regular.ttf").to_vec());
+        fonts.load_font_data(include_bytes!("../fonts/Inter-Medium.ttf").to_vec());
+        fonts.load_font_data(include_bytes!("../fonts/Tiny5.ttf").to_vec());
 
         fonts
     })
@@ -119,7 +128,7 @@ fn images() -> ImageHrefResolver<'static> {
 }
 
 /// Draw each part of a white screen, as a PNG.
-pub fn render(canvas: &Canvas, parts: &[Part]) -> laravel::Result<Vec<u8>> {
+pub fn render(canvas: &Canvas, parts: &[Part]) -> Result<Vec<u8>, RenderError> {
     let (width, height) = canvas.viewed();
     let mut pixmap = pixmap(width, height);
     let scaled = |length: u32| (length as f32 * canvas.scale).round() as u32;
@@ -220,7 +229,7 @@ fn text_box(font: &str, size: f32, text: &str) -> Option<Rect> {
     }
 }
 
-fn parse(elements: &str, width: u32, height: u32) -> laravel::Result<Tree> {
+fn parse(elements: &str, width: u32, height: u32) -> Result<Tree, RenderError> {
     let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">{elements}</svg>"#);
     let resolvers = Resolvers {
         font: &*FONTS,
@@ -231,7 +240,7 @@ fn parse(elements: &str, width: u32, height: u32) -> laravel::Result<Tree> {
 }
 
 /// Give each pixel the closest shade the panel has.
-fn encode(canvas: &Canvas, pixmap: &Pixmap, photos: &[Area]) -> laravel::Result<Vec<u8>> {
+fn encode(canvas: &Canvas, pixmap: &Pixmap, photos: &[Area]) -> Result<Vec<u8>, RenderError> {
     let (width, height) = canvas.viewed();
     let lightest = (1_u32 << canvas.bit_depth) - 1;
     let shades = shades(pixmap, photos, lightest as i32, canvas.is_inverted);

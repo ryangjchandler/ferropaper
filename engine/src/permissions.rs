@@ -1,14 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use laravel::db;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use super::access::host;
-use super::compiler;
+use crate::access::host;
+use crate::compiler;
 
 /// What a plugin asks for in its `permissions`.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, db::Json)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Permissions {
     /// The hosts it may contact.

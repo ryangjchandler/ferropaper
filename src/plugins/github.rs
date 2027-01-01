@@ -1,16 +1,14 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
+use engine::{Permissions, Settings, compiler};
 use laravel::http::client::StreamedResponse;
 use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use url::Url;
 
-use super::compiler;
 use super::network;
-use super::permissions::Permissions;
-use super::settings::Settings;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest plugin that can be installed, in bytes.

@@ -1,3 +1,4 @@
+use laravel::db::Json;
 use laravel::model::model;
 use laravel::time::Timestamp;
 
@@ -9,7 +10,7 @@ pub struct PluginApproval {
     pub id: u64,
     /// The name of its file in `plugins/`.
     pub plugin: String,
-    pub permissions: Permissions,
+    pub permissions: Json<Permissions>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

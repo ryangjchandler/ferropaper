@@ -27,7 +27,7 @@ pub async fn index() -> laravel::Result<Page> {
         .into_iter()
         .map(|approval| ApprovalSummary {
             plugin: approval.plugin,
-            permissions: approval.permissions,
+            permissions: approval.permissions.0,
         })
         .collect();
 

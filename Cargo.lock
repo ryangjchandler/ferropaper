@@ -1488,23 +1488,38 @@ name = "ferropaper"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "ferropaper-engine",
  "image",
  "laravel-rust",
  "mimalloc",
  "oxc",
- "oxc_sourcemap",
  "percent-encoding",
+ "png",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "similar",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "ferropaper-engine"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "jiff",
+ "oxc",
+ "oxc_sourcemap",
  "png",
  "resvg",
  "rquickjs",
  "serde",
  "serde_json",
- "sha2 0.11.3",
- "similar",
  "taffy",
  "thiserror",
- "tokio",
- "tracing",
  "url",
 ]
 

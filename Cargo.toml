@@ -1,3 +1,6 @@
+[workspace]
+members = ["engine"]
+
 [package]
 name = "ferropaper"
 version = "0.1.0"
@@ -10,25 +13,23 @@ publish = false
 name = "app"
 
 [dependencies]
+engine = { package = "ferropaper-engine", path = "engine" }
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 laravel-rust = { version = "0.6", features = ["database-mysql", "redis", "sqs"] }
 mimalloc = "0.1"
-oxc = { version = "0.164.0", features = ["ast_visit", "transformer", "codegen", "semantic"] }
-oxc_sourcemap = "11.0.0"
+oxc = { version = "0.164.0", features = ["ast_visit"] }
 percent-encoding = "2"
-png = "0.18"
-resvg = { version = "0.51", default-features = false, features = ["fontdb", "raster-images"] }
-rquickjs = "0.15.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
 similar = "2"
-taffy = "0.17.0"
-thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "time"] }
 tracing = "0.1"
 url = "2"
+
+[dev-dependencies]
+png = "0.18"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

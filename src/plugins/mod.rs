@@ -1,14 +1,7 @@
-mod access;
-mod compiler;
-mod engine;
 mod github;
 mod highlight;
-mod images;
-mod layout;
 mod network;
-mod permissions;
 mod review;
-mod settings;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -17,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use engine::{Call, Drawn, Transport, compiler};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -24,17 +18,16 @@ use laravel::{cache, task};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub use access::{Access, Secret};
-pub use engine::Message;
+pub use engine::{
+    Access, Drawing, Message, Permissions, Secret, SettingSummary, Settings, WebhookKind, image_to_data_url,
+};
 pub use github::{Latest, MAX_CODE, sha256};
-pub use images::to_data_url as image_to_data_url;
-pub use permissions::Permissions;
 pub use review::Review;
-pub use settings::{SettingSummary, Settings};
 
 use crate::config::display::Display;
 use crate::models::{CustomPlugin, InstalledPlugin, PluginApproval, Slot, Webhook};
 use crate::status_bar::Readings;
+use network::Network;
 
 /// How long to wait before asking for data again after a plugin fails to get it. This doubles each time it fails.
 const RETRY_SECONDS: i64 = 60;
@@ -45,13 +38,6 @@ const FAILURE_DAYS: i64 = 1;
 const PREVIOUS_DAYS: i64 = 90;
 /// The most data to keep for that, in bytes of JSON.
 const MAX_PREVIOUS: usize = 256 * 1024;
-
-#[derive(Debug, Deserialize)]
-struct Fetched {
-    data: Value,
-    refresh: f64,
-    has_data: bool,
-}
 
 /// What a plugin's `data` function returned, kept until it runs again.
 #[derive(Clone, Serialize, Deserialize)]
@@ -68,48 +54,6 @@ struct Stored {
 struct Size {
     width: u32,
     height: u32,
-}
-
-/// What other software can send to a plugin.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WebhookKind {
-    Data,
-    Image,
-}
-
-impl WebhookKind {
-    /// Read a plugin's `webhook`, without running it.
-    fn declared(filename: &str, source: &str) -> Result<Option<Self>, String> {
-        compiler::declared_value(filename, source, "webhook")?
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|_| format!("{filename}: `webhook` must be \"data\" or \"image\""))
-    }
-}
-
-/// What a plugin decided to show.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Drawing {
-    /// SVG elements that fill the space it was given.
-    Elements(String),
-    /// Why it has nothing to show for now.
-    Skipped(String),
-}
-
-/// What `__render` returns.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Rendered {
-    Nodes {
-        nodes: Vec<layout::Node>,
-        /// How many pages the plugin says it has.
-        pages: u32,
-    },
-    Skipped {
-        skip: String,
-    },
 }
 
 /// What a plugin asks to do that it isn't allowed to yet.
@@ -342,7 +286,7 @@ impl Draft<'_> {
         let choices = self
             .choices
             .iter()
-            .map(|(name, text)| Ok((name.clone(), settings.read(name, text)?)))
+            .map(|(name, text)| Ok((name.clone(), settings.read(name, &text.as_str().into())?)))
             .collect::<Result<Map<_, _>, String>>()?;
         let settings = settings.values(&choices.into());
         let webhook = match (WebhookKind::declared(filename, source)?, self.webhook) {
@@ -436,7 +380,7 @@ async fn allowed(name: &str) -> laravel::Result<Option<Permissions>> {
         .first()
         .await?;
 
-    Ok(approval.map(|approval| approval.permissions))
+    Ok(approval.map(|approval| approval.permissions.0))
 }
 
 /// Run a plugin's source code to fill a width and height.
@@ -589,33 +533,28 @@ impl Run {
         let started = Instant::now();
         let access = Arc::new(access);
         let now = laravel::now().timestamp();
-        let (drawing, messages, stored, lifetime) = task::spawn_blocking(move || {
+        let transport: Arc<dyn Transport> = Arc::new(Network);
+        let (drawn, messages, stored, lifetime) = task::spawn_blocking(move || {
             let messages = Rc::new(RefCell::new(Vec::new()));
             let plugin = match compiler::compile(&filename, &source) {
                 Ok(plugin) => plugin,
                 Err(message) => return (Err(message), Vec::new(), None, None),
             };
-            let call = |function, data: &str| {
-                engine::call(
-                    &engine::Call {
-                        filename: &filename,
-                        plugin: &plugin,
-                        access: &access,
-                        timezone: &timezone,
-                        screen: &screen,
-                        messages: &messages,
-                    },
-                    function,
-                    data,
-                )
+            let call = Call {
+                filename: &filename,
+                plugin: &plugin,
+                access: &access,
+                transport: &transport,
+                now,
+                timezone: &timezone,
+                screen: &screen,
+                messages: &messages,
             };
 
             let (stored, lifetime) = match cached {
                 Some(stored) => (stored, None),
                 None => {
-                    let fetched = call("__data", &previous.to_string()).and_then(|json| {
-                        serde_json::from_str::<Fetched>(&json).map_err(|error| format!("{filename}: {error}"))
-                    });
+                    let fetched = call.fetch(&previous);
                     let lifetime = fetched.as_ref().map_or(retry_seconds(failures), |fetched| {
                         refresh.map_or(fetched.refresh.ceil() as i64, i64::from)
                     });
@@ -632,43 +571,24 @@ impl Run {
                 }
             };
 
-            let drawing = stored.data.clone().and_then(|data| {
-                let updated = if is_widget {
-                    Some(updated.unwrap_or(now))
+            let size = (size.width, size.height);
+            let drawn = stored.data.clone().and_then(|data| {
+                if is_widget {
+                    call.widget(&data, size, updated.unwrap_or(now))
                 } else {
-                    stored.fetched_at.filter(|_| !bar_says_updated)
-                };
-                let function = if is_widget { "__widget" } else { "__render" };
-                let json = call(
-                    function,
-                    &json!({ "data": data, "page": page, "updated": updated }).to_string(),
-                )?;
+                    let updated = stored.fetched_at.filter(|_| !bar_says_updated);
 
-                serde_json::from_str::<Rendered>(&json)
-                    .map_err(|error| error.to_string())
-                    .and_then(|rendered| match rendered {
-                        Rendered::Nodes { nodes, .. } if is_widget => {
-                            let (elements, width) = layout::widget_to_svg(nodes, (size.width, size.height))?;
-
-                            Ok((Drawing::Elements(elements), false, width))
-                        }
-                        Rendered::Nodes { nodes, pages } => {
-                            let (elements, pages) = layout::to_svg(&nodes, (size.width, size.height), page, pages)?;
-
-                            Ok((Drawing::Elements(elements), page <= pages, size.width))
-                        }
-                        Rendered::Skipped { skip } => Ok((Drawing::Skipped(skip), false, 0)),
-                    })
-                    .map_err(|message| format!("{filename}: {message}"))
+                    call.render(&data, size, page, updated)
+                }
             });
 
-            (drawing, messages.take(), Some(stored), lifetime)
+            (drawn, messages.take(), Some(stored), lifetime)
         })
         .await?;
         let took = started.elapsed();
-        let (has_page, width) = drawing
+        let (has_page, width) = drawn
             .as_ref()
-            .map_or((false, 0), |(_, has_page, width)| (*has_page, *width));
+            .map_or((false, 0), |Drawn { pages, width, .. }| (page <= *pages, *width));
 
         if let (Some(stored), Some(lifetime)) = (&stored, lifetime) {
             if let (Ok(data), Some(_)) = (&stored.data, stored.refreshes_at)
@@ -687,7 +607,7 @@ impl Run {
         }
 
         Ok(Execution {
-            drawing: drawing.map(|(drawing, ..)| drawing),
+            drawing: drawn.map(|drawn| drawn.drawing),
             has_page,
             width,
             fetched_at: stored.as_ref().and_then(|stored| stored.fetched_at),

@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
-use laravel::time::civil::{Date, Time};
+use jiff::civil::{Date, Time};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use url::Url;
 
-use super::compiler;
+use crate::compiler;
 
 const MAX_LENGTH: usize = 200;
 const MAX_MULTILINE_LENGTH: usize = 10_000;
@@ -106,22 +106,22 @@ impl Settings {
             .collect()
     }
 
-    /// Read a choice for one setting from text, with commas between the values of a list.
-    pub fn read(&self, name: &str, text: &str) -> Result<Value, String> {
+    /// Read a choice for one setting. It can be text for any of them, with commas between the values of a list.
+    pub fn read(&self, name: &str, choice: &Value) -> Result<Value, String> {
         let (_, field) = self
             .0
             .iter()
             .find(|(other, _)| other == name)
             .ok_or_else(|| format!("There is no setting named {name}"))?;
-        let input = if field.default.is_array() {
-            text.split(',')
+        let value = match choice {
+            Value::String(text) if field.default.is_array() => text
+                .split(',')
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
-                .collect()
-        } else {
-            Value::from(text)
+                .collect(),
+            Value::String(_) => field.parse(Some(choice)),
+            _ => choice.clone(),
         };
-        let value = field.parse(Some(&input));
         field.accept(&value).map_err(|message| format!("{name}: {message}"))?;
 
         Ok(value)
@@ -281,7 +281,7 @@ impl Field {
                 "Enter a full web address, starting with https://.",
             ),
             Some(Format::Timezone) => (
-                laravel::now().timestamp().in_tz(text).is_ok(),
+                jiff::tz::TimeZone::get(text).is_ok(),
                 "Enter a time zone, such as Europe/London.",
             ),
         };

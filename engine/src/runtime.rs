@@ -3,14 +3,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use laravel::time::{Timestamp, civil};
+use jiff::{Timestamp, civil};
 use rquickjs::convert::List;
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Module, Promise, Runtime, Value};
-use serde::Serialize;
-use tokio::runtime::Handle;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value as Json, json};
 
-use super::access::Access;
-use super::compiler::Compiled;
+use crate::access::{Access, Transport};
+use crate::compiler::Compiled;
+use crate::layout;
 
 /// How long a plugin's own code may run, not counting time spent waiting for responses.
 const TIME_LIMIT: Duration = Duration::from_secs(1);
@@ -34,17 +35,125 @@ pub struct Call<'a> {
     pub filename: &'a str,
     pub plugin: &'a Compiled,
     pub access: &'a Arc<Access>,
+    pub transport: &'a Arc<dyn Transport>,
+    pub now: Timestamp,
     pub timezone: &'a str,
     pub screen: &'a str,
     pub messages: &'a Rc<RefCell<Vec<Message>>>,
 }
 
-/// Call one of the prelude's functions with a plugin's default export. This blocks, and needs a Tokio runtime for `fetch`.
-pub fn call(
+/// What a plugin's `data` function returned.
+#[derive(Debug, Deserialize)]
+pub struct Fetched {
+    pub data: Json,
+    /// How many seconds to keep it.
+    pub refresh: f64,
+    /// Whether it has a `data` function.
+    pub has_data: bool,
+}
+
+/// What a plugin decided to show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Drawing {
+    /// SVG elements that fill the space it was given.
+    Elements(String),
+    /// Why it has nothing to show for now.
+    Skipped(String),
+}
+
+pub struct Drawn {
+    pub drawing: Drawing,
+    /// How many pages there are.
+    pub pages: u32,
+    /// How wide a widget is, in pixels.
+    pub width: u32,
+}
+
+/// What `__render` and `__widget` return.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Rendered {
+    Nodes {
+        nodes: Vec<layout::Node>,
+        /// How many pages the plugin says it has.
+        pages: u32,
+    },
+    Skipped {
+        skip: String,
+    },
+}
+
+impl Call<'_> {
+    /// Run a plugin's `data` function, if it has one.
+    pub fn fetch(&self, previous: &Json) -> Result<Fetched, String> {
+        let json = call(self, "__data", &previous.to_string())?;
+
+        serde_json::from_str(&json).map_err(|error| format!("{}: {error}", self.filename))
+    }
+
+    /// Draw one of a plugin's pages from its data, to fill a width and height. `updated` is what it's told about when that was
+    /// fetched.
+    pub fn render(
+        &self,
+        data: &Json,
+        size: (u32, u32),
+        page: u32,
+        updated: Option<Timestamp>,
+    ) -> Result<Drawn, String> {
+        self.draw("__render", data, page, updated, |nodes, pages| {
+            let (elements, pages) = layout::to_svg(&nodes, size, page, pages)?;
+
+            Ok((elements, pages, size.0))
+        })
+    }
+
+    /// Draw a plugin's widget from its data, to fill a height.
+    pub fn widget(&self, data: &Json, size: (u32, u32), updated: Timestamp) -> Result<Drawn, String> {
+        self.draw("__widget", data, 1, Some(updated), |nodes, _| {
+            let (elements, width) = layout::widget_to_svg(nodes, size)?;
+
+            Ok((elements, 1, width))
+        })
+    }
+
+    fn draw(
+        &self,
+        function: &str,
+        data: &Json,
+        page: u32,
+        updated: Option<Timestamp>,
+        place: impl FnOnce(Vec<layout::Node>, u32) -> Result<(String, u32, u32), String>,
+    ) -> Result<Drawn, String> {
+        let input = json!({ "data": data, "page": page, "updated": updated });
+        let json = call(self, function, &input.to_string())?;
+
+        serde_json::from_str::<Rendered>(&json)
+            .map_err(|error| error.to_string())
+            .and_then(|rendered| match rendered {
+                Rendered::Nodes { nodes, pages } => place(nodes, pages).map(|(elements, pages, width)| Drawn {
+                    drawing: Drawing::Elements(elements),
+                    pages,
+                    width,
+                }),
+                Rendered::Skipped { skip } => Ok(Drawn {
+                    drawing: Drawing::Skipped(skip),
+                    pages: 0,
+                    width: 0,
+                }),
+            })
+            .map_err(|message| format!("{}: {message}", self.filename))
+    }
+}
+
+/// Call one of the prelude's functions with a plugin's default export. This blocks.
+fn call(
     Call {
         filename,
         plugin,
         access,
+        transport,
+        now,
         timezone,
         screen,
         messages,
@@ -69,16 +178,17 @@ pub fn call(
         let run = || -> rquickjs::Result<String> {
             let globals = ctx.globals();
             let timezone = (*timezone).to_owned();
+            let now = *now;
             globals.set(
                 "date",
                 Function::new(ctx.clone(), move |ctx: Ctx<'_>, value: String, pattern: String| {
-                    date(&value, &pattern, &timezone).map_err(|message| Exception::throw_message(&ctx, &message))
+                    date(&value, &pattern, now, &timezone).map_err(|message| Exception::throw_message(&ctx, &message))
                 })?,
             )?;
             globals.set(
                 "__fetch",
                 Function::new(ctx.clone(), {
-                    let access = Arc::clone(access);
+                    let (access, transport) = (Arc::clone(access), Arc::clone(transport));
                     move |ctx: Ctx<'_>, request: String| {
                         let started = Instant::now();
                         let response = serde_json::from_str(&request)
@@ -86,7 +196,7 @@ pub fn call(
                             .and_then(|request| {
                                 let limit = FETCH_LIMIT.saturating_sub(waited.get());
 
-                                Handle::current().block_on(access.fetch(request, limit))
+                                access.fetch(&*transport, request, limit)
                             });
                         waited.set(waited.get() + started.elapsed());
 
@@ -99,7 +209,7 @@ pub fn call(
             globals.set(
                 "__fetchImage",
                 Function::new(ctx.clone(), {
-                    let access = Arc::clone(access);
+                    let (access, transport) = (Arc::clone(access), Arc::clone(transport));
                     let waited = image_wait;
                     move |ctx: Ctx<'_>, request: String| {
                         let started = Instant::now();
@@ -108,7 +218,7 @@ pub fn call(
                             .and_then(|request| {
                                 let limit = FETCH_LIMIT.saturating_sub(waited.get());
 
-                                Handle::current().block_on(access.fetch_image(request, limit))
+                                access.fetch_image(&*transport, request, limit)
                             });
                         waited.set(waited.get() + started.elapsed());
 
@@ -170,7 +280,7 @@ pub fn call(
 }
 
 /// Format the current time, a time such as `2026-12-26T09:30:00Z`, or a date such as `2026-12-26`.
-fn date(value: &str, pattern: &str, timezone: &str) -> Result<String, String> {
+fn date(value: &str, pattern: &str, now: Timestamp, timezone: &str) -> Result<String, String> {
     if let Ok(date) = value.parse::<civil::Date>()
         && value.len() == 10
     {
@@ -178,7 +288,7 @@ fn date(value: &str, pattern: &str, timezone: &str) -> Result<String, String> {
     }
 
     let time = if value == "now" {
-        laravel::now().timestamp()
+        now
     } else {
         value
             .parse::<Timestamp>()

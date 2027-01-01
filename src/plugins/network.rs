@@ -2,10 +2,12 @@ use std::io;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, LazyLock};
 
+use engine::{Failure, Hop, Received, Transport, is_link_local_ip, is_local_name};
+use laravel::http::Method;
 use laravel::http::client::reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use laravel::http::client::{self, Client, StreamedResponse, reqwest};
 use laravel::stream::StreamExt;
-use url::{Host, Url};
+use tokio::runtime::Handle;
 
 /// Leaves redirects to whoever sends the request, because each one needs the same checks as the request.
 pub static CLIENT: LazyLock<Client> = LazyLock::new(|| {
@@ -15,6 +17,51 @@ pub static CLIENT: LazyLock<Client> = LazyLock::new(|| {
             .dns_resolver(Arc::new(Resolver))
     })
 });
+
+/// Sends plugins' requests from this server. This blocks, and needs a Tokio runtime.
+pub struct Network;
+
+impl Transport for Network {
+    fn send(&self, hop: &Hop) -> Result<Received, Failure> {
+        let describe = |error| match error {
+            client::Error::Connection(error) if error.is_timeout() => Failure::TimedOut,
+            _ => Failure::Unreachable,
+        };
+        let method = if hop.method == "POST" {
+            Method::POST
+        } else {
+            Method::GET
+        };
+        let mut request = CLIENT.request(method, hop.url.as_str()).timeout(hop.limit);
+        if let Some(body) = hop.body {
+            request = request.body(body.to_owned(), "text/plain;charset=UTF-8");
+        }
+        for (name, value) in hop.headers {
+            request = request.header(name, value.clone());
+        }
+
+        let respond = async {
+            let response = request.stream().await.map_err(describe)?;
+            let status = response.status().as_u16();
+            let location = response.header("location").map(ToOwned::to_owned);
+            let body = if hop.follows(status, location.as_deref()) {
+                Vec::new()
+            } else {
+                read(response, hop.max_bytes)
+                    .await
+                    .map_err(describe)?
+                    .ok_or(Failure::TooLarge)?
+            };
+
+            Ok(Received { status, location, body })
+        };
+
+        // The request's own limit starts again with each part of the body...
+        Handle::current()
+            .block_on(async { tokio::time::timeout(hop.limit, respond).await })
+            .unwrap_or(Err(Failure::TimedOut))
+    }
+}
 
 /// Read a response's body, or `None` if it's over a limit in bytes.
 pub async fn read(response: StreamedResponse, limit: usize) -> Result<Option<Vec<u8>>, client::Error> {
@@ -32,9 +79,6 @@ pub async fn read(response: StreamedResponse, limit: usize) -> Result<Option<Vec
     Ok(Some(body))
 }
 
-/// Endings that only local networks use.
-const LOCAL_ENDINGS: [&str; 4] = [".local", ".lan", ".home.arpa", ".internal"];
-
 /// Looks up hosts, but doesn't let one with a public name lead into the network that Ferropaper runs in.
 ///
 /// Someone allows a plugin's hosts by their names, and whoever owns a public name can point it anywhere. An address such
@@ -51,7 +95,7 @@ impl Resolve for Resolver {
                 .filter(|address| {
                     let ip = address.ip().to_canonical();
 
-                    !is_link_local(ip) && (is_local || is_public(ip))
+                    !is_link_local_ip(ip) && (is_local || is_public(ip))
                 })
                 .collect();
 
@@ -61,25 +105,6 @@ impl Resolve for Resolver {
 
             Ok(Box::new(addresses.into_iter()) as Addrs)
         })
-    }
-}
-
-fn is_local_name(name: &str) -> bool {
-    let name = name.trim_end_matches('.');
-
-    !name.contains('.') || LOCAL_ENDINGS.iter().any(|ending| name.ends_with(ending))
-}
-
-/// Whether a URL has a name that looks public. [`Resolver`] then makes sure that it is.
-pub fn has_public_name(url: &Url) -> bool {
-    matches!(url.host(), Some(Host::Domain(name)) if !is_local_name(name))
-}
-
-/// Whether an address only works on the same link. Cloud providers answer on these with a server's credentials.
-pub fn is_link_local(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(ip) => ip.is_link_local(),
-        IpAddr::V6(ip) => ip.is_unicast_link_local(),
     }
 }
 
@@ -150,16 +175,6 @@ mod tests {
             "2002:a00:1::1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
-        }
-    }
-
-    #[test]
-    fn local_names_say_so() {
-        for name in ["homeassistant", "homeassistant.local", "nas.lan", "localhost"] {
-            assert!(is_local_name(name), "{name}");
-        }
-        for name in ["example.com", "local.example.com", "example.com.", "notlocal.com"] {
-            assert!(!is_local_name(name), "{name}");
         }
     }
 }

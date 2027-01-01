@@ -145,7 +145,7 @@ pub async fn notice(canvas: Canvas, title: &str, message: &str) -> laravel::Resu
         elements,
     };
 
-    task::spawn_blocking(move || screen::render(&canvas, &[part])).await?
+    Ok(task::spawn_blocking(move || screen::render(&canvas, &[part])).await??)
 }
 
 impl Layout {

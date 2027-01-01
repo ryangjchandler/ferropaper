@@ -1,10 +1,10 @@
+use engine::Permissions;
 use serde::Serialize;
 use similar::{ChangeTag, TextDiff};
 
 use super::PermissionRequest;
 use super::github::Release;
 use super::highlight::{Part, highlight};
-use super::permissions::Permissions;
 use crate::models::InstalledPlugin;
 
 /// How many unchanged lines to show around each change.
