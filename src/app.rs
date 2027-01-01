@@ -1,7 +1,9 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::time::ToSpan;
 use laravel::{Application, inertia, model};
+use url::Url;
 
+use crate::config::network::Network;
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
 use crate::{mail, routes};
@@ -33,12 +35,32 @@ pub fn configure() -> ApplicationBuilder {
             if config.app.env.is_local() {
                 middleware.trust_proxies(["127.0.0.1", "::1"]);
             }
+            let network = config.section::<Network>();
+            let proxies = list(&network.trusted_proxies);
+            if !proxies.is_empty() {
+                middleware.trust_proxies(proxies);
+            }
+            let mut hosts = list(&network.trusted_hosts);
+            if !hosts.is_empty() {
+                // These replace the host in `APP_URL`, so keep it too...
+                let app_url = Url::parse(&config.app.url).ok();
+                hosts.extend(app_url.as_ref().and_then(Url::host_str));
+                middleware.trust_hosts(hosts);
+            }
 
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);
             });
         })
+}
+
+fn list(value: &str) -> Vec<&str> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .collect()
 }
 
 pub fn create() -> Application {

@@ -37,9 +37,33 @@ APP_URL=http://192.168.1.10:8080
 
 Your data lives in Docker volumes. To update, run `git pull` and then `docker compose up -d --build`.
 
+### On a homelab with Tailscale
+
+A TRMNL can't join a tailnet, but on the same network as the server it doesn't have to. Give it the server's local address, and open Ferropaper yourself through Tailscale. Nothing is public. In `.env`, with your own names and addresses:
+
+```ini
+APP_URL=http://homelab.your-tailnet.ts.net:8000
+TRUSTED_HOSTS=192.168.1.10
+```
+
+Then run `docker compose up -d`, open the `APP_URL` from any device on your tailnet, and enter `http://192.168.1.10:8000` as the TRMNL's server. Reserve that address for the server in your router, so that it stays the same. To use a short name such as `homelab` too, add it to `TRUSTED_HOSTS` after a comma.
+
+Tailscale encrypts the connection already. If you want an `https://` address as well, run `tailscale serve --bg 8000` on the server, and use:
+
+```ini
+APP_URL=https://homelab.your-tailnet.ts.net
+TRUSTED_HOSTS=192.168.1.10
+TRUSTED_PROXIES=172.16.0.0/12
+```
+
+`TRUSTED_PROXIES` is the network Docker passes Tailscale's requests on from. If yours uses another, `docker network inspect ferropaper_default` shows it.
+
+> [!WARNING]
+> Ferropaper has no login yet. Anyone on your local network can open it at the local address, not only the TRMNL.
+
 ## Connecting a TRMNL
 
-In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, and enter your server's address, such as `https://ferropaper.example.com` or `http://192.168.1.10:8000`. The device registers itself and shows its first screen. It can't reach `localhost`, so use an address that works from other machines on your network. With Docker, set `APP_URL` to that same address, because the server rejects requests for any other host.
+In your TRMNL's Wi-Fi setup page, open **Advanced Settings**, then **Server**, and enter your server's address, such as `https://ferropaper.example.com` or `http://192.168.1.10:8000`. The device registers itself and shows its first screen. It can't reach `localhost`, so use an address that works from other machines on your network. With Docker, the server rejects requests for any host that isn't in `APP_URL` or `TRUSTED_HOSTS`, so set one of them to that address.
 
 Screens show times in UTC. To change that, set `DISPLAY_TIMEZONE` to a time zone such as `Europe/London`.
 
