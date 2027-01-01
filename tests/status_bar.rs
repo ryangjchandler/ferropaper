@@ -1,3 +1,5 @@
+mod common;
+
 use std::io::Cursor;
 
 use app::models::CustomPlugin;
@@ -6,6 +8,8 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
+
+use common::owner;
 
 const MAC: &str = "A4:CF:12:9B:03:7E";
 
@@ -30,9 +34,11 @@ impl Tester {
         };
         let clock = device.items().await[0]["id"].clone();
         app.delete(device.url(&format!("playlist-items/{clock}")))
+            .acting_as(&owner().await)
             .from("/")
             .await;
         app.post(device.url("playlist-items"))
+            .acting_as(&owner().await)
             .from("/")
             .form([("layout", "full"), ("slots[0][plugin]", "black")])
             .await
@@ -46,7 +52,7 @@ impl Tester {
     }
 
     async fn items(&self) -> Vec<Value> {
-        let page = self.app.get(self.url("playlist")).await;
+        let page = self.app.get(self.url("playlist")).acting_as(&owner().await).await;
 
         page.assert_ok()
             .assert_inertia()
@@ -58,7 +64,12 @@ impl Tester {
     }
 
     async fn put(&self, path: &str, form: &[(&str, &str)]) -> TestResponse {
-        self.app.put(self.url(path)).from("/").form(form.to_vec()).await
+        self.app
+            .put(self.url(path))
+            .acting_as(&owner().await)
+            .from("/")
+            .form(form.to_vec())
+            .await
     }
 
     /// Check in, and get the rows of 100 bytes that make up the screen. A white pixel is a 1.
@@ -171,7 +182,10 @@ async fn anyone_can_write_a_widget(app: Application) {
     .await;
 
     // One that has no screen can't go in a playlist...
-    let builder = app.get(device.url("playlist-items/create")).await;
+    let builder = app
+        .get(device.url("playlist-items/create"))
+        .acting_as(&owner().await)
+        .await;
     let catalogue = builder.assert_inertia().prop("catalogue").unwrap().clone();
     let is_screen = |name: &str| {
         let mut plugins = catalogue.as_array().unwrap().iter();
@@ -179,6 +193,7 @@ async fn anyone_can_write_a_widget(app: Application) {
     };
     assert_eq!((is_screen("both"), is_screen("wide")), (json!(true), json!(false)));
     app.post(device.url("playlist-items"))
+        .acting_as(&owner().await)
         .from("/")
         .form([("layout", "full"), ("slots[0][plugin]", "wide")])
         .await
@@ -199,7 +214,11 @@ async fn anyone_can_write_a_widget(app: Application) {
         .put("status-bar", &bar)
         .await
         .assert_redirect_back_without_errors();
-    let preview = app.post(device.url("status-bar/previews")).form(bar).await;
+    let preview = app
+        .post(device.url("status-bar/previews"))
+        .acting_as(&owner().await)
+        .form(bar)
+        .await;
     // Those that work still show...
     assert_eq!(
         preview.assert_ok().json()["problems"],
@@ -210,12 +229,19 @@ async fn anyone_can_write_a_widget(app: Application) {
     );
 
     // The editor draws either, and only a widget sees the readings...
-    let editor = app.get("/custom-plugins/both/edit?widget=true").await;
+    let editor = app
+        .get("/custom-plugins/both/edit?widget=true")
+        .acting_as(&owner().await)
+        .await;
     let editor = editor.assert_inertia().load_deferred_props().await;
     assert_eq!(editor.prop("run").unwrap()["messages"][0]["text"], "undefined 80 -58");
 
-    app.delete("/custom-plugins/wide").from("/").await;
+    app.delete("/custom-plugins/wide")
+        .acting_as(&owner().await)
+        .from("/")
+        .await;
     app.get(device.url("status-bar"))
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("bar.left", json!([{ "plugin": "broken", "settings": {} }]))
@@ -237,9 +263,11 @@ async fn the_status_bar_says_how_old_the_data_is(app: Application) {
     .await;
     let black = device.items().await[0]["id"].clone();
     app.delete(device.url(&format!("playlist-items/{black}")))
+        .acting_as(&owner().await)
         .from("/")
         .await;
     app.post(device.url("playlist-items"))
+        .acting_as(&owner().await)
         .from("/")
         .form([("layout", "full"), ("slots[0][plugin]", "news")])
         .await
@@ -273,7 +301,7 @@ async fn each_widget_has_its_own_settings(app: Application) {
     });";
     write("greeting", greeting).await;
     let values = async || {
-        let page = app.get(device.url("status-bar")).await;
+        let page = app.get(device.url("status-bar")).acting_as(&owner().await).await;
         let left = page.assert_inertia().prop("bar.left").unwrap().clone();
 
         left.as_array()
@@ -296,7 +324,11 @@ async fn each_widget_has_its_own_settings(app: Application) {
         .put("status-bar", &bar)
         .await
         .assert_redirect_back_without_errors();
-    let preview = app.post(device.url("status-bar/previews")).form(bar).await;
+    let preview = app
+        .post(device.url("status-bar/previews"))
+        .acting_as(&owner().await)
+        .form(bar)
+        .await;
     let problems = preview.assert_ok().json()["problems"].clone();
     let messages: Vec<&str> = problems
         .as_object()
@@ -323,6 +355,7 @@ async fn each_widget_has_its_own_settings(app: Application) {
     // While its code is broken, moving it doesn't lose what was chosen.
     let edit = async |code: &str| {
         app.put("/custom-plugins/greeting")
+            .acting_as(&owner().await)
             .from("/")
             .form([("code", code)])
             .await
@@ -356,7 +389,7 @@ async fn the_status_bar_can_be_built_with_a_screen(app: Application) {
     )
     .await;
     let bar = async || {
-        let page = app.get(device.url("status-bar")).await;
+        let page = app.get(device.url("status-bar")).acting_as(&owner().await).await;
 
         page.assert_inertia().prop("bar").unwrap().clone()
     };
@@ -372,6 +405,7 @@ async fn the_status_bar_can_be_built_with_a_screen(app: Application) {
     };
     let preview = async |form: Value| -> Value {
         app.post(device.url("screen-previews"))
+            .acting_as(&owner().await)
             .json(form)
             .await
             .assert_ok()
@@ -398,7 +432,7 @@ async fn the_status_bar_can_be_built_with_a_screen(app: Application) {
 
     // Both are saved, or neither is...
     let url = device.url("playlist-items");
-    let save = async |form: Value| app.post(&url).from("/").json(form).await;
+    let save = async |form: Value| app.post(&url).acting_as(&owner().await).from("/").json(form).await;
     let count = device.items().await.len();
     let wrong = json!({ "left": [block(json!("wide"))] });
     save(screen(json!("black"), wrong)).await;

@@ -33,6 +33,11 @@ pub fn configure() -> ApplicationBuilder {
                 .every(5.minutes(), alerts::report_offline)
                 .name("report-offline")
                 .when(|host| host.is_server());
+            ticks
+                .every(1.hour(), User::create_first)
+                .immediately()
+                .name("create-first-user")
+                .when(|host| host.is_server());
         })
         .with_middleware(|middleware, config| {
             // A dev portal ends HTTPS on this machine. Laravel Cloud trusts its own proxies...

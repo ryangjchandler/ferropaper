@@ -2,7 +2,7 @@ use laravel::http::middleware::{LimitBody, Throttle};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::{display, logs, previews, screens, setup, webhooks};
+use crate::http::handlers::{display, logs, screens, setup, webhooks};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
@@ -14,7 +14,6 @@ pub fn routes(route: &mut Router) {
     route.get("/display", display::show);
     route.get("/display/current", display::current);
     route.get("/screens/{filename}", screens::show);
-    route.get("/previews/{*plugin}", previews::show);
     route.post("/log", logs::store);
     route
         .post("/webhooks/{key}", webhooks::store)

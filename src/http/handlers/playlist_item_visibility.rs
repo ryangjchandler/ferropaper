@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use crate::models::{Device, PlaylistItem};
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdateVisibility {
     is_hidden: bool,
 }

@@ -13,7 +13,7 @@ use crate::status_bar::StatusBar;
 
 /// Every widget on each side, from left to right.
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct StatusBarInput {
     #[serde(default)]
     #[validate(max_items(6))]

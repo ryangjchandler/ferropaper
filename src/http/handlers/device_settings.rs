@@ -83,7 +83,7 @@ pub async fn show(device: Device, display: Section<Display>, alerts: Section<Ale
 
 /// The settings to change. Those that are missing stay as they are.
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdateSettings {
     shows_sleep_screen: Option<bool>,
     shows_low_battery_screen: Option<bool>,
@@ -155,7 +155,7 @@ pub async fn destroy(device: Device) -> laravel::Result<Redirect> {
 }
 
 #[laravel::input(fills = Device)]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdateName {
     #[validate(max_length(40))]
     name: Option<String>,
@@ -169,7 +169,7 @@ pub async fn update_name(mut device: Device, Valid(form): Valid<UpdateName>) -> 
 
 /// The size of its panel, or nothing to go by what it reports.
 #[laravel::input(fills = Device)]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdateSize {
     #[validate(between(100, 3_000), label = "width")]
     custom_width: Option<i32>,

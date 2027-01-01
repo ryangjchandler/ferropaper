@@ -92,7 +92,7 @@ async fn builder(device: &Device, item: Option<PlaylistItem>) -> laravel::Result
 
 /// A screen from the builder.
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct ScreenInput {
     #[validate(max_length(60))]
     name: Option<String>,
@@ -276,7 +276,7 @@ pub async fn destroy(_device: Device, item: PlaylistItem) -> laravel::Result<Red
 }
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct MovePlaylistItem {
     /// Where it goes, counting from 1.
     #[validate(required, min_value(1))]

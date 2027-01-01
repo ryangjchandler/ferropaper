@@ -1,3 +1,5 @@
+mod common;
+
 use app::models::{InstalledPlugin, Slot};
 use app::plugins::{self, Drawing};
 use laravel::http::client;
@@ -6,6 +8,8 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
+
+use common::owner;
 
 /// A device and its playlist, which starts with the clock.
 struct Tester {
@@ -52,7 +56,11 @@ impl Tester {
     }
 
     async fn page(&self, query: &str) -> TestResponse {
-        let page = self.app.get(self.url(&format!("playlist{query}"))).await;
+        let page = self
+            .app
+            .get(self.url(&format!("playlist{query}")))
+            .acting_as(&owner().await)
+            .await;
         page.assert_ok();
 
         page
@@ -72,6 +80,7 @@ impl Tester {
     async fn add(&self, plugin: &str) -> u64 {
         self.app
             .post(self.url("playlist-items"))
+            .acting_as(&owner().await)
             .from("/")
             .form([("layout", "full"), ("slots[0][plugin]", plugin)])
             .await
@@ -82,13 +91,22 @@ impl Tester {
 
     /// What each part of a screen has, as the builder edits it.
     async fn slots(&self, item: u64) -> Value {
-        let builder = self.app.get(self.url(&format!("playlist-items/{item}/edit"))).await;
+        let builder = self
+            .app
+            .get(self.url(&format!("playlist-items/{item}/edit")))
+            .acting_as(&owner().await)
+            .await;
 
         builder.assert_ok().assert_inertia().prop("item.slots").unwrap().clone()
     }
 
     async fn put(&self, path: &str, form: &[(&str, &str)]) -> TestResponse {
-        self.app.put(self.url(path)).from("/").form(form.to_vec()).await
+        self.app
+            .put(self.url(path))
+            .acting_as(&owner().await)
+            .from("/")
+            .form(form.to_vec())
+            .await
     }
 }
 
@@ -144,6 +162,7 @@ async fn a_playlist_moves_on_at_each_check_in(app: Application) {
         .put(&format!("playlist-items/{first}/visibility"), &[("is_hidden", "true")])
         .await;
     app.delete(device.url(&format!("playlist-items/{clock}")))
+        .acting_as(&owner().await)
         .from("/")
         .await;
     app.travel(1.minutes());
@@ -157,12 +176,14 @@ async fn items_belong_to_one_device(app: Application) {
     let item = other.items().await[0]["id"].as_u64().unwrap();
 
     app.delete(device.url(&format!("playlist-items/{item}")))
+        .acting_as(&owner().await)
         .await
         .assert_not_found();
     assert_eq!(other.items().await.len(), 1);
 
     device.add("test-card").await;
     app.post(device.url("playlist/copies"))
+        .acting_as(&owner().await)
         .from("/")
         .form([("to", other.setup["friendly_id"].as_str().unwrap())])
         .await
@@ -357,6 +378,7 @@ async fn items_that_cannot_draw_are_passed_over(app: Application) {
     let clock = device.items().await[0]["id"].as_u64().unwrap();
     device.add("weather").await;
     app.put("/plugins/weather/approval")
+        .acting_as(&owner().await)
         .from("/")
         .form([("request", r#"{"hosts":["api.open-meteo.com"],"secrets":{}}"#)])
         .await;
@@ -366,12 +388,14 @@ async fn items_that_cannot_draw_are_passed_over(app: Application) {
     assert_eq!(device.next().await, Some(clock));
     assert!(device.page("").await.text().contains("status 503"));
     app.get(device.url("timeline"))
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("check_ins.0.screen", "Clock")
         .equals("check_ins.0.passed_over.0.screen", "Weather")
         .equals("newer", Value::Null);
     app.get(device.url("logs?source=plugin"))
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("entries.0.details.plugin", "weather");
@@ -392,6 +416,7 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
     device.next().await;
 
     app.post(device.url("playlist-items"))
+        .acting_as(&owner().await)
         .from("/")
         .form([
             ("layout", "1Lx2R"),
@@ -432,6 +457,7 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
 
     // ...and the parts that work are shown.
     app.get(device.url(&format!("playlist-items/{item}/preview")))
+        .acting_as(&owner().await)
         .await
         .assert_ok()
         .assert_header("content-type", "image/png");
@@ -451,6 +477,7 @@ async fn a_screen_can_be_split_between_plugins(app: Application) {
         .await
         .assert_redirect_back_with_errors(&["slots.1.settings.latitude"]);
     app.post(device.url("playlist-items"))
+        .acting_as(&owner().await)
         .from("/")
         .form([("layout", "2x2"), ("slots[0][plugin]", "clock")])
         .await
@@ -501,6 +528,7 @@ impl Tester {
     async fn sent(&self) -> String {
         self.app
             .get(self.url("timeline"))
+            .acting_as(&owner().await)
             .await
             .assert_inertia()
             .prop("check_ins.0.screen")
@@ -541,6 +569,7 @@ async fn the_button_runs_the_action_it_was_assigned(app: Application) {
     assert_eq!(device.sent().await, "Clock");
     // The firmware keeps the refresh rate it had...
     app.get("/")
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("devices.0.next_check_in", "12:29");
@@ -581,6 +610,7 @@ async fn the_button_turns_pages(app: Application) {
     assert_eq!(device.sent().await, "Clock");
 
     app.post(device.url("playlist-items"))
+        .acting_as(&owner().await)
         .from("/")
         .form([
             ("layout", "1Lx1R"),
@@ -761,6 +791,7 @@ async fn a_lone_screen_waits_for_new_data(app: Application) {
         }),
     );
     app.put("/plugins/weather/approval")
+        .acting_as(&owner().await)
         .from("/")
         .form([("request", r#"{"hosts":["api.open-meteo.com"],"secrets":{}}"#)])
         .await
@@ -804,6 +835,7 @@ async fn a_mirror_can_see_the_current_screen(app: Application) {
     current(&key.to_lowercase()).await.assert_status(401);
 
     app.delete(format!("/devices/{}", device.setup["friendly_id"].as_str().unwrap()))
+        .acting_as(&owner().await)
         .await
         .assert_redirect_to("/");
     current(key).await.assert_status(401);
@@ -876,11 +908,13 @@ async fn other_software_can_send_data_to_a_screen(app: Application) {
 
     // A copy is there to show something else, and removing a screen forgets what it was sent...
     app.post(device.url(&format!("playlist-items/{item}/copies")))
+        .acting_as(&owner().await)
         .from("/")
         .await;
     let copy = device.items().await[2]["id"].as_u64().unwrap();
     assert_ne!(address(copy).await, url);
     app.delete(device.url(&format!("playlist-items/{item}")))
+        .acting_as(&owner().await)
         .from("/")
         .await;
     app.get(&url).await.assert_not_found();
@@ -901,6 +935,7 @@ async fn a_draft_is_drawn_without_saving_it(app: Application) {
     let before = device.items().await;
     let preview = async |device: &Tester, slots: Value| -> Value {
         app.post(device.url("screen-previews"))
+            .acting_as(&owner().await)
             .json(json!({ "layout": "1Lx1R", "slots": slots, "look": { "shows_status_bar": true } }))
             .await
             .assert_ok()
@@ -920,7 +955,12 @@ async fn a_draft_is_drawn_without_saving_it(app: Application) {
         json!({ "slots.0.settings.clock": "Choose one of the options." })
     );
     let hidden = json!({ "layout": "full", "slots": [], "look": { "shows_status_bar": false } });
-    let empty: Value = app.post(device.url("screen-previews")).json(hidden).await.json();
+    let empty: Value = app
+        .post(device.url("screen-previews"))
+        .acting_as(&owner().await)
+        .json(hidden)
+        .await
+        .json();
     assert_eq!(empty["image"], Value::Null);
 
     // It shows what was sent to its webhook, but not to another device's.
@@ -992,6 +1032,7 @@ async fn data_can_be_fetched_again_before_it_is_due(app: Application) {
     let item = device.add("someone/counter").await;
     let preview = async || {
         app.get(device.url(&format!("playlist-items/{item}/preview")))
+            .acting_as(&owner().await)
             .await
             .bytes()
             .to_vec()
@@ -1000,6 +1041,7 @@ async fn data_can_be_fetched_again_before_it_is_due(app: Application) {
     let first = preview().await;
     assert!(preview().await == first);
     app.post(device.url(&format!("playlist-items/{item}/refreshes")))
+        .acting_as(&owner().await)
         .from("/")
         .await
         .assert_redirect_back_without_errors();
@@ -1008,7 +1050,12 @@ async fn data_can_be_fetched_again_before_it_is_due(app: Application) {
 
 impl Tester {
     async fn post(&self, path: &str, form: &[(&str, &str)]) -> TestResponse {
-        self.app.post(self.url(path)).from("/").form(form.to_vec()).await
+        self.app
+            .post(self.url(path))
+            .acting_as(&owner().await)
+            .from("/")
+            .form(form.to_vec())
+            .await
     }
 
     async fn saved(&self, name: &str) -> String {
@@ -1053,6 +1100,7 @@ async fn saved_playlists_can_be_brought_back(app: Application) {
     device.post("saved-playlists", &[("name", "Night")]).await;
     for item in device.items().await {
         app.delete(device.url(&format!("playlist-items/{}", item["id"])))
+            .acting_as(&owner().await)
             .from("/")
             .await;
     }
@@ -1073,6 +1121,7 @@ async fn saved_playlists_can_be_brought_back(app: Application) {
     let restored = items[1]["id"].as_u64().unwrap();
     assert_eq!(device.slots(restored).await[0]["webhook_url"], url);
     app.get(device.url("settings"))
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("settings.guest_item_id", items[1]["id"].clone());
@@ -1083,6 +1132,7 @@ async fn saved_playlists_can_be_brought_back(app: Application) {
     let stored = app.get(format!("/api/{path}")).await.assert_ok().json();
     assert_eq!(stored["merge_variables"]["a"], 1);
     app.delete(format!("/saved-playlists/{}", device.saved("Day").await))
+        .acting_as(&owner().await)
         .from("/")
         .await;
     app.get(format!("/api/{path}")).await.assert_not_found();
@@ -1099,11 +1149,15 @@ async fn a_device_changes_playlist_at_set_times(app: Application) {
     let night = device.saved("Night").await;
     let first = device.items().await[1]["id"].to_string();
     app.delete(device.url(&format!("playlist-items/{first}")))
+        .acting_as(&owner().await)
         .from("/")
         .await;
     device.post("saved-playlists", &[("name", "Day")]).await;
     let day = device.saved("Day").await;
-    app.delete(format!("/saved-playlists/{day}")).from("/").await;
+    app.delete(format!("/saved-playlists/{day}"))
+        .acting_as(&owner().await)
+        .from("/")
+        .await;
 
     for (time, days) in [("18:00", &["3", "4"][..]), ("19:00", &["5"][..])] {
         let mut form = vec![("saved_playlist_id", night.as_str()), ("time", time)];
@@ -1226,11 +1280,15 @@ async fn each_place_can_choose_how_often_it_fetches(app: Application) {
     let item = device.add("someone/counter").await;
     let preview = async || {
         app.get(device.url(&format!("playlist-items/{item}/preview")))
+            .acting_as(&owner().await)
             .await
             .bytes()
             .to_vec()
     };
-    let builder = app.get(device.url("playlist-items/create")).await;
+    let builder = app
+        .get(device.url("playlist-items/create"))
+        .acting_as(&owner().await)
+        .await;
     let catalogue = builder.assert_inertia().prop("catalogue").unwrap().clone();
     let fetches = |name: &str| {
         let mut plugins = catalogue.as_array().unwrap().iter();

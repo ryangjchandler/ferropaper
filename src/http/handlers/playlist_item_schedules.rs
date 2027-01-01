@@ -7,7 +7,7 @@ use crate::models::{Device, PlaylistItem};
 use crate::schedule::{Dates, Hours, Schedule};
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdateSchedule {
     /// In seconds, from 5 minutes to a day.
     #[validate(between(300, 86_400))]

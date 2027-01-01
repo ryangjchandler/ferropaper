@@ -17,7 +17,7 @@ A self-hosted [TRMNL](https://trmnl.com) server powered by [Laravel Rust](https:
 1. Fork this repository, then create an application from your fork in Laravel Cloud.
 2. Add a **Laravel MySQL** database to the environment. Ferropaper doesn't support Postgres.
 3. Check that the deploy commands include `ferropaper migrate --force`.
-4. Click **Deploy**.
+4. Click **Deploy**, then [sign in](#signing-in).
 
 Cloud sets `APP_KEY`, `APP_URL` and `DATABASE_URL` for you. To hold each release back until it can serve requests, point the environment's health checks at `/up`. The [Laravel Rust deploy guide](https://laravel.com/cloud/docs/deploy-guides/laravel-rust) covers the rest.
 
@@ -31,7 +31,7 @@ cd ferropaper
 docker compose up -d
 ```
 
-The first start builds the image, which takes a few minutes. Then open `http://localhost:8000`.
+The first start builds the image, which takes a few minutes. Then open `http://localhost:8000` and [sign in](#signing-in).
 
 To change the port or address, create a `.env` file next to `compose.yaml` before you start:
 
@@ -63,8 +63,27 @@ TRUSTED_PROXIES=172.16.0.0/12
 
 `TRUSTED_PROXIES` is the network Docker passes Tailscale's requests on from. If yours uses another, `docker network inspect ferropaper_default` shows it.
 
-> [!WARNING]
-> Ferropaper has no login yet. Anyone on your local network can open it at the local address, not only the TRMNL.
+Sign in at the Tailscale address. The local one has no encryption, so a password you enter there could be read by others on your network. With an `https://` `APP_URL`, signing in only works over HTTPS.
+
+## Signing in
+
+The first time it starts, Ferropaper creates a user named `admin` and writes a random password to its log. With Docker, find it with:
+
+```shell
+docker compose logs app | grep "Sign in"
+```
+
+Then choose your own username and password under **Account**, in the menu at the top right. A username can be an email address. There's one user for each server.
+
+If you lose the password, get a new one with:
+
+```shell
+docker compose exec app entrypoint user:reset-password
+```
+
+Elsewhere, such as on Laravel Cloud, the password is in the application's log, and the command is `user:reset-password`.
+
+Devices don't sign in. They use the addresses under `/api`, with a key of their own.
 
 ## Connecting a TRMNL
 
@@ -139,9 +158,7 @@ With both an address and a topic, each alert goes to both. Alerts link to the ad
 
 Changes to settings apply the next time the device checks in. Press the button on the device to make it check in straight away.
 
-To show the same thing on a tablet or a spare monitor, select **Mirror** in the device's menu. For other software, such as a browser extension, request `/api/display/current` with the device's API key in an `Access-Token` header. No page shows that key, because there's no login yet. This doesn't move the playlist on.
-
-There's no login yet, so anyone who can open the server can change these, and allow, install and remove plugins.
+To show the same thing on a tablet or a spare monitor, select **Mirror** in the device's menu. For other software, such as a browser extension, request `/api/display/current` with the device's API key in an `Access-Token` header. No page shows that key. This doesn't move the playlist on.
 
 ## Plugins
 
@@ -381,7 +398,7 @@ It saves an image for each size a TRMNL screen can give a plugin, and prints err
 
 To test a plugin with saved responses, use the [npm package](npm). It runs the same engine, without Rust or a server.
 
-On a running server, open `/api/previews/` followed by the plugin's name, such as `/api/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter, and `page=2` for the second page. Reload after you save the file; there's no need to rebuild.
+On a running server, sign in and open `/previews/` followed by the plugin's name, such as `/previews/weather`. It uses the plugin's default settings. Add `?layout=1Lx1R` for the left half, `1Tx1B` for the top half or `2x2` for a quarter, and `page=2` for the second page. Reload after you save the file; there's no need to rebuild.
 
 If a plugin in a playlist fails, the playlist shows where. When it can't get its data, Ferropaper tries again after a minute, then waits twice as long each time, up to an hour. **Fetch new data** tries straight away.
 

@@ -1,3 +1,5 @@
+mod common;
+
 use app::models::{CustomPlugin, Device, PluginApproval};
 use app::plugins::Permissions;
 use laravel::http::client;
@@ -6,6 +8,8 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
+
+use common::owner;
 
 const MAC: &str = "A4:CF:12:9B:03:7E";
 
@@ -124,11 +128,13 @@ async fn a_device_can_upload_logs(app: Application) {
         .await
         .assert_no_content();
     app.get(&logs)
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("entries.0.message", "Receiving failed. Read: 0")
         .equals("entries.0.details.battery_voltage", 4.1);
     app.get(format!("{logs}?source=plugin"))
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("entries", json!([]));
@@ -151,7 +157,7 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
     app.travel_to("2026-07-01T17:30:20Z".parse::<Timestamp>().unwrap());
 
     let setup = set_up(&app, MAC).await;
-    let home = app.get("/").await;
+    let home = app.get("/").acting_as(&owner().await).await;
 
     home.assert_inertia()
         .component("Devices/Index")
@@ -165,7 +171,7 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
 
     app.travel(5.minutes());
 
-    let home = app.get("/").await;
+    let home = app.get("/").acting_as(&owner().await).await;
 
     home.assert_inertia()
         .equals("devices.0.last_screen_url", &screen)
@@ -176,7 +182,14 @@ async fn the_home_page_shows_what_each_device_was_sent(app: Application) {
 
     // The clock has moved on, but the page still shows what the device was sent...
     assert_eq!(app.get(&screen).await.bytes().to_vec(), sent);
-    assert_ne!(app.get("/api/previews/clock").await.bytes().to_vec(), sent);
+    assert_ne!(
+        app.get("/previews/clock")
+            .acting_as(&owner().await)
+            .await
+            .bytes()
+            .to_vec(),
+        sent
+    );
 
     // Either one lets a visitor act as the device...
     assert!(!home.text().contains(MAC));
@@ -236,6 +249,7 @@ async fn set_refresh_rate(app: &Application, setup: &Value, seconds: &str) -> Te
     let friendly_id = setup["friendly_id"].as_str().unwrap();
 
     app.put(format!("/devices/{friendly_id}/refresh-rate"))
+        .acting_as(&owner().await)
         .from("/")
         .form([("refresh_rate", seconds)])
         .await
@@ -257,6 +271,7 @@ async fn each_device_has_its_own_refresh_rate(app: Application) {
     set_refresh_rate(&app, &setup, "300").await;
     app.travel(59.minutes());
     app.get("/")
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("devices.0.next_check_in", "14:00")
@@ -272,6 +287,7 @@ async fn each_device_has_its_own_refresh_rate(app: Application) {
 
     app.travel(8.minutes());
     app.get("/")
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("devices.0.next_check_in", Value::Null)
@@ -294,6 +310,7 @@ async fn each_device_has_its_own_refresh_rate(app: Application) {
 /// Allow whatever a plugin asks for, as someone would after reading it on the home page.
 async fn allow(app: &Application, plugin: &str, request: &str) -> TestResponse {
     app.put(format!("/plugins/{plugin}/approval"))
+        .acting_as(&owner().await)
         .from("/")
         .form([("request", request)])
         .await
@@ -317,6 +334,7 @@ async fn a_plugin_waits_to_be_allowed(app: Application) {
         .equals("permission_requests.weather.hosts.0.is_new", false)
         .equals("items.0.problems", json!([]));
     app.get("/plugins")
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("approvals", json!([]));
@@ -341,12 +359,16 @@ async fn a_plugin_waits_to_be_allowed(app: Application) {
         .assert_inertia()
         .equals("permission_requests", json!({}));
     app.get("/plugins")
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("approvals.0.plugin", "weather");
     http.assert_sent_count(1);
 
-    app.delete("/plugins/weather/approval").from("/").await;
+    app.delete("/plugins/weather/approval")
+        .acting_as(&owner().await)
+        .from("/")
+        .await;
     playlist(&app, &setup)
         .await
         .assert_inertia()
@@ -393,10 +415,13 @@ async fn set_plugin(app: &Application, setup: &Value, plugin: &str) -> TestRespo
     let playlist = format!("/devices/{friendly_id}/playlist-items");
 
     for item in playlist_items(app, setup).await {
-        app.delete(format!("{playlist}/{}", item["id"])).await;
+        app.delete(format!("{playlist}/{}", item["id"]))
+            .acting_as(&owner().await)
+            .await;
     }
 
     app.post(playlist)
+        .acting_as(&owner().await)
         .from("/")
         .form([("layout", "full"), ("slots[0][plugin]", plugin)])
         .await
@@ -405,13 +430,17 @@ async fn set_plugin(app: &Application, setup: &Value, plugin: &str) -> TestRespo
 async fn settings(app: &Application, setup: &Value) -> TestResponse {
     let friendly_id = setup["friendly_id"].as_str().unwrap();
 
-    app.get(format!("/devices/{friendly_id}/settings")).await
+    app.get(format!("/devices/{friendly_id}/settings"))
+        .acting_as(&owner().await)
+        .await
 }
 
 async fn playlist(app: &Application, setup: &Value) -> TestResponse {
     let friendly_id = setup["friendly_id"].as_str().unwrap();
 
-    app.get(format!("/devices/{friendly_id}/playlist")).await
+    app.get(format!("/devices/{friendly_id}/playlist"))
+        .acting_as(&owner().await)
+        .await
 }
 
 async fn playlist_items(app: &Application, setup: &Value) -> Vec<Value> {
@@ -430,6 +459,7 @@ async fn set_quiet_hours(app: &Application, setup: &Value, from: &str, until: &s
     let friendly_id = setup["friendly_id"].as_str().unwrap();
 
     app.put(format!("/devices/{friendly_id}/quiet-hours"))
+        .acting_as(&owner().await)
         .from("/")
         .form([("quiet_from", from), ("quiet_until", until)])
         .await
@@ -481,6 +511,7 @@ async fn the_home_page_shows_when_a_device_sleeps(app: Application) {
 
     // The device doesn't know about its new hours until it checks in...
     app.get("/")
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("devices.0.asleep_until", Value::Null);
@@ -494,12 +525,14 @@ async fn the_home_page_shows_when_a_device_sleeps(app: Application) {
     // ...and stays asleep when they're turned off.
     let friendly_id = setup["friendly_id"].as_str().unwrap();
     app.delete(format!("/devices/{friendly_id}/quiet-hours"))
+        .acting_as(&owner().await)
         .from("/")
         .await
         .assert_redirect_back_without_errors();
 
     app.travel(8.hours());
     app.get("/")
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("devices.0.asleep_until", "07:00")
@@ -507,6 +540,7 @@ async fn the_home_page_shows_when_a_device_sleeps(app: Application) {
 
     app.travel(6.minutes());
     app.get("/")
+        .acting_as(&owner().await)
         .await
         .assert_inertia()
         .equals("devices.0.asleep_until", Value::Null)
@@ -514,7 +548,11 @@ async fn the_home_page_shows_when_a_device_sleeps(app: Application) {
 
     // A device's clock can be some way out after a long sleep.
     app.travel(45.minutes());
-    app.get("/").await.assert_inertia().equals("devices.0.is_overdue", true);
+    app.get("/")
+        .acting_as(&owner().await)
+        .await
+        .assert_inertia()
+        .equals("devices.0.is_overdue", true);
 
     assert_eq!(check_in(&app, &setup).await["refresh_rate"], 300);
 }
@@ -594,6 +632,7 @@ async fn a_check_in_records_the_device_readings(app: Application) {
         request.await.assert_ok();
 
         app.get("/")
+            .acting_as(&owner().await)
             .await
             .assert_inertia()
             .equals("devices.0.battery_percent", percent)
@@ -620,6 +659,7 @@ async fn check_in_as_og(app: &Application, setup: &Value) -> Value {
 
 async fn choose(app: &Application, setup: &Value, field: &str, value: &str) -> TestResponse {
     app.put(format!("/devices/{}/settings", setup["friendly_id"].as_str().unwrap()))
+        .acting_as(&owner().await)
         .from("/")
         .form([(field, value)])
         .await
@@ -631,6 +671,7 @@ async fn screens_suit_the_panel_and_how_it_hangs(app: Application) {
     let setup = set_up(&app, MAC).await;
     let size = async || -> Value {
         app.get("/")
+            .acting_as(&owner().await)
             .await
             .assert_inertia()
             .prop("devices.0.screen")
@@ -731,6 +772,7 @@ async fn one_screen_can_look_different_from_the_rest(app: Application) {
     let look = async |form: &[(&'static str, &'static str)]| {
         let screen = [("layout", "full"), ("slots[0][plugin]", "clock")];
         app.put(format!("/devices/{id}/playlist-items/{item}"))
+            .acting_as(&owner().await)
             .from("/")
             .form([&screen, form].concat())
             .await
@@ -757,6 +799,7 @@ async fn one_screen_can_look_different_from_the_rest(app: Application) {
     // Someone can correct a panel's size, but needs both sides...
     let resize = async |width: &'static str, height: &'static str| {
         app.put(format!("/devices/{id}/size"))
+            .acting_as(&owner().await)
             .from("/")
             .form([("custom_width", width), ("custom_height", height)])
             .await

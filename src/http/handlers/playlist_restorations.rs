@@ -4,7 +4,7 @@ use laravel::validation::invalid;
 use crate::models::{Device, SavedPlaylist};
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct RestorePlaylist {
     #[validate(required)]
     saved_playlist_id: u64,

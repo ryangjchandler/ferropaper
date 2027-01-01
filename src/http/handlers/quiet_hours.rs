@@ -5,7 +5,7 @@ use laravel::time::civil::Time;
 use crate::models::Device;
 
 #[laravel::input(fills = Device)]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdateQuietHours {
     #[validate(required, label = "start time")]
     quiet_from: Time,

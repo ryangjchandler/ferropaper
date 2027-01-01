@@ -1,15 +1,16 @@
 use laravel::auth::{Authenticatable, RememberToken};
-use laravel::hash::PasswordHash;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::hash::{Password, PasswordHash};
+use laravel::model::{Faker, IntoCreate, create, factory, model, update};
 use laravel::time::Timestamp;
+use laravel::{db, str};
 
+/// The person who looks after this server. There's only one.
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
     pub id: u64,
-    pub name: String,
-    pub email: String,
-    pub email_verified_at: Option<Timestamp>,
+    #[auth(username)]
+    pub username: String,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]
@@ -18,20 +19,64 @@ pub struct User {
     pub updated_at: Timestamp,
 }
 
+impl User {
+    /// Create the first user unless there is one, and log the password, because nothing else can show it.
+    pub async fn create_first() -> laravel::Result<()> {
+        if Self::query().first().await?.is_some() {
+            return Ok(());
+        }
+
+        let password = str::random(20);
+        match Self::create_admin(&password).await {
+            Ok(user) => {
+                tracing::warn!(
+                    "Sign in to Ferropaper with username {} and password {password}, then change them under Account.",
+                    user.username,
+                );
+
+                Ok(())
+            }
+            // Another server that started at the same time got there first...
+            Err(error) if db::is_unique_violation(&error) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Give the user a new password, which signs them out everywhere, and return it with their username.
+    pub async fn reset_password() -> laravel::Result<(String, String)> {
+        let password = str::random(20);
+        let user = match Self::query().first().await? {
+            Some(mut user) => {
+                update!(user {
+                    password: Password::from(password.as_str())
+                })
+                .await?;
+
+                user
+            }
+            None => Self::create_admin(&password).await?,
+        };
+
+        Ok((user.username, password))
+    }
+
+    async fn create_admin(password: &str) -> laravel::Result<Self> {
+        create!(User {
+            username: "admin",
+            password,
+        })
+        .await
+    }
+}
+
 #[factory(User)]
 pub struct UserFactory;
 
 impl UserFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<User> {
         create!(User {
-            name: fake.name(),
-            email: fake.unique().email(),
-            email_verified_at: laravel::now(),
+            username: fake.unique().email(),
             password: "password",
         })
-    }
-
-    pub fn unverified(self) -> Self {
-        self.state(|user, _| user.email_verified_at(None::<Timestamp>))
     }
 }

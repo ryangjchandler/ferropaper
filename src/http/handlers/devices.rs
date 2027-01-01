@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::config::display::Display;
 use crate::models::{CheckIn, Device};
 
-// The page is public and a MAC address is enough to fetch a device's API key, so never include it...
+// A MAC address is enough to fetch a device's API key, so never include it...
 #[derive(Serialize)]
 struct DeviceSummary {
     friendly_id: String,
@@ -88,6 +88,7 @@ impl DeviceSummary {
     }
 }
 
+#[laravel::auth::page(home)]
 pub async fn index(display: Section<Display>) -> laravel::Result<Page> {
     let mut devices = Vec::new();
 

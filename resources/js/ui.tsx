@@ -1,12 +1,27 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ChevronDown, ChevronRight, Ellipsis, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Ellipsis, LogOut, Settings, UserRound, X } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+
+export function Logo({ className }: { className: string }) {
+    return (
+        <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true" className={className}>
+            <path
+                fillRule="evenodd"
+                d="M8.00 2.14L19.50 2.14L19.50 9.80L28.42 9.80L32.00 16.00L24.00 29.86L8.00 29.86L0.00 16.00ZM11.00 16.00a5 5 0 1 0 10 0a5 5 0 1 0 -10 0ZM21.50 2.14L21.50 7.80L27.27 7.80Z"
+            />
+        </svg>
+    );
+}
 
 export function Page({ title, children }: { title: string; children: ReactNode }) {
     const path = usePath();
     const links = [
         { label: 'Devices', href: '/', isCurrent: path === '/' || path.startsWith('/devices') },
-        { label: 'Plugins', href: '/plugins', isCurrent: path !== '/' && !path.startsWith('/devices') },
+        {
+            label: 'Plugins',
+            href: '/plugins',
+            isCurrent: path !== '/' && !path.startsWith('/devices') && path !== '/account',
+        },
     ];
 
     return (
@@ -17,12 +32,7 @@ export function Page({ title, children }: { title: string; children: ReactNode }
                 <header className="border-b border-stone-900/10 bg-white dark:border-white/10 dark:bg-stone-900">
                     <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
                         <Link href="/" className="flex items-center gap-2 font-serif text-2xl">
-                            <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true" className="size-5">
-                                <path
-                                    fillRule="evenodd"
-                                    d="M8.00 2.14L19.50 2.14L19.50 9.80L28.42 9.80L32.00 16.00L24.00 29.86L8.00 29.86L0.00 16.00ZM11.00 16.00a5 5 0 1 0 10 0a5 5 0 1 0 -10 0ZM21.50 2.14L21.50 7.80L27.27 7.80Z"
-                                />
-                            </svg>
+                            <Logo className="size-5" />
                             Ferropaper
                         </Link>
                         <nav aria-label="Main">
@@ -40,6 +50,18 @@ export function Page({ title, children }: { title: string; children: ReactNode }
                                 ))}
                             </ul>
                         </nav>
+                        <div className="ml-auto">
+                            <Menu label="Account" icon={<UserRound />}>
+                                <Link href="/account" {...menuItem}>
+                                    <Settings />
+                                    Account
+                                </Link>
+                                <button type="button" onClick={() => router.post('/logout')} {...menuItem}>
+                                    <LogOut />
+                                    Sign out
+                                </button>
+                            </Menu>
+                        </div>
                     </div>
                 </header>
                 <main className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-8 sm:px-6 sm:py-10">{children}</main>
@@ -173,8 +195,16 @@ export function IconButton({
     );
 }
 
-/** Actions behind a button with three dots. */
-export function Menu({ label, children }: { label: string; children: ReactNode }) {
+/** Actions behind a button, which has three dots unless there's a better icon. */
+export function Menu({
+    label,
+    icon = <Ellipsis />,
+    children,
+}: {
+    label: string;
+    icon?: ReactNode;
+    children: ReactNode;
+}) {
     const [isOpen, setIsOpen] = useState(false);
     const [side, setSide] = useState('right-0');
     const container = useRef<HTMLDivElement>(null);
@@ -218,7 +248,7 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
                     setIsOpen(!isOpen);
                 }}
             >
-                <Ellipsis />
+                {icon}
             </IconButton>
             {isOpen && (
                 <div

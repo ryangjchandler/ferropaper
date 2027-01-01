@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use crate::models::Device;
 
 #[laravel::input(fills = Device)]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdateSmartSkip {
     /// `None` to never skip a screen.
     #[validate(between(1, 7))]

@@ -1,3 +1,4 @@
+pub mod account;
 pub mod custom_plugins;
 pub mod device_settings;
 pub mod devices;
@@ -20,6 +21,7 @@ pub mod quiet_hours;
 pub mod refresh_rate;
 pub mod saved_playlists;
 pub mod screens;
+pub mod sessions;
 pub mod setup;
 pub mod smart_skip;
 pub mod status_bars;

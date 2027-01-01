@@ -7,7 +7,7 @@ use crate::models::{Device, SavedPlaylist, Webhook};
 const MAX_SAVED: usize = 50;
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct SavePlaylist {
     #[validate(required, max_length(80))]
     name: String,

@@ -1,14 +1,31 @@
+use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    custom_plugins, device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies,
+    account, custom_plugins, device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies,
     playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items, playlist_restorations,
     playlist_switches, playlists, plugin_approvals, plugins, previews, quiet_hours, refresh_rate, saved_playlists,
-    smart_skip, status_bars, timelines,
+    sessions, smart_skip, status_bars, timelines,
 };
 
 pub fn routes(route: &mut Router) {
+    route.middleware(RedirectIfAuthenticated).group(|route| {
+        route.get("/login", sessions::create);
+        route.post("/login", sessions::store);
+    });
+    route.middleware(Authenticate).group(signed_in);
+
+    route.fallback(async || laravel::abort(404));
+}
+
+/// Everything except signing in. Devices use the routes in `api.rs`, which have keys of their own.
+fn signed_in(route: &mut Router) {
+    route.post("/logout", sessions::destroy);
+    route.get("/account", account::show);
+    route.put("/account/username", account::update_username);
+    route.put("/account/password", account::update_password);
+
     route.get("/", devices::index);
     route.get("/devices/{device:friendly_id}/settings", device_settings::show);
     route.put("/devices/{device:friendly_id}/settings", device_settings::update);
@@ -74,6 +91,7 @@ pub fn routes(route: &mut Router) {
     route.delete("/plugins/{plugin}/approval", plugin_approvals::destroy);
 
     route.get("/plugin-files/{*name}", plugins::download);
+    route.get("/previews/{*plugin}", previews::show);
 
     route.get("/custom-plugins/create", custom_plugins::create);
     route.post("/custom-plugins", custom_plugins::store);
@@ -92,6 +110,4 @@ pub fn routes(route: &mut Router) {
         .post("/installed-plugins", installed_plugins::store)
         .middleware(Throttle::per_minute(20).bucket("installed-plugins"));
     route.delete("/installed-plugins/{*name}", installed_plugins::destroy);
-
-    route.fallback(async || laravel::abort(404));
 }

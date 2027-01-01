@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use crate::models::Device;
 
 #[laravel::input(fills = Device)]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdateRefreshRate {
     /// In seconds, from a minute to a day.
     #[validate(required, between(60, 86_400))]

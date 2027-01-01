@@ -7,7 +7,7 @@ use crate::models::{Device, PlaylistSwitch, SavedPlaylist};
 use crate::schedule::Dates;
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct StoreSwitch {
     #[validate(required)]
     saved_playlist_id: u64,

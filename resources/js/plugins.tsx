@@ -328,7 +328,7 @@ export function PluginThumbnail({ name, isBlocked = false }: { name: string; isB
                 <ImageOff className="size-6" />
             ) : (
                 <img
-                    src={`/api/previews/${name}`}
+                    src={`/previews/${name}`}
                     alt=""
                     loading="lazy"
                     onError={() => setHasFailed(true)}

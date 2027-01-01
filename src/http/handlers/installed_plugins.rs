@@ -35,7 +35,7 @@ pub async fn create(Query(query): Query<ReviewPlugin>) -> laravel::Result<Page> 
 }
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct InstallPlugin {
     #[validate(required)]
     source: String,

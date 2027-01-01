@@ -1,9 +1,13 @@
+mod common;
+
 use app::alerts::{CurrentScreen, DeviceOffline, LowBattery};
 use laravel::http::{Method, client};
 use laravel::notification::{self, SentNotification};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
+
+use common::owner;
 
 const MAC: &str = "A4:CF:12:9B:03:7E";
 const OWNER: &str = "ferris@example.com";
@@ -67,6 +71,7 @@ async fn send_alerts() {
 
 async fn choose(app: &Application, setup: &Value, field: &str, value: &str) {
     app.put(format!("/devices/{}/settings", setup["friendly_id"].as_str().unwrap()))
+        .acting_as(&owner().await)
         .from("/")
         .form([(field, value)])
         .await

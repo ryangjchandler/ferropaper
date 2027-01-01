@@ -51,7 +51,7 @@ pub async fn create(Query(query): Query<NewPlugin>) -> laravel::Result<Page> {
 }
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct StorePlugin {
     #[validate(required, max_length(40))]
     name: String,
@@ -188,7 +188,7 @@ async fn run(name: String, layout: Layout, is_widget: bool) -> laravel::Result<R
 }
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdatePlugin {
     #[validate(required)]
     code: String,

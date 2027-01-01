@@ -5,7 +5,7 @@ use crate::http::handlers::playlist_item_copies::copy_to;
 use crate::models::Device;
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct CopyPlaylist {
     /// The friendly ID of the device to add this device's items to.
     #[validate(required)]

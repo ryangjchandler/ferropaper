@@ -5,7 +5,7 @@ use crate::models::PluginApproval;
 use crate::plugins;
 
 #[laravel::input]
-#[validate(anyone)]
+#[validate(authenticated)]
 pub struct UpdatePluginApproval {
     /// The request that was on the page.
     #[validate(required)]
