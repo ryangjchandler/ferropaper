@@ -126,7 +126,7 @@ There's no login yet, so anyone who can open the server can change these, and al
 
 ## Plugins
 
-Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with 23, and three for the [status bar](#status-bar-widgets):
+Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed from GitHub](#installing-plugins) or [written in the browser](#writing-in-the-browser). Files in `plugins/` end in `.tsx`. A new file appears without a rebuild, ready to add to a [playlist](#playlists). Ferropaper comes with 24, and three for the [status bar](#status-bar-widgets):
 
 - `agenda` shows events from iCalendar feeds, such as Google Calendar's secret address, for a day, week or month.
 - `calendar` shows the month and the next UK bank holiday.
@@ -148,6 +148,7 @@ Each screen is a plugin: one TypeScript file. It's in `plugins/`, [installed fro
 - `sun-and-moon` shows sunrise, sunset and the phase of the moon.
 - `test-card` shows how much detail a screen can hold.
 - `todo-list` shows a list you keep in its settings.
+- `tube-status` shows which London Underground lines have problems, from [TfL](https://tfl.gov.uk).
 - `weather` shows a five-day forecast from [Open-Meteo](https://open-meteo.com).
 - `wikipedia` shows Wikipedia's featured article each day.
 - `year-progress` shows how much of the year has passed, and the year can start in any month.
@@ -195,6 +196,10 @@ export default definePlugin({
 ### Writing in the browser
 
 On the **Plugins** page, select **Write a plugin** to start from an example, a copy of another plugin or a file you upload. The editor shows what the plugin draws each time you save, with its errors, its data and anything it writes with `console.log`. Playlists use a change as soon as you save it, and Ferropaper keeps the code in its database. **Download** saves any plugin as a file.
+
+### Writing with an agent
+
+The `writing-ferropaper-plugins` skill, in [`.agents/skills/`](.agents/skills/writing-ferropaper-plugins/SKILL.md), teaches a coding agent how to write a plugin, check it and look at what it draws. An agent working in this repository finds it by itself, so ask for what you want on your screen. To use it in a repository of your own, copy its folder into that repository's `.agents/skills/`.
 
 ### Settings
 
