@@ -1,9 +1,9 @@
-# ferropaper
+# @ferropaper/testing
 
 Test and preview [Ferropaper](https://github.com/ryangjchandler/ferropaper) plugins for TRMNL screens. This runs the same engine as the server, compiled to WebAssembly, so what a test sees is what a device gets. You don't need Rust or a server.
 
 ```shell
-npm install --save-dev ferropaper
+npm install --save-dev @ferropaper/testing
 ```
 
 It needs Node.js 22 or later.
@@ -11,7 +11,7 @@ It needs Node.js 22 or later.
 ## Preview a plugin
 
 ```shell
-npx ferropaper preview plugin.tsx
+npx @ferropaper/testing preview plugin.tsx
 ```
 
 This fetches live data, saves an image for each size a TRMNL screen can give a plugin, and prints errors and anything written with `console.log`. Use `--set` to try a setting, as in `--set city=Leeds`, and `--help` for the rest. It allows everything the file asks for, so only run it on a plugin you wrote or have read.
@@ -23,7 +23,7 @@ Use any test runner. This is Node's own:
 ```js
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadPlugin } from 'ferropaper';
+import { loadPlugin } from '@ferropaper/testing';
 
 const plugin = await loadPlugin('plugin.tsx');
 
@@ -74,7 +74,7 @@ Extend the included `tsconfig.json`, which knows everything Ferropaper gives a p
 
 ```json
 {
-    "extends": "ferropaper/tsconfig.json",
+    "extends": "@ferropaper/testing/tsconfig.json",
     "include": ["plugin.tsx"]
 }
 ```

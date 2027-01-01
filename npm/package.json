@@ -1,5 +1,5 @@
 {
-    "name": "ferropaper",
+    "name": "@ferropaper/testing",
     "version": "0.1.0",
     "description": "Test and preview Ferropaper plugins for TRMNL screens",
     "keywords": [
@@ -32,6 +32,9 @@
             "default": "./index.js"
         },
         "./tsconfig.json": "./tsconfig.json"
+    },
+    "publishConfig": {
+        "access": "public"
     },
     "scripts": {
         "build": "node scripts/build.js",

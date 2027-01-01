@@ -9,7 +9,7 @@ const HELP = `Draw a Ferropaper plugin with live data, and save an image for eac
 
 It can contact every host the file asks for, and use secrets in PLUGIN_ environment variables.
 
-Usage: ferropaper preview <file> [options]
+Usage: npx @ferropaper/testing preview <file> [options]
 
   --size <size>        Only draw full, tall, wide, quarter or a size such as 1872x1404. Can be repeated
   --widget             Draw its status bar widget instead
@@ -114,6 +114,8 @@ async function main() {
 try {
     await main();
 } catch (error) {
-    console.error(error instanceof UsageError ? `${error.message}. See ferropaper --help` : error.message);
+    console.error(
+        error instanceof UsageError ? `${error.message}. Use --help to see what you can write` : error.message,
+    );
     process.exitCode = 1;
 }
