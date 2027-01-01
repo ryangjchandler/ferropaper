@@ -106,6 +106,27 @@ impl Settings {
             .collect()
     }
 
+    /// Read a choice for one setting from text, with commas between the values of a list.
+    pub fn read(&self, name: &str, text: &str) -> Result<Value, String> {
+        let (_, field) = self
+            .0
+            .iter()
+            .find(|(other, _)| other == name)
+            .ok_or_else(|| format!("There is no setting named {name}"))?;
+        let input = if field.default.is_array() {
+            text.split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .collect()
+        } else {
+            Value::from(text)
+        };
+        let value = field.parse(Some(&input));
+        field.accept(&value).map_err(|message| format!("{name}: {message}"))?;
+
+        Ok(value)
+    }
+
     /// Turn a submitted form into choices, with what's wrong with each setting that can't be used.
     pub fn parse(&self, form: &HashMap<String, Value>) -> (Value, Vec<(String, String)>) {
         let mut choices: Map<String, Value> = self

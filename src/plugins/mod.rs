@@ -293,7 +293,7 @@ async fn prepare(slot: &Slot, size: (u32, u32), readings: Option<&Readings>) -> 
         (Err(message), _) => return Ok(Err(message)),
     };
 
-    let mut run = Run::new(
+    let run = Run::new(
         filename,
         source,
         Access::new(requested, &settings),
@@ -302,13 +302,68 @@ async fn prepare(slot: &Slot, size: (u32, u32), readings: Option<&Readings>) -> 
         *refresh,
         size,
     );
-    if let Some(readings) = readings {
-        run.is_widget = true;
-        run.updated = readings.updated;
-        run.screen["device"] = json!(readings);
+
+    Ok(Ok(match readings {
+        Some(readings) => run.for_widget(readings),
+        None => run,
+    }))
+}
+
+/// Code that someone is writing, which doesn't have to be one of this server's plugins.
+pub struct Draft<'a> {
+    pub filename: &'a str,
+    pub source: &'a str,
+    /// Settings by name, with values as text. The rest have their defaults.
+    pub choices: &'a [(String, String)],
+    /// What its webhook was sent: JSON, or an image.
+    pub webhook: Option<&'a [u8]>,
+}
+
+impl Draft<'_> {
+    /// Run it with fresh data and everything it asks for, so this is only for whoever could run the code themselves.
+    pub async fn run(&self, size: (u32, u32), page: u32, readings: Option<&Readings>) -> laravel::Result<Execution> {
+        let run = match self.prepare(size) {
+            Ok(run) => Run { page, ..run },
+            Err(message) => return Ok(Execution::without_running(Err(message))),
+        };
+        let run = match readings {
+            Some(readings) => run.for_widget(readings),
+            None => run,
+        };
+        run.forget().await?;
+
+        run.execute().await
     }
 
-    Ok(Ok(run))
+    fn prepare(&self, size: (u32, u32)) -> Result<Run, String> {
+        let (filename, source) = (self.filename, self.source);
+        let permissions = Permissions::requested(filename, source)?;
+        let settings = Settings::declared(filename, source)?;
+        let choices = self
+            .choices
+            .iter()
+            .map(|(name, text)| Ok((name.clone(), settings.read(name, text)?)))
+            .collect::<Result<Map<_, _>, String>>()?;
+        let settings = settings.values(&choices.into());
+        let webhook = match (WebhookKind::declared(filename, source)?, self.webhook) {
+            (Some(WebhookKind::Data), Some(sent)) => {
+                serde_json::from_slice(sent).map_err(|error| format!("The webhook's data isn't JSON: {error}"))?
+            }
+            (Some(WebhookKind::Image), Some(sent)) => image_to_data_url(sent)?.into(),
+            (None, Some(_)) => return Err(format!("{filename}: This plugin has no `webhook`")),
+            (_, None) => Value::Null,
+        };
+
+        Ok(Run::new(
+            filename.to_owned(),
+            source.to_owned(),
+            Access::new(permissions, &settings),
+            settings,
+            webhook,
+            None,
+            size,
+        ))
+    }
 }
 
 /// Whether the named plugin fetches data, which is worth choosing a time for.
@@ -468,6 +523,15 @@ impl Run {
             data_key,
             previous_key,
         }
+    }
+
+    /// Run its widget, and tell it about the device.
+    fn for_widget(mut self, readings: &Readings) -> Self {
+        self.is_widget = true;
+        self.updated = readings.updated;
+        self.screen["device"] = json!(readings);
+
+        self
     }
 
     /// Fetch its data again next time, even if it keeps failing.
