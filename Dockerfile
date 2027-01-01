@@ -7,13 +7,21 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-FROM rust:1-trixie AS backend
+# The official Rust image, with cargo-chef.
+FROM lukemathwalker/cargo-chef:latest-rust-1-trixie AS rust
 WORKDIR /app
+
+# List the dependencies. The list stays the same until they change, whatever else does.
+FROM rust AS dependencies
 COPY . .
-# The cache mounts are not part of the image, so copy the binary out of them.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/target \
-    cargo build --release --locked && cp target/release/ferropaper /usr/local/bin/ferropaper
+RUN cargo chef prepare --recipe-path recipe.json
+
+# Compile them in a layer of their own, because they take most of the time.
+FROM rust AS backend
+COPY --from=dependencies /app/recipe.json .
+RUN cargo chef cook --release --locked --recipe-path recipe.json
+COPY . .
+RUN cargo build --release --locked
 
 FROM debian:trixie-slim
 RUN apt-get update \
@@ -21,7 +29,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 1000 --home-dir /app ferropaper
 WORKDIR /app
-COPY --from=backend /usr/local/bin/ferropaper /usr/local/bin/ferropaper
+COPY --from=backend /app/target/release/ferropaper /usr/local/bin/ferropaper
 COPY --from=frontend /app/public ./public
 COPY resources/views ./resources/views
 COPY plugins ./plugins

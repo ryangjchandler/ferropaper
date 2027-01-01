@@ -1,7 +1,7 @@
 services:
     app:
         build: .
-        image: ferropaper
+        image: ghcr.io/ryangjchandler/ferropaper
         restart: unless-stopped
         # Longer than the 20 seconds the server gives open requests to finish.
         stop_grace_period: 30s

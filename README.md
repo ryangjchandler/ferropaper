@@ -31,7 +31,7 @@ cd ferropaper
 docker compose up -d
 ```
 
-The first start builds the image, which takes a few minutes. Then open `http://localhost:8000` and [sign in](#signing-in).
+Then open `http://localhost:8000` and [sign in](#signing-in).
 
 To change the port or address, create a `.env` file next to `compose.yaml` before you start:
 
@@ -40,7 +40,9 @@ PORT=8080
 APP_URL=http://192.168.1.10:8080
 ```
 
-Your data lives in Docker volumes. To update, check [UPGRADE.md](UPGRADE.md) for anything you need to do, then run `git pull` and `docker compose up -d --build`. [CHANGELOG.md](CHANGELOG.md) lists what's new.
+Your data lives in Docker volumes. To update, check [UPGRADE.md](UPGRADE.md) for anything you need to do, then run `git pull`, `docker compose pull` and `docker compose up -d`. [CHANGELOG.md](CHANGELOG.md) lists what's new.
+
+The image is for x86-64 servers. On an ARM one, such as a Raspberry Pi, or to run your own changes, add `--build` to `docker compose up -d` and skip the pull. The first build takes several minutes.
 
 ### On a homelab with Tailscale
 

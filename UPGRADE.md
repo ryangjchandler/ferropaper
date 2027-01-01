@@ -2,7 +2,7 @@
 
 What you need to do when you update Ferropaper, newest version first. If you skip versions, follow each one between yours and the new one, from the oldest up. [CHANGELOG.md](CHANGELOG.md) has everything else that changed.
 
-With Docker, `git pull` and `docker compose up -d --build` update the app and its database. Elsewhere, run `ferropaper migrate --force` before the new version starts.
+With Docker, `git pull`, `docker compose pull` and `docker compose up -d` update the app and its database. If you build the image yourself, run `git pull` and `docker compose up -d --build` instead. Elsewhere, run `ferropaper migrate --force` before the new version starts.
 
 ## From 0.0.3 to the next version
 

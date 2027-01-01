@@ -4,6 +4,10 @@ What changed in each version of Ferropaper, newest first. For what you need to d
 
 ## Unreleased
 
+### Changed
+
+- Docker downloads a ready-made image from `ghcr.io/ryangjchandler/ferropaper` instead of building one. You can still build it yourself with `docker compose up -d --build`.
+
 ### Removed
 
 - Redis and SQS. The cache, queue and sessions use the database, as they did by default.
