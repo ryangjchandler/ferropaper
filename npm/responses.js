@@ -1,3 +1,5 @@
+import { types } from 'node:util';
+
 /** Turn a test's `fetch` into a function that answers a plugin's requests. */
 export function responder(fetch) {
     if (fetch === 'live') return live;
@@ -53,7 +55,7 @@ async function read(answer, request) {
 
         return { status: answer.status, location: answer.headers.get('location'), body };
     }
-    if (answer instanceof Uint8Array) return { status: 200, body: answer };
+    if (types.isUint8Array(answer)) return { status: 200, body: answer };
 
     return { status: 200, body: Buffer.from(typeof answer === 'string' ? answer : JSON.stringify(answer)) };
 }

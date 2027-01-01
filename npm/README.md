@@ -18,7 +18,7 @@ This fetches live data, saves an image for each size a TRMNL screen can give a p
 
 ## Test a plugin
 
-Use any test runner. This is Node's own:
+Use any test runner, such as Vitest, Mocha, AVA or Bun's. This is Node's own:
 
 ```js
 import assert from 'node:assert/strict';
@@ -42,6 +42,8 @@ test('says when the trains are unavailable', async () => {
     await assert.rejects(plugin.render({ fetch: () => new Response('', { status: 503 }) }), /status 503/);
 });
 ```
+
+Jest only loads ES modules, like this package, when you run it with `NODE_OPTIONS=--experimental-vm-modules`.
 
 `render` takes these, and all of them are optional:
 

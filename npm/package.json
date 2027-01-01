@@ -1,6 +1,6 @@
 {
     "name": "@ferropaper/testing",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Test and preview Ferropaper plugins for TRMNL screens",
     "keywords": [
         "e-ink",

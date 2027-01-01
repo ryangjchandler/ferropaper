@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { PluginError, loadPlugin, sizes } from '../index.js';
 
 const file = (name) => new URL(`plugins/${name}`, import.meta.url);
@@ -86,6 +87,14 @@ test('nothing is sent unless a test asks for it', async () => {
         trains.render(options(1, { fetch: { 'api.example.com/buses': [] } })),
         /Nothing in `fetch` answers GET https:\/\/api\.example\.com\/trains\/Leeds/,
     );
+});
+
+test('values from another realm work, as in jsdom', async () => {
+    const bytes = runInNewContext('Uint8Array.from(bytes)', { bytes: [...Buffer.from(JSON.stringify(list(1)))] });
+    assert.ok(!(bytes instanceof Uint8Array));
+    const plugin = await loadPlugin({ href: file('trains.tsx').href });
+
+    assert.match((await plugin.render(options(1, { fetch: { '*': bytes } }))).text, /^09:10$/m);
 });
 
 test('redirects follow the permissions', async () => {

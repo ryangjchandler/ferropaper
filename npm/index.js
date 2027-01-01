@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { types } from 'node:util';
 import { run } from './engine.js';
 import { responder } from './responses.js';
 
@@ -35,7 +36,9 @@ export class Screen {
 }
 
 export async function loadPlugin(file) {
-    const path = file instanceof URL || String(file).startsWith('file:') ? fileURLToPath(file) : file;
+    // Test environments such as jsdom have a `URL` and `Uint8Array` of their own, so `instanceof` would miss those...
+    const address = file?.href ?? String(file);
+    const path = address.startsWith('file:') ? fileURLToPath(address) : address;
     if (!/\.[jt]sx$/.test(path)) throw new TypeError(`A plugin's file ends in .tsx or .jsx, unlike ${path}`);
     const plugin = { filename: basename(path), source: await readFile(path, 'utf8') };
 
@@ -85,8 +88,7 @@ async function draw(plugin, options) {
         bar_says_updated: statusBar,
         bit_depth: BIT_DEPTHS[shades],
     };
-    const sent =
-        webhook instanceof Uint8Array || webhook === undefined ? webhook : Buffer.from(JSON.stringify(webhook));
+    const sent = types.isUint8Array(webhook) || webhook === undefined ? webhook : Buffer.from(JSON.stringify(webhook));
     const { result, picture, problem, requests } = await run({ job, webhook: sent, now: time }, responder(fetch));
     if (!result) throw new Error(`Ferropaper's engine stopped while it ran ${plugin.filename}: ${problem}`);
 
