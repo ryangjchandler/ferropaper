@@ -1,8 +1,13 @@
 use crate::config::display::Display;
-use laravel::db::{self, Transaction};
+use laravel::db::{self, Driver, Transaction};
 
 /// Start each device's playlist with the plugin it was showing, and the settings chosen for it.
-pub async fn migrate(_tx: &mut Transaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
+    // Only MySQL databases are old enough to have any...
+    if tx.driver() == Driver::Sqlite {
+        return Ok(());
+    }
+
     let plugin = laravel::config().section::<Display>().plugin.clone();
 
     db::query!(

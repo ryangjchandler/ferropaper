@@ -26,31 +26,11 @@ services:
             MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-hello@example.com}
             RESEND_API_KEY: ${RESEND_API_KEY:-}
             # A plugin's secrets each need a line here, such as PLUGIN_OFFICE_TOKEN: ${PLUGIN_OFFICE_TOKEN:-}
-            DB_CONNECTION: mysql
-            DATABASE_URL: mysql://ferropaper:ferropaper@mysql/ferropaper
+            DB_CONNECTION: sqlite
+            DATABASE_URL: sqlite://storage/database.sqlite?mode=rwc
         volumes:
+            # The database, and the key that encrypts two-factor sign-in.
             - storage:/app/storage
-        depends_on:
-            mysql:
-                condition: service_healthy
-
-    # Only the app can reach MySQL, because it publishes no ports.
-    mysql:
-        image: mysql:8.4
-        restart: unless-stopped
-        environment:
-            MYSQL_DATABASE: ferropaper
-            MYSQL_USER: ferropaper
-            MYSQL_PASSWORD: ferropaper
-            MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
-        volumes:
-            - mysql:/var/lib/mysql
-        healthcheck:
-            test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-uferropaper', '-pferropaper']
-            interval: 5s
-            timeout: 5s
-            retries: 24
 
 volumes:
     storage:
-    mysql:

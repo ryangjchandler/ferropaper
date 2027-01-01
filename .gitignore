@@ -17,6 +17,7 @@
 /node_modules
 /public/build
 /public/hot
+/storage/*.sqlite*
 /storage/framework/sessions/
 /target
 Thumbs.db

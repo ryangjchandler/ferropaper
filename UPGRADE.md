@@ -6,6 +6,16 @@ With Docker, `git pull`, `docker compose pull` and `docker compose up -d` update
 
 ## From 0.0.3 to the next version
 
+### Keep your data in MySQL
+
+With Docker, Ferropaper now uses SQLite unless you ask for MySQL. To keep the data you have, add this line to `.env` before you update:
+
+```ini
+COMPOSE_FILE=compose.yaml:compose.mysql.yaml
+```
+
+Without it, Ferropaper starts again with an empty database and a new `admin` password. That doesn't delete your data: add the line and run `docker compose up -d` to get it back. Nothing changes if you don't use this repository's `compose.yaml`.
+
 ### Stop using Redis and SQS
 
 This only matters if you changed `CACHE_STORE`, `SESSION_DRIVER` or `QUEUE_CONNECTION` to `redis` or `sqs`. Set them back to `database`, or remove them. If sessions were in Redis, you need to sign in again.

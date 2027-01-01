@@ -44,7 +44,7 @@ pub async fn update_username(
     Valid(form): Valid<UpdateUsername>,
 ) -> laravel::Result<Redirect> {
     update!(user {
-        username: form.username
+        username: form.username.to_lowercase()
     })
     .await?;
 

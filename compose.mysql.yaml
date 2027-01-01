@@ -1,0 +1,30 @@
+# Keeps the data in MySQL instead of SQLite. To use it, add this to .env:
+# COMPOSE_FILE=compose.yaml:compose.mysql.yaml
+services:
+    app:
+        environment:
+            DB_CONNECTION: mysql
+            DATABASE_URL: mysql://ferropaper:ferropaper@mysql/ferropaper
+        depends_on:
+            mysql:
+                condition: service_healthy
+
+    # Only the app can reach MySQL, because it publishes no ports.
+    mysql:
+        image: mysql:8.4
+        restart: unless-stopped
+        environment:
+            MYSQL_DATABASE: ferropaper
+            MYSQL_USER: ferropaper
+            MYSQL_PASSWORD: ferropaper
+            MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        volumes:
+            - mysql:/var/lib/mysql
+        healthcheck:
+            test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-uferropaper', '-pferropaper']
+            interval: 5s
+            timeout: 5s
+            retries: 24
+
+volumes:
+    mysql:

@@ -55,6 +55,12 @@ jobs:
             - name: Test
               run: cargo test --workspace
 
+            - name: Test with SQLite
+              run: cargo test
+              env:
+                  DB_CONNECTION: sqlite
+                  DATABASE_URL: sqlite://storage/database.sqlite?mode=rwc
+
     frontend:
         name: Frontend
         runs-on: ubuntu-latest

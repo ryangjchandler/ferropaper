@@ -15,7 +15,7 @@ A self-hosted [TRMNL](https://trmnl.com) server powered by [Laravel Rust](https:
 [Laravel Cloud](https://laravel.com/cloud) detects Ferropaper as a Laravel Rust app and fills in the build and start commands.
 
 1. Fork this repository, then create an application from your fork in Laravel Cloud.
-2. Add a **Laravel MySQL** database to the environment. Ferropaper doesn't support Postgres.
+2. Add a **Laravel MySQL** database to the environment. Ferropaper doesn't support Postgres, and Cloud doesn't keep a SQLite file between deployments.
 3. Check that the deploy commands include `ferropaper migrate --force`.
 4. Click **Deploy**, then [sign in](#signing-in).
 
@@ -40,9 +40,19 @@ PORT=8080
 APP_URL=http://192.168.1.10:8080
 ```
 
-Your data lives in Docker volumes. To update, check [UPGRADE.md](UPGRADE.md) for anything you need to do, then run `git pull`, `docker compose pull` and `docker compose up -d`. [CHANGELOG.md](CHANGELOG.md) lists what's new.
+Your data lives in the `storage` Docker volume, in a SQLite database. To back it up, copy the whole folder while the app is stopped:
+
+```shell
+docker compose stop
+docker compose cp app:/app/storage ./ferropaper-backup
+docker compose start
+```
+
+To update, check [UPGRADE.md](UPGRADE.md) for anything you need to do, then run `git pull`, `docker compose pull` and `docker compose up -d`. [CHANGELOG.md](CHANGELOG.md) lists what's new.
 
 The image is for x86-64 servers. On an ARM one, such as a Raspberry Pi, or to run your own changes, add `--build` to `docker compose up -d` and skip the pull. The first build takes several minutes.
+
+To use MySQL instead, add `COMPOSE_FILE=compose.yaml:compose.mysql.yaml` to `.env` before the first start. Nothing copies your data from one to the other.
 
 ### On a homelab with Tailscale
 

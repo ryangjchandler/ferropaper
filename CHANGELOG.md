@@ -4,8 +4,14 @@ What changed in each version of Ferropaper, newest first. For what you need to d
 
 ## Unreleased
 
+### Added
+
+- SQLite, which needs no server of its own.
+
 ### Changed
 
+- Docker keeps your data in SQLite by default. MySQL still works, with `compose.mysql.yaml`.
+- Usernames are in lower case, and you can enter them in any case.
 - Docker downloads a ready-made image from `ghcr.io/ryangjchandler/ferropaper` instead of building one. You can still build it yourself with `docker compose up -d --build`.
 
 ### Removed

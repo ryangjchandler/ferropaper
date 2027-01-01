@@ -23,9 +23,9 @@ pub struct SignIn {
 }
 
 pub async fn store(auth: Auth<User>, Valid(form): Valid<SignIn>) -> laravel::Result<Redirect> {
-    auth.attempt(&form.username, &form.password)
-        .remember(form.remember)
-        .await?;
+    // Usernames are saved in lower case, because SQLite tells cases apart...
+    let username = form.username.to_lowercase();
+    auth.attempt(&username, &form.password).remember(form.remember).await?;
 
     Ok(Redirect::intended(devices::index, ()))
 }

@@ -89,7 +89,7 @@ async fn a_username_and_password_can_be_changed(app: Application) -> laravel::Re
     app.put("/account/username")
         .with_cookies_from(&here)
         .from("/account")
-        .form([("username", "ryan@example.com")])
+        .form([("username", "Ryan@example.com")])
         .await
         .assert_redirect_back_without_errors();
 
@@ -127,7 +127,7 @@ async fn a_username_and_password_can_be_changed(app: Application) -> laravel::Re
         .assert_redirect_to("/login");
     sign_in(&app, "admin", "new-password").await.assert_guest();
     sign_in(&app, "ryan@example.com", "old-password").await.assert_guest();
-    sign_in(&app, "ryan@example.com", "new-password")
+    sign_in(&app, "RYAN@example.com", "new-password")
         .await
         .assert_authenticated_as(&user);
 
