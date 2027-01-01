@@ -40,7 +40,7 @@ PORT=8080
 APP_URL=http://192.168.1.10:8080
 ```
 
-Your data lives in Docker volumes. To update, run `git pull` and then `docker compose up -d --build`.
+Your data lives in Docker volumes. To update, check [UPGRADE.md](UPGRADE.md) for anything you need to do, then run `git pull` and `docker compose up -d --build`. [CHANGELOG.md](CHANGELOG.md) lists what's new.
 
 ### On a homelab with Tailscale
 
