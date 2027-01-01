@@ -96,7 +96,7 @@ Devices refresh every five minutes. To change that, choose another time in the d
 
 To save battery overnight, turn on quiet hours. The device refreshes once more after they start, then sleeps until they end, with that screen or a sleep screen showing. Times are in `DISPLAY_TIMEZONE`.
 
-A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: show the next page, go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network, turn on guest mode or [email you](#emails) the screen. Guest mode shows one screen you choose, and nothing else, until its time is up.
+A click of the button shows the next screen. Under **Button**, choose what a double click, or holding it for a second, does: show the next page, go back a screen, start the playlist again, keep one screen, sleep for eight hours, show the device's ID, add a Wi-Fi network, turn on guest mode or [send you](#alerts) the screen. Guest mode shows one screen you choose, and nothing else, until its time is up.
 
 **Show the next page** brings up the items a list had no room for, which a number such as "1/6" beside a title points out, and starts again after the last. On a split screen, every part turns together, and shorter ones stay on their last page. The next refresh goes back to the first.
 
@@ -110,9 +110,21 @@ To install new [TRMNL firmware](https://github.com/usetrmnl/trmnl-firmware) as i
 
 A nearly empty battery replaces the playlist with a low battery screen, unless you turn that off.
 
-#### Emails
+#### Alerts
 
-Ferropaper can email you when a device's battery drops below 15%, when it's a day late to check in, or when you ask for its screen with the button. Set `ALERT_EMAIL` to your address and add a [Resend](https://resend.com) account to send from:
+Ferropaper can alert you when a device's battery drops below 15%, when it's a day late to check in, or when you ask for its screen with the button. Choose which ones you want in each device's **Settings**. Battery alerts start switched on.
+
+To get them on your phone, install [ntfy](https://ntfy.sh) and subscribe to a topic. Then set the same topic here, and your own server if you have one:
+
+```ini
+NTFY_TOPIC=ferropaper-3kq9x
+NTFY_URL=https://ntfy.example.com
+NTFY_TOKEN=...
+```
+
+`NTFY_URL` is ntfy.sh unless you set it. Anyone who knows a topic there can read it, so choose one that's hard to guess. Leave out `NTFY_TOKEN` if the topic doesn't need one. To receive screens, your own server needs an [`attachment-cache-dir`](https://docs.ntfy.sh/config/#attachments).
+
+To get emails, set `ALERT_EMAIL` to your address and add a [Resend](https://resend.com) account to send from:
 
 ```ini
 ALERT_EMAIL=you@example.com
@@ -121,7 +133,9 @@ MAIL_FROM_ADDRESS=ferropaper@example.com
 RESEND_API_KEY=...
 ```
 
-Until you set `MAIL_MAILER`, emails go to the server's log. Choose which ones you want in each device's **Settings**. Battery emails start switched on.
+Until you set `MAIL_MAILER`, emails go to the server's log.
+
+With both an address and a topic, each alert goes to both. Alerts link to the address in `APP_URL`, so set it to one that your phone can open.
 
 Changes to settings apply the next time the device checks in. Press the button on the device to make it check in straight away.
 

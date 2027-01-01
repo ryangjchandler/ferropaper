@@ -1,12 +1,13 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::time::ToSpan;
 use laravel::{Application, inertia, model};
+use laravel_rust_ntfy::NtfyServiceProvider;
 use url::Url;
 
 use crate::config::network::Network;
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
-use crate::{mail, routes};
+use crate::{alerts, routes};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -14,6 +15,9 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
+        .with_providers(|providers| {
+            providers.add(NtfyServiceProvider);
+        })
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
@@ -26,7 +30,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_ticks(|ticks, _| {
             ticks
-                .every(5.minutes(), mail::report_offline)
+                .every(5.minutes(), alerts::report_offline)
                 .name("report-offline")
                 .when(|host| host.is_server());
         })

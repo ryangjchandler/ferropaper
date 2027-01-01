@@ -5,12 +5,13 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
+use crate::config::alerts::Alerts;
 use crate::config::display::Display;
 use crate::firmware::Firmware;
 use crate::models::{Device, TemperatureProfile, TextScale, Webhook};
 use crate::special_function::SpecialFunction;
 
-pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<Page> {
+pub async fn show(device: Device, display: Section<Display>, alerts: Section<Alerts>) -> laravel::Result<Page> {
     let time = |time: laravel::time::civil::Time| time.strftime("%H:%M").to_string();
     let items: Vec<Value> = device
         .playlist()
@@ -75,7 +76,7 @@ pub async fn show(device: Device, display: Section<Display>) -> laravel::Result<
             firmware,
             items,
             timezone => display.timezone.clone(),
-            can_email => display.alert_email.is_some(),
+            can_alert => alerts.are_on(),
         },
     ))
 }

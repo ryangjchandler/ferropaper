@@ -4,9 +4,10 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
 use serde_json::{Value, json};
 
+use crate::alerts;
+use crate::config::alerts::Alerts;
 use crate::config::display::Display;
 use crate::http::handlers::screens;
-use crate::mail;
 use crate::models::{CheckIn, Device, LogEntry, LogSource, PlaylistItem, PlaylistSwitch};
 use crate::playlist::{self, PassedOver};
 use crate::schedule::Schedule;
@@ -52,7 +53,11 @@ impl Screen {
     }
 }
 
-pub async fn show(display: Section<Display>, request: Request) -> laravel::Result<Json<Value>> {
+pub async fn show(
+    display: Section<Display>,
+    alerts: Section<Alerts>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
     let mut device = Device::authenticate(&request).await?;
     let now = laravel::now().timestamp();
     let timezone = display.timezone.as_str();
@@ -62,7 +67,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
 
     device.check_in(&request).await?;
     PlaylistSwitch::run_due(&mut device, now, timezone).await?;
-    mail::report_low_battery(&display, &mut device, now).await?;
+    alerts::report_low_battery(&alerts, &mut device, now).await?;
     match function {
         SpecialFunction::GuestMode => {
             // Using it again ends it early...
@@ -182,7 +187,7 @@ pub async fn show(display: Section<Display>, request: Request) -> laravel::Resul
         .await?;
 
     if function == SpecialFunction::SendToMe {
-        mail::send_screen(&display, &device)?;
+        alerts::send_screen(&alerts, &device)?;
 
         // The firmware goes back to what it was showing, and expects nothing else...
         return Ok(Json(json!({ "status": 0, "action": function.action() })));

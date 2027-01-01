@@ -49,8 +49,8 @@ interface Props {
     firmware: Firmware | null;
     items: { id: number; title: string }[];
     timezone: string;
-    /** Whether the server knows where to send emails. */
-    can_email: boolean;
+    /** Whether the server knows where to send alerts. */
+    can_alert: boolean;
 }
 
 interface Firmware {
@@ -83,7 +83,7 @@ const buttonActions = [
     { label: 'Sleep for 8 hours', value: 'sleep' },
     { label: 'Show the device’s ID', value: 'identify' },
     { label: 'Add a Wi-Fi network', value: 'add_wifi' },
-    { label: 'Email me this screen', value: 'send_to_me' },
+    { label: 'Send me this screen', value: 'send_to_me' },
 ];
 
 const guestTimes = [
@@ -97,7 +97,7 @@ const guestTimes = [
 
 const options = { preserveScroll: true, preserveState: true };
 
-export default function Settings({ device, settings, bit_depths, firmware, items, timezone, can_email }: Props) {
+export default function Settings({ device, settings, bit_depths, firmware, items, timezone, can_alert }: Props) {
     const url = `/devices/${device.id}`;
     const settingsUrl = `${url}/settings`;
 
@@ -238,7 +238,7 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                     field="special_function"
                     value={settings.special_function}
                     options={buttonActions.filter(
-                        ({ value }) => can_email || value !== 'send_to_me' || value === settings.special_function,
+                        ({ value }) => can_alert || value !== 'send_to_me' || value === settings.special_function,
                     )}
                 />
                 {settings.special_function === 'guest_mode' && (
@@ -268,7 +268,7 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                 )}
             </Rows>
 
-            <Rows title="Battery and emails">
+            <Rows title="Battery and alerts">
                 <SettingSwitch
                     label="Show a low battery screen"
                     hint="It replaces the playlist once the battery is nearly empty: below 7% on a TRMNL OG, 3% on a TRMNL X and 10% on others."
@@ -276,17 +276,17 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                     field="shows_low_battery_screen"
                     value={settings.shows_low_battery_screen}
                 />
-                {can_email ? (
+                {can_alert ? (
                     <>
                         <SettingSwitch
-                            label="Email me when the battery is low"
+                            label="Alert me when the battery is low"
                             hint="Below 15%, then again after 1, 2 and 4 days and so on until it’s charged."
                             url={settingsUrl}
                             field="emails_low_battery"
                             value={settings.emails_low_battery}
                         />
                         <SettingSwitch
-                            label="Email me when it stops checking in"
+                            label="Alert me when it stops checking in"
                             hint="Once it’s a day late."
                             url={settingsUrl}
                             field="emails_when_offline"
@@ -295,8 +295,8 @@ export default function Settings({ device, settings, bit_depths, firmware, items
                     </>
                 ) : (
                     <p className={`px-5 py-4 ${muted}`}>
-                        Ferropaper can email you when the battery is low or the device stops checking in. To turn this
-                        on, set <code>ALERT_EMAIL</code> on the server.
+                        Ferropaper can alert you when the battery is low or the device stops checking in. To turn this
+                        on, set <code>NTFY_TOPIC</code> or <code>ALERT_EMAIL</code> on the server.
                     </p>
                 )}
             </Rows>

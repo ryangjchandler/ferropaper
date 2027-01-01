@@ -9,8 +9,4 @@ pub struct Display {
     /// The plugin a device shows until it has one of its own, named after its file in `plugins/`.
     #[env("DISPLAY_PLUGIN", default = "clock")]
     pub plugin: String,
-
-    /// Where to send emails about devices. Nothing is emailed without one.
-    #[env("ALERT_EMAIL")]
-    pub alert_email: Option<String>,
 }
