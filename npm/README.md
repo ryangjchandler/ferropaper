@@ -85,6 +85,8 @@ Include only plugins, because your tests run somewhere with different globals.
 
 `npm run build` compiles the engine. It needs Rust with the `wasm32-wasip1` target. Then run `npm test`.
 
+To publish a release, change `version` in `package.json` and push to `main`. Do this after changing the engine or the plugin types too, so that tests keep matching the server.
+
 ## License
 
 MIT. The engine includes the fonts Inter, Instrument Serif and Tiny5, whose licenses are in `fonts/`.
