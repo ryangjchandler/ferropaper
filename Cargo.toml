@@ -17,7 +17,7 @@ engine = { package = "ferropaper-engine", path = "engine" }
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 laravel-rust = { version = "0.7", features = ["database-mysql", "redis", "sqs"] }
-laravel-rust-ntfy = { git = "https://github.com/ryangjchandler/laravel-rust-ntfy" }
+laravel-rust-ntfy = "0.1"
 mimalloc = "0.1"
 oxc = { version = "0.164.0", features = ["ast_visit"] }
 percent-encoding = "2"

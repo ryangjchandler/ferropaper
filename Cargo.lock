@@ -2964,7 +2964,8 @@ dependencies = [
 [[package]]
 name = "laravel-rust-ntfy"
 version = "0.1.0"
-source = "git+https://github.com/ryangjchandler/laravel-rust-ntfy#422062abb10f7164acc39c10d5ccf694c1d74b0f"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7155382ce2c597f02b6f19fa3bc279ff2ce33be4e581993eea94e985263b4a31"
 dependencies = [
  "laravel-rust",
  "serde",
