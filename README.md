@@ -81,6 +81,8 @@ If you lose the password, get a new one with:
 docker compose exec app entrypoint user:reset-password
 ```
 
+To need a code from an authenticator app too, turn on **Two-factor sign-in** under **Account**. Save the recovery codes it shows you, because each one signs you in once if you lose your phone. If you lose those as well, `user:turn-off-two-factor` turns it off. Codes depend on the time, so the server's clock has to be right.
+
 Elsewhere, such as on Laravel Cloud, the password is in the application's log, and the command is `user:reset-password`.
 
 Devices don't sign in. They use the addresses under `/api`, with a key of their own.

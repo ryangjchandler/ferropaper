@@ -1,4 +1,6 @@
-use laravel::auth::{Authenticatable, RememberToken};
+use laravel::auth::{Authenticatable, RememberToken, TwoFactorCredentials};
+use laravel::crypt::Encrypted;
+use laravel::db::values;
 use laravel::hash::{Password, PasswordHash};
 use laravel::model::{Faker, IntoCreate, create, factory, model, update};
 use laravel::time::Timestamp;
@@ -15,6 +17,9 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    /// What an authenticator app needs to make codes, once it's on.
+    #[serde(skip)]
+    pub two_factor: Option<Encrypted<TwoFactorCredentials>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -22,7 +27,7 @@ pub struct User {
 impl User {
     /// Create the first user unless there is one, and log the password, because nothing else can show it.
     pub async fn create_first() -> laravel::Result<()> {
-        if Self::query().first().await?.is_some() {
+        if Self::query().exists().await? {
             return Ok(());
         }
 
@@ -58,6 +63,15 @@ impl User {
         };
 
         Ok((user.username, password))
+    }
+
+    /// This doesn't load the user, which fails when `APP_KEY` has changed since they turned it on.
+    pub async fn turn_off_two_factor() -> laravel::Result<()> {
+        db::table("users")
+            .update(values! { two_factor: None::<String> })
+            .await?;
+
+        Ok(())
     }
 
     async fn create_admin(password: &str) -> laravel::Result<Self> {

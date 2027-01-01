@@ -1,15 +1,12 @@
-import { Form, Head } from '@inertiajs/react';
-import { Button, Field, inputStyle, Logo, muted, panel } from '@/ui';
+import { Form, usePage } from '@inertiajs/react';
+import { Button, Field, inputStyle, panel, SignedOutPage } from '@/ui';
 
 export default function SignIn() {
-    return (
-        <main className="flex min-h-screen flex-col items-center justify-center gap-8 bg-stone-100 px-4 py-10 text-sm text-stone-900 dark:bg-stone-950 dark:text-stone-100">
-            <Head title="Sign in" />
+    // Such as that they took too long to enter a code...
+    const { status } = usePage<{ status: string | null }>().props;
 
-            <h1 className="flex items-center gap-2.5 font-serif text-3xl">
-                <Logo className="size-7" />
-                Ferropaper
-            </h1>
+    return (
+        <SignedOutPage title="Sign in" hint="First time here? The server’s log has your username and password.">
             <Form
                 action="/login"
                 method="post"
@@ -18,6 +15,7 @@ export default function SignIn() {
             >
                 {({ errors, processing }) => (
                     <>
+                        {status && <p role="status">{status}</p>}
                         <Field label="Username" error={errors.username}>
                             {(props) => (
                                 <input
@@ -58,9 +56,6 @@ export default function SignIn() {
                     </>
                 )}
             </Form>
-            <p className={`max-w-sm text-center ${muted}`}>
-                First time here? The server&apos;s log has your username and password.
-            </p>
-        </main>
+        </SignedOutPage>
     );
 }

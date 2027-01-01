@@ -6,13 +6,15 @@ use crate::http::handlers::{
     account, custom_plugins, device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies,
     playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items, playlist_restorations,
     playlist_switches, playlists, plugin_approvals, plugins, previews, quiet_hours, refresh_rate, saved_playlists,
-    sessions, smart_skip, status_bars, timelines,
+    sessions, smart_skip, status_bars, timelines, two_factor,
 };
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", sessions::create);
         route.post("/login", sessions::store);
+        route.get("/login/code", two_factor::show_challenge);
+        route.post("/login/code", two_factor::challenge);
     });
     route.middleware(Authenticate).group(signed_in);
 
@@ -25,6 +27,11 @@ fn signed_in(route: &mut Router) {
     route.get("/account", account::show);
     route.put("/account/username", account::update_username);
     route.put("/account/password", account::update_password);
+    route.post("/account/two-factor", two_factor::store);
+    route.delete("/account/two-factor", two_factor::destroy);
+    route.post("/account/two-factor/confirmation", two_factor::confirm);
+    route.delete("/account/two-factor/setup", two_factor::cancel);
+    route.post("/account/two-factor/recovery-codes", two_factor::replace_recovery_codes);
 
     route.get("/", devices::index);
     route.get("/devices/{device:friendly_id}/settings", device_settings::show);

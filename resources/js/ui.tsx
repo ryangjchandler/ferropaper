@@ -70,6 +70,22 @@ export function Page({ title, children }: { title: string; children: ReactNode }
     );
 }
 
+/** For pages that come before someone is signed in, which have only a form. */
+export function SignedOutPage({ title, hint, children }: { title: string; hint: ReactNode; children: ReactNode }) {
+    return (
+        <main className="flex min-h-screen flex-col items-center justify-center gap-8 bg-stone-100 px-4 py-10 text-sm text-stone-900 dark:bg-stone-950 dark:text-stone-100">
+            <Head title={title} />
+
+            <h1 className="flex items-center gap-2.5 font-serif text-3xl">
+                <Logo className="size-7" />
+                Ferropaper
+            </h1>
+            {children}
+            <p className={`max-w-sm text-center text-balance ${muted}`}>{hint}</p>
+        </main>
+    );
+}
+
 /** The path of the page being shown, without its query. */
 function usePath(): string {
     return usePage().url.split('?')[0];

@@ -1,7 +1,9 @@
 use app::models::User;
+use laravel::auth::TwoFactorCredentials;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use serde_json::Value;
 
 const MAC: &str = "A4:CF:12:9B:03:7E";
 
@@ -128,6 +130,131 @@ async fn a_username_and_password_can_be_changed(app: Application) -> laravel::Re
     sign_in(&app, "ryan@example.com", "new-password")
         .await
         .assert_authenticated_as(&user);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn two_factor_takes_a_password_and_a_code_to_turn_on(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() {
+        username: "admin",
+        password: "password"
+    })
+    .await?;
+    let is_on = async || User::find_or_fail(user.id).await.unwrap().has_two_factor();
+    let here = sign_in(&app, "admin", "password").await;
+    let setup = async |password: &str| {
+        app.post("/account/two-factor")
+            .with_cookies_from(&here)
+            .from("/account")
+            .form([("current_password", password)])
+            .await
+    };
+
+    setup("wrong")
+        .await
+        .assert_redirect_back_with_errors(&["current_password"]);
+    let started = setup("password").await;
+    started.assert_redirect_back_without_errors();
+    app.get("/account")
+        .with_cookies_from(&here)
+        .await
+        .assert_inertia()
+        .has_flash("two_factor_setup.key")
+        .equals("recovery_codes_left", Value::Null);
+    // Until they enter a code, a password is enough...
+    sign_in(&app, "admin", "password").await.assert_authenticated();
+
+    let confirm = async |code: &str| {
+        app.post("/account/two-factor/confirmation")
+            .with_cookies_from(&here)
+            .from("/account")
+            .form([("code", code)])
+            .await
+    };
+    confirm("abcdef").await.assert_redirect_back_with_errors(&["code"]);
+    assert!(!is_on().await);
+    // This starts a new session...
+    let here = confirm(&started.two_factor_code()).await;
+    here.assert_redirect_back_without_errors();
+    assert!(is_on().await);
+
+    // The recovery codes show once, and never as props, which browsers keep...
+    let account = async || app.get("/account").with_cookies_from(&here).await;
+    account()
+        .await
+        .assert_inertia()
+        .has_flash("recovery_codes.7")
+        .equals("recovery_codes_left", 8)
+        .missing("recovery_codes");
+    account().await.assert_inertia().missing_flash("recovery_codes");
+
+    // Canceling a setup isn't a way around the password...
+    app.delete("/account/two-factor/setup").with_cookies_from(&here).await;
+    for (password, stays_on) in [("wrong", true), ("password", false)] {
+        app.delete("/account/two-factor")
+            .with_cookies_from(&here)
+            .from("/account")
+            .form([("current_password", password)])
+            .await;
+        assert_eq!(is_on().await, stays_on);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn signing_in_with_two_factor_takes_both(app: Application) -> laravel::Result<()> {
+    let credentials = TwoFactorCredentials::generate()?;
+    let user = create!(User::factory() {
+        username: "admin",
+        password: "password",
+        two_factor: &credentials
+    })
+    .await?;
+    let recovery_code = &credentials.recovery_codes()[0];
+
+    app.get("/login/code").await.assert_redirect_to("/login");
+    sign_in(&app, "admin", "wrong")
+        .await
+        .assert_redirect_back_with_errors(&["username"]);
+
+    for (code, is_right) in [
+        ("000000x", false),
+        (&credentials.current_code(), true),
+        (recovery_code, true),
+        // Each recovery code works once...
+        (recovery_code, false),
+    ] {
+        let halfway = sign_in(&app, "admin", "password").await;
+        halfway.assert_redirect_to("/login/code").assert_guest();
+        app.get("/")
+            .with_cookies_from(&halfway)
+            .await
+            .assert_redirect_to("/login");
+
+        let response = app
+            .post("/login/code")
+            .with_cookies_from(&halfway)
+            .from("/login/code")
+            .form([("code", code)])
+            .await;
+        if is_right {
+            response.assert_redirect_to("/").assert_authenticated_as(&user);
+        } else {
+            response.assert_redirect_back_with_errors(&["code"]).assert_guest();
+        }
+    }
+
+    // A new password isn't a way around it, but someone at the server can turn it off...
+    let reset = app.command("user:reset-password").await;
+    let password = reset.output().split_once("Password: ").unwrap().1.trim().to_owned();
+    sign_in(&app, "admin", &password)
+        .await
+        .assert_redirect_to("/login/code")
+        .assert_guest();
+    app.command("user:turn-off-two-factor").await.assert_successful();
+    sign_in(&app, "admin", &password).await.assert_authenticated_as(&user);
 
     Ok(())
 }

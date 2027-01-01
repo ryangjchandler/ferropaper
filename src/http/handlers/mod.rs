@@ -26,4 +26,5 @@ pub mod setup;
 pub mod smart_skip;
 pub mod status_bars;
 pub mod timelines;
+pub mod two_factor;
 pub mod webhooks;
