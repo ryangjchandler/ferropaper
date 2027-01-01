@@ -3,11 +3,12 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, custom_plugins, device_settings, devices, installed_plugins, logs, playlist_copies, playlist_item_copies,
-    playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items, playlist_restorations,
-    playlist_switches, playlists, plugin_approvals, plugins, previews, quiet_hours, refresh_rate, saved_playlists,
-    sessions, smart_skip, status_bars, timelines, two_factor,
+    account, custom_plugins, device_settings, devices, installed_plugins, logs, own_passwords, playlist_copies,
+    playlist_item_copies, playlist_item_refreshes, playlist_item_schedules, playlist_item_visibility, playlist_items,
+    playlist_restorations, playlist_switches, playlists, plugin_approvals, plugins, previews, quiet_hours,
+    refresh_rate, saved_playlists, sessions, smart_skip, status_bars, timelines, two_factor,
 };
+use crate::http::middleware::require_own_password;
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -16,14 +17,18 @@ pub fn routes(route: &mut Router) {
         route.get("/login/code", two_factor::show_challenge);
         route.post("/login/code", two_factor::challenge);
     });
-    route.middleware(Authenticate).group(signed_in);
+    route.middleware(Authenticate).group(|route| {
+        route.post("/logout", sessions::destroy);
+        route.get("/choose-password", own_passwords::create);
+        route.post("/choose-password", own_passwords::store);
+        route.middleware(require_own_password).group(signed_in);
+    });
 
     route.fallback(async || laravel::abort(404));
 }
 
 /// Everything except signing in. Devices use the routes in `api.rs`, which have keys of their own.
 fn signed_in(route: &mut Router) {
-    route.post("/logout", sessions::destroy);
     route.get("/account", account::show);
     route.put("/account/username", account::update_username);
     route.put("/account/password", account::update_password);

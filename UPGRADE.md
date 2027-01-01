@@ -30,7 +30,7 @@ Every page now needs a username and password. When the new version starts, it cr
 docker compose logs app | grep "Sign in"
 ```
 
-Then change both under **Account**. If you can't find the password, [get a new one](README.md#signing-in). Your devices keep working without any changes.
+Then change both under **Account**. From 0.0.4, it asks you for your own password when you sign in. If you can't find the password, [get a new one](README.md#signing-in). Your devices keep working without any changes.
 
 If `APP_URL` starts with `https://`, you can only sign in over HTTPS, even if the server also has a local `http://` address.
 

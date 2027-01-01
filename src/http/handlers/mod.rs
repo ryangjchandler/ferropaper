@@ -5,6 +5,7 @@ pub mod devices;
 pub mod display;
 pub mod installed_plugins;
 pub mod logs;
+pub mod own_passwords;
 pub mod playlist_copies;
 pub mod playlist_item_copies;
 pub mod playlist_item_refreshes;

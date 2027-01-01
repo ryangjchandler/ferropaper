@@ -85,9 +85,9 @@ The first time it starts, Ferropaper creates a user named `admin` and writes a r
 docker compose logs app | grep "Sign in"
 ```
 
-Then choose your own username and password under **Account**, in the menu at the top right. A username can be an email address. There's one user for each server.
+It asks you to choose your own password before anything else. You can change your username under **Account**, in the menu at the top right. A username can be an email address. There's one user for each server.
 
-If you lose the password, get a new one with:
+If you lose the password, get a new one, which you also replace when you sign in, with:
 
 ```shell
 docker compose exec app entrypoint user:reset-password

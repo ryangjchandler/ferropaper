@@ -7,6 +7,7 @@ What changed in each version of Ferropaper, newest first. For what you need to d
 ### Added
 
 - SQLite, which needs no server of its own.
+- After you sign in with a password Ferropaper made up, you have to choose your own.
 
 ### Changed
 

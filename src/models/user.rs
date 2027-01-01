@@ -17,6 +17,8 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    /// Whether Ferropaper made up the password, and they still have to choose their own.
+    pub has_generated_password: bool,
     /// What an authenticator app needs to make codes, once it's on.
     #[serde(skip)]
     pub two_factor: Option<Encrypted<TwoFactorCredentials>>,
@@ -35,7 +37,7 @@ impl User {
         match Self::create_admin(&password).await {
             Ok(user) => {
                 tracing::warn!(
-                    "Sign in to Ferropaper with username {} and password {password}, then change them under Account.",
+                    "Sign in to Ferropaper with username {} and password {password}, then choose your own password.",
                     user.username,
                 );
 
@@ -53,7 +55,8 @@ impl User {
         let user = match Self::query().first().await? {
             Some(mut user) => {
                 update!(user {
-                    password: Password::from(password.as_str())
+                    password: Password::from(password.as_str()),
+                    has_generated_password: true
                 })
                 .await?;
 
@@ -78,6 +81,7 @@ impl User {
         create!(User {
             username: "admin",
             password,
+            has_generated_password: true,
         })
         .await
     }
@@ -91,6 +95,7 @@ impl UserFactory {
         create!(User {
             username: fake.unique().email(),
             password: "password",
+            has_generated_password: false,
         })
     }
 }

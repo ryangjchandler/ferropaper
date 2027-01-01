@@ -70,7 +70,38 @@ async fn the_first_start_creates_a_user_whose_password_can_be_reset(app: Applica
     // Starting again leaves them alone...
     app.tick("create-first-user").await?;
     app.assert_database_count("users", 1).await;
-    sign_in(&app, "admin", &passwords[1]).await.assert_authenticated();
+    let signed_in = sign_in(&app, "admin", &passwords[1]).await;
+    signed_in.assert_authenticated();
+
+    // They have to choose a password of their own before anything else...
+    for path in ["/", "/account", "/plugins"] {
+        app.get(path)
+            .with_cookies_from(&signed_in)
+            .await
+            .assert_redirect_to("/choose-password");
+    }
+    let choose = async |password: &str| {
+        app.post("/choose-password")
+            .with_cookies_from(&signed_in)
+            .from("/choose-password")
+            .form([("password", password), ("password_confirmation", password)])
+            .await
+    };
+    choose(&passwords[1])
+        .await
+        .assert_redirect_back_with_errors(&["password"]);
+    let chosen = choose("my-own-password").await;
+    chosen.assert_redirect_to("/");
+    app.get("/").with_cookies_from(&chosen).await.assert_ok();
+
+    // And only once, because this doesn't ask for the current one...
+    app.post("/choose-password")
+        .with_cookies_from(&chosen)
+        .form([("password", "another-one"), ("password_confirmation", "another-one")])
+        .await
+        .assert_redirect_to("/account");
+    sign_in(&app, "admin", "another-one").await.assert_guest();
+    sign_in(&app, "admin", "my-own-password").await.assert_authenticated();
 
     Ok(())
 }
