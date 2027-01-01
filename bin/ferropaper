@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Run one of Ferropaper's commands with the release build, such as: bin/ferropaper user:reset-password
+set -euo pipefail
+
+cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
+
+if [[ ! -x target/release/ferropaper ]]; then
+    echo "There's no release build yet. Run cargo build --release first." >&2
+    exit 1
+fi
+
+exec target/release/ferropaper "$@"
