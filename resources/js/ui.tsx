@@ -17,7 +17,7 @@ export function Page({ title, children }: { title: string; children: ReactNode }
                 <header className="border-b border-stone-900/10 bg-white dark:border-white/10 dark:bg-stone-900">
                     <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
                         <Link href="/" className="flex items-center gap-2 font-serif text-2xl">
-                            <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true" className="size-7">
+                            <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true" className="size-5">
                                 <path
                                     fillRule="evenodd"
                                     d="M8.00 2.14L19.50 2.14L19.50 9.80L28.42 9.80L32.00 16.00L24.00 29.86L8.00 29.86L0.00 16.00ZM11.00 16.00a5 5 0 1 0 10 0a5 5 0 1 0 -10 0ZM21.50 2.14L21.50 7.80L27.27 7.80Z"
